@@ -126,6 +126,7 @@ const BUILT_IN = [
   cmd("edit", "edit.snap", "開關磁吸對齊", ["n"]),
   cmd("edit", "edit.link", "開關連動上下軌", ["shift+n"]),
   cmd("edit", "edit.watch", "開始或結束觀看模式", []),
+  cmd("edit", "edit.shyToggle", "收起或展開標記的軌道（Shy，只影響時間軸）", ["shift+h"]),
   cmd("edit", "edit.copy", "複製選取的片段", ["mod+c"]),
   cmd("edit", "edit.paste", "在播放頭貼上（鏡頭插在播放頭所在鏡頭之後）", ["mod+v"]),
   cmd("edit", "edit.copyAttrs", "複製屬性：鏡頭的畫面（變換、裁剪、調色、遮罩、去背等）與聲音，音訊片段的聲音", ["mod+shift+c"]),

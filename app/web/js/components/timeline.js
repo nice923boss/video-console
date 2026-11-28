@@ -5,6 +5,7 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from "../lib/h.js";
 import { useStore, setState, getState } from "../lib/store.js";
 import { usePref } from "../lib/prefs.js";
+import { shyKey, isFolded } from "../lib/shy.js";
 import { useKeymap, keyHint } from "../lib/keymap.js";
 import { clock, setTime, onClock } from "../lib/clock.js";
 import { ops, undo, LINK_PREF } from "../lib/actions.js";
@@ -47,6 +48,8 @@ import {
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
 import { AdjustTrack, AdjustAddButton, ADJUST_H, addAdjustmentAt } from "./tl-adjust.js";
+import { PersonLayerButton } from "./tl-person.js";
+import { useShy } from "./tl-shy.js";
 import { Minimap } from "./tl-minimap.js";
 import { useViewWindow, inView, REVEAL_EVENT } from "./tl-view.js";
 import { ToolButtons } from "./tl-roll.js";
@@ -119,7 +122,7 @@ async function addLayersWith(files, start) {
 // Timeline keys that only move the playhead, the I/O range, the zoom or the track height (or copy a clip).
 const WATCH_KEYS = new Set(["edit.deselect", "edit.copy", "edit.markerNext", "edit.markerPrev", "edit.nextCaption",
   "edit.prevCaption", "edit.markIn", "edit.markOut", "edit.playRange", "edit.clearRange", "edit.zoomIn", "edit.zoomOut", "edit.zoomFit", "edit.trackTaller", "edit.trackShorter",
-  "edit.chapters", "edit.watch"]);
+  "edit.chapters", "edit.watch", "edit.shyToggle"]);
 
 const markerHex = (color) => (MARKER_COLORS.find((c) => c.value === color) || MARKER_COLORS[0]).hex;
 
@@ -518,6 +521,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     },
     "edit.chapters": () => copyChapters(dataRef.current.project),
     "edit.watch": () => setWatch(!watch),
+    "edit.shyToggle": () => shyCtl.toggle(),
   };
   // Watch mode keeps only the keys that look around; the rest say why nothing happens.
   useKeymap(watch ? Object.fromEntries(Object.entries(keys).map(([id, fn]) => [id, WATCH_KEYS.has(id) ? fn : () => { watchRefuses(); }]))
@@ -643,9 +647,11 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const lane = (cls, body) => html`<div class=${`tl-lane ${cls}`} style=${`width:${contentW}px`} onPointerDown=${onLaneDown}>${body}</div>`;
   const label = (icon, text, extra = null) => html`<div class="tl-label">${typeof icon === "string"
     ? html`<${Icon} name=${icon} size=${14} />` : icon}<span>${text}</span>${extra}</div>`;
-  const row = (key, height, body, { drop: target = null, hidden = false, muted = false } = {}) => html`<div key=${key}
-    class=${["tl-row", hidden && "is-hidden", muted && "is-muted", target && drop && drop.row === target && "is-drop-target"].filter(Boolean).join(" ")}
-    style=${`height:${Math.round(height * scale)}px`} data-drop=${target}>${body}</div>`;
+  // Shy rows (lib/shy.js) fold away while the switch is on; marked rows still in sight carry is-shy.
+  const row = (key, height, body, { drop: target = null, hidden = false, muted = false } = {}) => isFolded(shy, key) ? null : html`<div key=${key}
+    class=${["tl-row", hidden && "is-hidden", muted && "is-muted", target && drop && drop.row === target && "is-drop-target",
+      shy.keys.includes(shyKey(key)) && "is-shy"].filter(Boolean).join(" ")}
+    style=${`height:${Math.round(height * scale)}px`} data-drop=${target} data-shy=${shyKey(key) || undefined}>${body}</div>`;
   const setTrack = (key, label) => ops([{ op: "project.update", patch: { tracks: { [key]: !tracks[key] } } }], { label });
   // Swaps music track i with the one above (d = -1) or below (d = 1); the whole order is saved.
   const moveTrack = (i, d) => {
@@ -692,6 +698,19 @@ export function Timeline({ project, clips, hotkeys = true }) {
       onClick=${() => setState({ solo: keys.length ? { pid: project.id, keys } : null })} />`;
   };
 
+  // Shy tracks (tl-shy.js): every row that can fold, top to bottom as drawn.
+  const shyCtl = useShy(project, [
+    { key: "captions", name: "字幕" },
+    ...(project.captionTracks || []).map((t) => ({ key: `ct:${t.id}`, name: t.name || "字幕" })),
+    ...(adjustments.length ? [{ key: "adjust", name: "調整圖層" }] : []),
+    ...[...layers].reverse().map((layer) => ({ key: layer.id, name: layerName(layers, layer) })),
+    { key: "video", name: "畫面" },
+    ...(hasSourceAudio(clips) ? [{ key: "source-audio", name: "原聲" }] : []),
+    ...(voiceRows.length ? [{ key: "voice", name: "配音" }] : []),
+    ...music.map(({ key }, i) => ({ key, name: `音訊 ${i + 1}` })),
+  ]);
+  const { shy } = shyCtl;
+
   return html`<div class=${`timeline ${drop ? "is-drop" : ""} ${!watch && editTool !== "select" ? `is-${editTool}` : ""} ${watch ? "is-watch" : ""}`}
     onDragOver=${onDragOver} onDragLeave=${onDragLeave} onDrop=${onDrop}>
     <div class="tl-toolbar">
@@ -724,6 +743,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
       <${IconButton} icon="range-x" size=${16} title=${`清除區域（入點、出點）${keyHint("edit.clearRange")}`}
         disabled=${!editRange} onClick=${clearRange} />`}
       <span class="grow"></span>
+      ${shyCtl.buttons}
       ${!watch && html`<${Button} size="sm" kind="ghost" icon="eye" onClick=${() => setWatch(true)}
         title="只看不改：即時看 Claude 透過 API 剪輯，這個視窗不會修改專案">觀看模式<//>`}
       <span class="tl-total dim">序列 ${fmtTime(total, { tenths: false })}，${clips.length} 個片段</span>
@@ -735,7 +755,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     <div class="tl-scroll" ref=${scrollRef} onWheel=${onWheel} onScroll=${placeHead}>
       <div class="tl-canvas" style=${`width:${LABEL_W + contentW}px;--label-w:${LABEL_W}px`} onPointerDownCapture=${watch ? watchDown : onCanvasDown}
         onClickCapture=${watch ? watchBlock : null} onContextMenuCapture=${watch ? watchBlock : null}
-        onContextMenu=${watch ? null : (e) => timelineMenu(e, () => dataRef.current)}>
+        onContextMenu=${watch ? null : (e) => shyCtl.labelMenu(e) || timelineMenu(e, () => dataRef.current)}>
         <div class="tl-row tl-row-ruler" style=${`height:${RULER_H}px`}>
           <div class="tl-label tl-corner"></div>
           <${Ruler} width=${contentW} pps=${pps} onScrub=${scrub} markers=${project.markers || []} range=${editRange} />
@@ -773,6 +793,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
         ${row("video", VIDEO_H, html`
           ${label("film", "畫面", html`
             <${AdjustAddButton} clips=${clips} pps=${pps} onGhost=${setAdjGhost} />
+            <${PersonLayerButton} project=${project} layers=${layers} nameOf=${(l) => layerName(layers, l)} />
             ${eyeBtn(!!tracks.videoHidden, () => setTrack("videoHidden", tracks.videoHidden ? "顯示畫面軌" : "隱藏畫面軌"))}
             ${muteBtn(!!tracks.videoMuted, () => setTrack("videoMuted", tracks.videoMuted ? "取消靜音" : "畫面軌靜音"), "影片原聲")}`)}
           ${lane("tl-lane-video", html`<${VideoTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} focus=${focus} picked=${picked} />

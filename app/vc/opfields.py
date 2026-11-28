@@ -494,7 +494,8 @@ STYLE_FIELDS = {"prompt": _str(4000), "negative": _str(4000), "preset": _str(40)
 TRACK_FIELDS = {"videoHidden": _bool, "videoMuted": _bool, "captionsHidden": _bool, "voiceMuted": _bool,
                 "musicMuted": _bool, "adjustHidden": _bool, "musicOrder": _track_order,
                 "speechRows": _opt_row_keys,  # rows whose every clip is voice; None: the 配音 rows (duck.py)
-                "bgmRows": _row_keys}  # music tracks that dip under voice
+                "bgmRows": _row_keys,  # music tracks that dip under voice
+                "personAbove": _opt_id}  # upper track keyed presenters show above (personlayer.py); None: under all
 LAYER_FIELDS = {"name": _str(40), "hidden": _bool, "muted": _bool}
 CAPTION_TRACK_FIELDS = {"name": _str(40), "hidden": _bool}
 OVERLAY_FIELDS = {

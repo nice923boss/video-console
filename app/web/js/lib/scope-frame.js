@@ -1,6 +1,7 @@
 // The preview picture for the scopes (GR-07): draws the engine's graded box (components/player-engine.js) into a
-// small canvas the way the browser composes it (clips with their grades, transition flashes, picture-in-picture),
-// then the adjustment layers over the lot. Captions, the project fade and blur or mosaic masks are left out.
+// small canvas the way the browser composes it (clips with their grades, transition flashes, picture-in-picture
+// with any keyed person lifted between its tracks), then the adjustment layers over the lot. Captions, the project
+// fade and blur or mosaic masks are left out.
 
 // Where el sits inside the graded box, in canvas pixels (transforms included, as in the slide transition).
 function boxOf(el, origin, k) {
@@ -125,7 +126,14 @@ function compose(graded, canvas, width) {
     ctx.fillRect(0, 0, width, h);
     ctx.globalAlpha = 1;
   }
-  for (const item of [...graded.querySelectorAll(".pl-pip-item")].sort(byZ)) {
+  for (const item of [...graded.querySelectorAll(".pl-pip-item, .pl-lift")].sort(byZ)) {
+    if (item.classList.contains("pl-lift")) {
+      // A keyed person over the upper tracks, in its slot's box (liftSlots in components/player-engine.js).
+      if (!shown(item)) continue;
+      const clip = boxOf(item, origin, k);
+      for (const media of item.querySelectorAll(":scope > .pl-video, :scope > .pl-img")) drawMedia(ctx, media, clip, origin, k, graded);
+      continue;
+    }
     const box = pipBox(item, origin, k);
     drawMedia(ctx, item, inset(item, box), origin, k, graded, box, true); // trimmed by its crop, then turned
   }

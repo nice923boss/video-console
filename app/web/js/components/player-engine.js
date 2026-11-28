@@ -14,6 +14,7 @@ import { filterMarkup, isNeutral } from "../lib/grade.js";
 import { chromaMarkup } from "../lib/chroma.js";
 import { maskMarkup } from "../lib/masks.js";
 import { placeCss } from "../lib/transform.js";
+import { personLayer, retreatsAt, personFade } from "../lib/person-layer.js";
 import { routeGain, unroute, setMonitor } from "../lib/audio-mix.js";
 import { release, seekTo, follow, compVoice, DRIFT_PAUSED, CUE_LEAD, MAX_RATE } from "./player-media.js";
 import { createSound, clipSounds, clipFades, clipLevel } from "./player-audio.js";
@@ -44,7 +45,8 @@ function slateText(clip) {
   return name ? `#${n}${IDEO_SPACE}${name}` : `鏡頭 ${n}`;
 }
 
-function makeSlot(host, rerender) {
+// liftHost: the picture-in-picture box, where the slot's keyed person goes over the upper tracks (liftSlots).
+function makeSlot(host, liftHost, rerender) {
   const root = el("div", "pl-slot", host);
   const video = el("video", "pl-video", root);
   video.preload = "auto";
@@ -57,8 +59,9 @@ function makeSlot(host, rerender) {
   const title = el("div", "pl-slate-title", slate);
   const sub = el("div", "pl-slate-sub", slate);
   const masks = el("div", "pl-masks", root);
-  const slot = { root, video, img, title, sub, masks, key: "", clip: null, mode: "", pendingSeek: null, filterCss: "",
-    maskKey: "", placeKey: "" };
+  const lift = el("div", "pl-lift", liftHost);
+  const slot = { root, video, img, title, sub, masks, lift, lifted: false, key: "", clip: null, mode: "",
+    pendingSeek: null, filterCss: "", maskKey: "", placeKey: "" };
 
   const setMode = (mode) => {
     slot.mode = mode;
@@ -180,7 +183,7 @@ export function createEngine(host, hooks = {}) {
   let last = { t: 0, playing: false, rate: 1, raw: 1 };
 
   const rerender = () => render(last.t, last.playing, last.raw);
-  slots = [makeSlot(layers, rerender), makeSlot(layers, rerender)];
+  slots = [makeSlot(layers, pip, rerender), makeSlot(layers, pip, rerender)];
   // A shot's move and its mask boxes are drawn in CSS pixels (placeSlot, maskSlot), so a stage that changes
   // size (full screen, a resized window or panel) draws again, also while paused.
   const sized = new ResizeObserver(rerender);
@@ -270,6 +273,7 @@ export function createEngine(host, hooks = {}) {
     const ci = clipIndexAt(clips, t);
     if (ci < 0) {
       slots.forEach((s) => park(s, null));
+      liftSlots(t, ci);
       return;
     }
     const cur = clips[ci];
@@ -300,6 +304,37 @@ export function createEngine(host, hooks = {}) {
     slots.forEach(shadeSlot);
     slots.forEach(maskSlot);
     slots.forEach(placeSlot);
+    liftSlots(t, ci);
+  }
+
+  // The keyed person of each slot over the upper tracks (tracks.personAbove, lib/person-layer.js): its picture and
+  // mask boxes move into the slot's lift box in the picture-in-picture stack, right over the chosen track's clips
+  // (the incoming clip over the outgoing one), while the slot keeps its backdrop under every track. It fades over
+  // transitions as export.py's person_fades does, and stays in the slot while a 滿版 clip covers the frame.
+  function liftSlots(t, ci) {
+    const lid = personLayer(project);
+    const z = lid ? project.layers.findIndex((l) => l.id === lid) : -1;
+    for (const slot of slots) {
+      const clip = slot.clip;
+      const i = clip ? clips.findIndex((c) => c.shot === clip.shot) : -1; // the loop's next clip is a moved copy
+      const keyed = (slot.mode === "video" || slot.mode === "image") && clip.shot.chroma && clip.shot.chroma.on;
+      const up = z >= 0 && i >= 0 && !!keyed && !retreatsAt(project, lid, Math.max(t, clip.start));
+      if (up !== slot.lifted) {
+        slot.lifted = up;
+        if (up) {
+          slot.lift.append(slot.video, slot.img, slot.masks);
+        } else {
+          slot.root.prepend(slot.video, slot.img);
+          slot.root.append(slot.masks);
+        }
+      }
+      slot.lift.className = up ? `pl-lift is-${slot.mode}` : "pl-lift";
+      if (!up) continue;
+      const s = slot.lift.style;
+      s.zIndex = String(3 * z + (i === ci ? 3 : 2)); // pictures of track z sit at 3z + 1 (syncOverlays)
+      s.visibility = slot.root.style.visibility;
+      s.opacity = String(personFade(clips, i, t));
+    }
   }
 
   // A shot's own grade (GR-01) on the picture of the slot showing it. It filters the video or picture element
@@ -555,7 +590,7 @@ export function createEngine(host, hooks = {}) {
         ov.item = framed(item, media, project.settings.width, project.settings.height);
         ov.layer = layer;
         ov.media = media;
-        ov.node.style.zIndex = String(z + 1);
+        ov.node.style.zIndex = String(3 * z + 1); // a lifted person goes between tracks (liftSlots)
         const chroma = item.chroma && item.chroma.on ? item.chroma : null;
         ov.node.style.filter = chroma
           ? `url(#${cachedFilter(`chroma:${item.id}`, JSON.stringify(chroma), (fid) => chromaMarkup(fid, chroma))})` : "";

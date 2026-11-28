@@ -5,6 +5,8 @@ import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { focusShot } from "../lib/actions.js";
 import { trackRows, selRow, pickGroup, stepRow } from "../lib/track-select.js";
+import { readPref } from "../lib/prefs.js";
+import { SHY_PREF, validShyPrefs, shyOf, unfoldedRows } from "../lib/shy.js";
 import { toast } from "./toast.js";
 
 const NONE = {
@@ -43,16 +45,20 @@ function select({ row, item }) {
   requestAnimationFrame(() => showRow(css));
 }
 
+// The rows in sight: shy rows folded away on the timeline (lib/shy.js) are skipped.
+const rowsInSight = (project, clips) => unfoldedRows(trackRows(project, clips),
+  shyOf(readPref(SHY_PREF, {}, validShyPrefs), project.id));
+
 // group: "caption", "upper", "video" or "audio" (lib/track-select.js TRACK_GROUPS).
 export function pickTrack(project, clips, sel, group) {
-  const rows = trackRows(project, clips);
+  const rows = rowsInSight(project, clips);
   const hit = pickGroup(rows, group, clock.time, selRow(rows, sel, lastRow));
   return hit ? select(hit) : warn(NONE[group]);
 }
 
 // dir: -1 the row above, 1 the row below.
 export function stepTrack(project, clips, sel, dir) {
-  const rows = trackRows(project, clips);
+  const rows = rowsInSight(project, clips);
   const hit = stepRow(rows, selRow(rows, sel, lastRow), dir, clock.time);
   return hit ? select(hit) : warn(`${dir < 0 ? "上方" : "下方"}的軌道在播放頭位置都沒有片段`);
 }

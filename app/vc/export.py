@@ -34,6 +34,7 @@ from .keyframes import source_keys, take_keys
 from .keyframes import steps as kf_steps
 from .media import ALPHA_DECODERS, AS_709, TAGS_709, TO_709, Media
 from .overlayshape import framed, shape_overlay
+from .personlayer import frames_on, person_fades, person_layer, retreat_frames, split_frames
 from .sequence import VOICE_TRACK, XFADE_NAMES, audio_media, audio_track, build_sequence, overlay_speed, total_duration
 from .transform import transform_filter
 from .util import AppError, safe_filename
@@ -277,7 +278,9 @@ def prepare_clips(project: dict, project_dir: Path) -> list[dict]:
 
 def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, opts: dict,
                    inputs: list[list[str]], graph: list[str], picture: bool = True,
-                   window: tuple[int, int] | None = None) -> tuple[str, list[tuple[int, float, float, str, float]]]:
+                   window: tuple[int, int] | None = None,
+                   persons: tuple[str, list[tuple[str, list[tuple[int, int]]]]] | None = None,
+                   ) -> tuple[str, list[tuple[int, float, float, str, float]]]:
     """Lay the picture-in-picture clips over the picture, bottom track first (a higher track covers a lower
     one). Returns the new picture label and (input, start, length, volume expression, speed) for each clip whose
     sound plays. A video at speed s reads length * s seconds of its file from "in". Keyframed position, size, opacity and rotation follow the timeline time t (T in geq).
@@ -384,6 +387,12 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
             graph.append(f"[{label}][pip{idx}]overlay=x={x}:y={y}:eof_action=repeat:"
                          f"enable='gte(t,{on:.3f})*lt(t,{off:.3f})'[pv{idx}]")
             label = f"pv{idx}"
+        if persons and picture and layer.get("id") == persons[0]:
+            # Keyed presenters over this track (plan_export), a later clip over the one it fades in over.
+            for person, above in persons[1]:
+                graph.append(f"[{label}][{person}]overlay=0:0:eof_action=pass:"
+                             f"enable='{frames_on(above, frames_per_second(fps))}'[{person}o]")
+                label = f"{person}o"
     return label, sounds
 
 
@@ -474,6 +483,9 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
     if window:
         runs = [run for run in runs if window[0] <= frames[run[0]][0] < window[1]]
     shown = {i for run in runs for i in run}
+    lift = person_layer(project)
+    retreats = retreat_frames(project, lift, total) if lift else []
+    persons: list[tuple[str, list[tuple[int, int]]]] = []  # (label, output frames it shows over the upper tracks)
 
     for i, clip in enumerate(clips):
         if i not in shown:
@@ -526,9 +538,28 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             else:
                 inputs.append(["-f", "lavfi", "-t", f"{length:.3f}", "-i", f"color=c=black:s={w}x{h}:r={frame_rate(fps)}"])
                 fit_back = ""
-            graph.append(f"[{len(inputs) - 1}:v]{fit_back}setsar=1,fps={frame_rate(fps)},{TO_709},"
-                         f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}[v{i}b]")
-            graph.append(f"[v{i}b][v{i}k]overlay=0:0,{TO_709}[v{i}]")
+            back_chain = (f"[{len(inputs) - 1}:v]{fit_back}setsar=1,fps={frame_rate(fps)},{TO_709},"
+                          f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
+            above, behind = split_frames(*frames[i], retreats) if lift else ([], [])
+            if not above:
+                graph.append(f"{back_chain}[v{i}b]")
+                graph.append(f"[v{i}b][v{i}k]overlay=0:0,{TO_709}[v{i}]")
+                continue
+            # The person shows over the upper track tracks.personAbove names (personlayer.py): the picture track
+            # keeps the backdrop alone, and the person, on the timeline's clock, goes over that track in
+            # _plan_overlays. Where a 滿版 clip sends it back (behind) it stays over its backdrop here, never both.
+            person = f"v{i}k"
+            if behind:
+                graph.append(f"[v{i}k]split[v{i}k1][v{i}k2]")
+                graph.append(f"{back_chain}[v{i}b]")
+                graph.append(f"[v{i}b][v{i}k1]overlay=0:0:enable='{frames_on(behind, rate, frames[i][0])}',"
+                             f"{TO_709}[v{i}]")
+                person = f"v{i}k2"
+            else:
+                graph.append(f"{back_chain}[v{i}]")
+            fades = person_fades(clips, frames, i, rate)
+            graph.append(f"[{person}]{fades}settb={1 / Fraction(frame_rate(fps))},setpts=N+{frames[i][0]}[pk{i}]")
+            persons.append((f"pk{i}", above))
             continue
         main = f"v{i}t" if tf and masks else f"v{i}"
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
@@ -563,7 +594,8 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
     if tracks.get("videoHidden"):
         graph.append(f"[{joined}]drawbox=c=black:t=fill[vhide]")
         joined = "vhide"
-    joined, pip_sounds = _plan_overlays(project, project_dir, joined, total, opts, inputs, graph, window=window)
+    joined, pip_sounds = _plan_overlays(project, project_dir, joined, total, opts, inputs, graph, window=window,
+                                        persons=(lift, persons) if persons else None)
     graded_caps = bool(ass_rel and project["settings"].get("gradeCaptions"))
     if graded_caps:
         graph.append(f"[{joined}]{_burn_captions(ass_rel, fps)}[caps]")
