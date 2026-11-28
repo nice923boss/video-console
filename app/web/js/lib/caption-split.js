@@ -114,6 +114,12 @@ export function mergeTextTarget(project, cap, text) {
   };
 }
 
+// The merge key with a caption selected on the timeline (sel: the edit selection): the same merge, with its saved text.
+export function mergeSelTarget(project, sel) {
+  const cap = sel && sel.type === "caption" ? (project.captions || []).find((c) => c.id === sel.id) : null;
+  return cap ? mergeTextTarget(project, cap, cap.text || "") : { error: "請先選取一則字幕" };
+}
+
 // 移到下一句開頭: the move key in a caption's text box (Alt+Shift+Enter) fixes a line break one word too late. The words
 // after the text cursor go on the front of the next caption on the same row, and the time cut is the playhead, as
 // Shift+F3: this caption ends there and the next one starts there. The KTV wipe carries over when both lines' marks

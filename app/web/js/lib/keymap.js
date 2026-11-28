@@ -60,7 +60,7 @@ const BUILT_IN = [
   cmd("edit", "edit.trimJoinStart", "字幕向左裁剪，前一句結尾接到播放頭", ["shift+f1"]),
   cmd("edit", "edit.trimJoinEnd", "字幕向右裁剪，後一句開頭接到播放頭", ["shift+f3"]),
   cmd("edit", "edit.splitCaptionText", "字幕文字框：游標後面的文字拆成下一句，時間切在播放頭", ["alt+enter"]),
-  cmd("edit", "edit.mergeCaptionText", "字幕文字框：這句合併到上一句結尾，時間延長到這句結尾", ["mod+enter"]),
+  cmd("edit", "edit.mergeCaptionText", "字幕文字框或時間軸選取的字幕：這句合併到上一句結尾，時間延長到這句結尾", ["mod+enter"]),
   cmd("edit", "edit.moveCaptionTail", "字幕文字框：游標後面的文字移到下一句開頭，時間切在播放頭", ["alt+shift+enter"]),
   cmd("edit", "edit.moveCaptionHead", "字幕文字框：游標前面的文字移到上一句結尾，時間切在播放頭", ["mod+shift+enter"]),
   cmd("edit", "edit.toolSelect", "選擇模式", ["a"]),

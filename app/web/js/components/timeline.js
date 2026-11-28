@@ -30,6 +30,7 @@ import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
   markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange,
   stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull, captionJump,
+  mergeCaption,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
 import { liftSelected, dropSelected } from "./tl-lift.js";
@@ -474,6 +475,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.addCaption": () => addCaption(),
     "edit.extendCaption": on(extendCaption),
     "edit.extendAllCaptions": on(extendSelRow),
+    "edit.mergeCaptionText": on(mergeCaption),
     "edit.markerAdd": on(markerAdd),
     "edit.markerColor": on(markerColor),
     "edit.markerNext": () => centerOn(markerJump(dataRef.current.project, 1)),

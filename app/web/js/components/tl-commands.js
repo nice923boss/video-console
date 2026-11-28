@@ -13,6 +13,7 @@ import { showQueued, submitJob, upsertJobs } from "../lib/jobs-actions.js";
 import { keyHint, undoKeyText } from "../lib/keymap.js";
 import { readPref } from "../lib/prefs.js";
 import { extendTarget, extendAllTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
+import { mergeSelTarget } from "../lib/caption-split.js";
 import { toast } from "./toast.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip, CLIP_SEL_TYPES } from "./tl-clip-sel.js";
@@ -108,6 +109,14 @@ export async function extendRow(project, track) {
 
 export const extendSelRow = (project, clips, sel) =>
   extendRow(project, captionRow(project, sel && sel.type === "caption" ? sel.id : null));
+
+// 合併到上一句 (Ctrl+Enter) on the caption selected on the timeline, as the key does in its text box; the merged line stays selected.
+export async function mergeCaption(project, clips, sel) {
+  const got = mergeSelTarget(project, sel);
+  if (got.error) return warn(got.error);
+  const res = await ops(got.ops, { label: "合併到上一句" });
+  if (res) setState({ editSel: { type: "caption", id: got.id } });
+}
 
 // Shift+F1 / Shift+F3: trim the caption under the playhead like F1 / F3, and the caption before (or after) it on
 // the row meets the cut like E, as one undo step.
