@@ -1,7 +1,7 @@
 // Edit view: the preview player on top (with the media bin, the scopes and the AI assistant beside it when shown), the timeline below (drag
 // the divider to resize it), and the property panel for whatever is selected on the timeline (not shown in
 // watch mode, which changes nothing).
-import { html, useEffect, useMemo, useRef } from "../lib/h.js";
+import { html, useEffect, useMemo, useRef, useState } from "../lib/h.js";
 import { useStore } from "../lib/store.js";
 import { navigate } from "../lib/actions.js";
 import { buildSequence } from "../lib/sequence.js";
@@ -18,6 +18,7 @@ import { MediaBin } from "../components/media-bin.js";
 import { Scopes } from "../components/scopes.js";
 import { layoutMenu } from "../components/layouts.js";
 import { ChatPanel } from "../components/chat-panel.js";
+import { CaptionFindBar } from "../components/caption-find-bar.js";
 
 const TL_DEFAULT = 280;
 const TL_MIN = 170;
@@ -26,6 +27,14 @@ const TL_KEY_STEP = 24;
 
 const validHeight = (v) => Number.isFinite(v) && v >= TL_MIN && v <= 4000;
 const isBool = (v) => typeof v === "boolean";
+
+// The text selected in the box being typed in (a caption's text), to search for when Ctrl+F opens the find bar.
+function pickedText() {
+  const el = document.activeElement;
+  if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName) || el.closest(".find-bar")) return "";
+  const text = el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  return /[\r\n]/.test(text) ? "" : text;
+}
 
 export function EditView() {
   const { project, editSel, watch } = useStore((s) => ({ project: s.project, editSel: s.editSel, watch: s.watch }));
@@ -39,6 +48,14 @@ export function EditView() {
   const [chat, setChat] = usePref("vc.edit.chat", false, isBool);
   const toggleChat = () => setChat(!chat);
   useKeymap({ "edit.meters": toggleMeters, "edit.bin": toggleBin, "edit.scopes": toggleScopes, "edit.chat": toggleChat });
+  // Caption find and replace (components/caption-find-bar.js); they also work from a text box, as in a document.
+  const [find, setFind] = useState(null);
+  const openFind = (replace) => setFind((f) => ({ replace, seed: pickedText(), n: (f ? f.n : 0) + 1 }));
+  useKeymap({
+    "edit.find": { fn: () => openFind(false), allowInInput: true },
+    "edit.replace": { fn: () => openFind(true), allowInInput: true },
+  }, { active: !watch });
+  useEffect(() => { if (watch) setFind(null); }, [watch]);
   const mainRef = useRef(null);
   const clips = useMemo(() => (project ? buildSequence(project) : []), [project]);
 
@@ -116,6 +133,7 @@ export function EditView() {
         <${Timeline} project=${project} clips=${clips} />
         ${meters && html`<${AudioMeters} />`}
       </div>
+      ${find && !watch && html`<${CaptionFindBar} project=${project} request=${find} onClose=${() => setFind(null)} />`}
     </section>
     ${!watch && html`<${EditProps} project=${project} sel=${editSel} />`}
   </div>`;

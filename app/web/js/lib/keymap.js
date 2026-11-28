@@ -42,6 +42,8 @@ const BUILT_IN = [
   cmd("edit", "edit.nextEdit", "下一個鏡頭（剪接點）", ["arrowdown"], ["arrowdown", "'"]),
   cmd("edit", "edit.prevCaption", "跳到上一個字幕邊緣（字幕的開頭或結尾）", ["shift+arrowup"]),
   cmd("edit", "edit.nextCaption", "跳到下一個字幕邊緣（字幕的開頭或結尾）", ["shift+arrowdown"]),
+  cmd("edit", "edit.find", "搜尋字幕文字（Enter 下一個、Shift+Enter 上一個）", ["mod+f"]),
+  cmd("edit", "edit.replace", "取代字幕文字（取代一個或全部取代）", ["mod+h"]),
   cmd("edit", "edit.start", "跳到開頭", ["home"]),
   cmd("edit", "edit.end", "跳到結尾", ["end"]),
   cmd("edit", "edit.loop", "開關循環播放", []),

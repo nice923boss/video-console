@@ -48,7 +48,7 @@ import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
 import { AdjustTrack, AdjustAddButton, ADJUST_H, addAdjustmentAt } from "./tl-adjust.js";
 import { Minimap } from "./tl-minimap.js";
-import { useViewWindow, inView } from "./tl-view.js";
+import { useViewWindow, inView, REVEAL_EVENT } from "./tl-view.js";
 import { ToolButtons } from "./tl-roll.js";
 import { toggleRangeTool, rangeDown } from "./tl-range.js";
 import { deleteSelection, rippleDelete, timelineMenu } from "./tl-menu.js";
@@ -423,6 +423,11 @@ export function Timeline({ project, clips, hotkeys = true }) {
   // A caption jump only scrolls when it lands outside the lanes in view, so stepping along nearby captions keeps the view still.
   const reveal = (t, sc = scrollRef.current) => t != null && (t * ppsRef.current < sc.scrollLeft
     || t * ppsRef.current > sc.scrollLeft + sc.clientWidth - LABEL_W) && centerOn(t);
+  useEffect(() => {
+    const on = (e) => reveal(e.detail);
+    document.addEventListener(REVEAL_EVENT, on);
+    return () => document.removeEventListener(REVEAL_EVENT, on);
+  }, []);
   const stepScale = (dir) => {
     const i = TRACK_SCALES.indexOf(dataRef.current.scale) + dir;
     if (i < 0 || i >= TRACK_SCALES.length) return toast(dir > 0 ? "軌道已經最高" : "軌道已經最低", { id: "tl-scale", duration: 1500 });

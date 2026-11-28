@@ -13,7 +13,7 @@
 .view-edit:not(.view-empty),
 .view:has(> .inspector) { flex-direction: row; }
 
-.edit-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.edit-main { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .edit-main.is-resizing { cursor: row-resize; user-select: none; }
 .edit-stage { display: flex; flex: 1; min-width: 0; min-height: 120px; }
 
@@ -36,6 +36,30 @@
 .edit-split:focus-visible { outline-offset: -2px; }
 .edit-timeline { display: flex; flex: none; height: var(--tl-h); min-height: 0; }
 .edit-timeline > .timeline { min-width: 0; }
+
+/* Caption find and replace (components/caption-find-bar.js), over the top right of the player. The captions with a
+   match get their outline from a style the bar writes. */
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-pop);
+}
+.find-bar .find-toggle { width: 22px; height: 30px; }
+.find-rows { display: flex; flex-direction: column; gap: 6px; }
+.find-row { display: flex; align-items: center; gap: 2px; }
+.find-input { width: 220px; height: 30px; margin-right: 4px; }
+.find-case { width: 30px; font-size: 12px; font-weight: 650; }
+.find-count { min-width: 64px; padding: 0 4px; color: var(--text-2); font-size: 12px; text-align: center; white-space: nowrap; }
+.find-row .btn { margin-left: 2px; }
 
 /* Player (components/player.js, player-engine.js) */
 

@@ -21,7 +21,7 @@ const warn = (text) => toast(text, { level: "warn", id: "track-pick", duration: 
 
 // Scrolls the timeline up or down until the picked clip's row shows below the sticky ruler. Never sideways: the clip is
 // under the playhead, and scrollIntoView on a clip wider than the view pulled the playhead off screen.
-function showRow(css) {
+export function showRow(css) {
   const el = document.querySelector(css);
   const sc = el && el.closest(".tl-scroll");
   if (!sc) return;

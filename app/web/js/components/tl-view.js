@@ -23,3 +23,8 @@ export function useViewWindow(scrollRef, viewW, pps, anchorRef) {
 }
 
 export const inView = (win, start, length) => !win || (start < win.to && start + Math.max(0, length) > win.from);
+
+// A panel outside the timeline (the caption find bar) scrolls the lanes to time t, as a caption jump does: only when
+// t is out of view. The timeline listens for it.
+export const REVEAL_EVENT = "vc-tl-reveal";
+export const revealTime = (t) => document.dispatchEvent(new CustomEvent(REVEAL_EVENT, { detail: t }));
