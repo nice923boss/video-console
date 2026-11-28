@@ -60,6 +60,9 @@ export async function bootstrap() {
   if (!pid && first) pid = (data.settings.ui || {}).lastProjectId || null;
   if (pid && s.projects.some((p) => p.id === pid)) {
     try {
+      // Opened, not just loaded: the server fills in what older imports lack (backfill.py) on open, and this is
+      // how the app starts and how the page comes back after the server restarted (an update).
+      await api.post(`/api/projects/${enc(pid)}/open`);
       await loadProject(pid);
       if (first && !location.hash.slice(1)) setState({ view: "board" });
     } catch (err) {
