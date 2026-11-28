@@ -137,6 +137,30 @@ export function nudgeVolume(project, clips, sel, dir, range) {
   });
 }
 
+// S after an R range (tl-range.js): the sound of the selected clips (and those picked with them) inside the range
+// goes silent through four volume keys (vc/mute.py); with nothing selected, the picture clips' own sound under it.
+export async function muteRange(project, clips, sel, range) {
+  if (!range) return warn("先按 R 在軌道上拖曳選出區域（或用 I／O 設定入出點）");
+  const cur = sel ? current(project, clips, sel) : null;
+  if (sel && !cur) return warn("先選取要靜音的片段");
+  const type = cur ? cur.type : "shot";
+  const where = (x) => {
+    if (type !== "shot") return [Number(x.start || 0), type === "audio" ? audioLength(x, audioMedia(project, x)) : Number(x.length || 0)];
+    const c = clips.find((k) => k.shot.id === x.id);
+    return c ? [c.start, c.length] : [0, 0];
+  };
+  const items = cur ? together(project, sel, cur.item) : clips.map((c) => c.shot);
+  const ids = items.filter((x) => {
+    const [a, len] = where(x);
+    return Math.min(range.out, a + len) - Math.max(range.in, a) > 0.01;
+  }).map((x) => x.id);
+  if (!ids.length) return warn(cur ? "區域沒有蓋到選取的片段" : "區域裡沒有鏡頭");
+  const res = await editCmd({ cmd: "mute", type, ids, in: range.in, out: range.out });
+  if (!res) return;
+  setState({ editRange: null }); // one-shot: the range is used up, the next mute starts from a new R drag
+  toast(`已把區域靜音${res.count > 1 ? `（${res.count} 個片段）` : ""}，${undoKeyText()}一次還原`, { level: "success" });
+}
+
 // ---------------------------------------------------------------- I/O range
 export function markIn(end) {
   const t = round(clock.time, 3);

@@ -133,7 +133,8 @@ TOOLS = [
           "engine gyro uses Gyroflow on the camera original in the project's camera folder instead, and then only "
           "gyroSmooth 0.05-1 counts; "
           "a new combination renders a copy in a background job); stabilizeShots {ids, on?, settings?}; "
-          "volume {type, id, db, in?, out?}; "
+          "volume {type, id, db, in?, out?}; mute {type, id or ids, in, out} (silence in..out with four volume keys: the old "
+          "level 0.03 s outside each end, 0 at both ends; a shot keys its own sound); "
           "keyframe {type, id, t, values?}; roll/slip/slide {id, by} (picture only: other tracks stay, the shots' own sound is detached in place); "
           "declip {id, type?: shot|audio} (lower clipped peaks); lift {id, layer?, start?} (shot to an upper layer); "
           "drop {id, index} (upper clip back into the shots); rippleDelete {type, id} (close the gap on that track); "
@@ -141,7 +142,7 @@ TOOLS = [
           "glossaryFix {ids?}; place {media, at?, layer?, track?}; moveShots {ids, index}. type: shot (default), overlay, audio, "
           "caption, adjust. Without id the clip under t is used.",
           {"cmd": {"type": "string", "enum": ["split", "splitAll", "trim", "freeze", "detach", "restore", "reverse",
-                                              "stabilize", "stabilizeShots", "volume", "keyframe", "roll",
+                                              "stabilize", "stabilizeShots", "volume", "mute", "keyframe", "roll",
                                               "slip", "slide", "declip", "lift", "drop", "rippleDelete", "title",
                                               "glossaryFix", "place", "moveShots"]},
            "t": NUM, "type": STR, "id": STR, "side": STR, "by": NUM, "db": NUM, "in": NUM, "out": NUM,

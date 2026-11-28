@@ -66,6 +66,8 @@ const BUILT_IN = [
   cmd("edit", "edit.toolSelect", "選擇模式", ["a"]),
   cmd("edit", "edit.toolBlade", "分割模式：點片段就在點的位置切開", ["b"]),
   cmd("edit", "edit.toolTrim", "修剪模式：滾動剪接點、滑動內容、滑移鏡頭", ["t"]),
+  cmd("edit", "edit.toolRange", "範圍選取：在軌道上拖曳一次選出區域與片段，選完回到原本的模式", ["r"]),
+  cmd("edit", "edit.muteRange", "區域靜音：選取片段在區域內的聲音降到無聲（加四個音量關鍵幀）", ["s"]),
   cmd("edit", "edit.slipBack", "滑動內容：入點與出點往前一格（片段位置與長度不變）", ["mod+alt+arrowleft"]),
   cmd("edit", "edit.slipForward", "滑動內容：入點與出點往後一格（片段位置與長度不變）", ["mod+alt+arrowright"]),
   cmd("edit", "edit.liftUp", "把鏡頭移到上層軌（原位留空白）", ["mod+alt+arrowup"]),

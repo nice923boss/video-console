@@ -751,6 +751,15 @@ def plan(project: dict, data: dict) -> dict:
             raise AppError("volume 要給片段 id")
         return volume(project, kind, _id(data), _num(data, "db"), _num(data, "in", False), _num(data, "out", False),
                       _num(data, "t", False))
+    if cmd == "mute":
+        ids = data.get("ids")
+        if ids is not None and (not isinstance(ids, list) or not ids):
+            raise AppError("ids 要是片段 id 陣列")
+        targets = [str(x) for x in ids] if ids else [_id(data)] if _id(data) else []
+        if not targets:
+            raise AppError("mute 要給片段 id（id 或 ids）")
+        from .mute import mute  # it builds on this module
+        return mute(project, kind, targets, _num(data, "in"), _num(data, "out"))
     if cmd == "keyframe":
         values = data.get("values")
         if values is not None and not isinstance(values, dict):
@@ -767,4 +776,4 @@ def plan(project: dict, data: dict) -> dict:
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
     raise AppError("不支援的剪輯指令，可用：split、splitAll、trim、freeze、detach、restore、reverse、stabilize、"
-                   "stabilizeShots、volume、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))
+                   "stabilizeShots、volume、mute、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))

@@ -383,6 +383,8 @@
 
 .tl-tools { display: inline-flex; gap: 2px; margin: 0 2px; padding: 0 4px; border-inline: 1px solid var(--border); }
 .timeline.is-blade [data-sel] { cursor: crosshair; }
+/* Range tool (R): one drag on a track marks the range, handles and volume lines included */
+.timeline.is-range .tl-lane, .timeline.is-range .tl-lane * { cursor: text; }
 /* Trim tool (ED-08): a picture clip's edge rolls the cut, its middle slips the footage */
 .timeline.is-trim .tl-clip { cursor: grab; }
 .timeline.is-trim .tl-clip > .tl-handle { cursor: col-resize; }

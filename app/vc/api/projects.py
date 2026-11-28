@@ -240,7 +240,7 @@ def register(router: Router, app: App) -> None:
             out["job"] = submit(plan["job"])
         if "jobs" in plan:
             out["jobs"] = [submit(job) for job in plan["jobs"]]
-        for key in ("id", "by", "level", "partial", "spans"):
+        for key in ("id", "by", "level", "partial", "spans", "count"):
             if key in plan:
                 out[key] = plan[key]
         return out

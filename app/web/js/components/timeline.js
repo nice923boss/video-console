@@ -28,7 +28,7 @@ import { toast, toastError } from "./toast.js";
 import { splitAtPlayhead, splitAllAtPlayhead, trimAtPlayhead } from "./tl-edit.js";
 import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
-  markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame,
+  markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange,
   stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull, captionJump,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
@@ -47,6 +47,7 @@ import { AdjustTrack, AdjustAddButton, ADJUST_H, addAdjustmentAt } from "./tl-ad
 import { Minimap } from "./tl-minimap.js";
 import { useViewWindow, inView } from "./tl-view.js";
 import { ToolButtons } from "./tl-roll.js";
+import { toggleRangeTool, rangeDown } from "./tl-range.js";
 import { deleteSelection, rippleDelete, timelineMenu } from "./tl-menu.js";
 
 const LABEL_W = 176;
@@ -447,7 +448,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const keys = {
     "edit.delete": () => deleteSelection(dataRef.current.project, selRef.current),
     "edit.rippleDelete": () => rippleDelete(dataRef.current.project, selRef.current),
-    "edit.deselect": () => (selRef.current ? setState({ editSel: null }) : false),
+    "edit.deselect": () => (getState().editTool === "range" ? toggleRangeTool() : selRef.current ? setState({ editSel: null }) : false),
     "edit.copy": on(copyItem),
     "edit.paste": () => pasteItem(dataRef.current.project, dataRef.current.clips),
     "edit.copyAttrs": on(copyAttrs),
@@ -462,6 +463,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.toolSelect": () => setState({ editTool: "select" }),
     "edit.toolBlade": () => setState({ editTool: "blade" }),
     "edit.toolTrim": () => setState({ editTool: "trim" }),
+    "edit.toolRange": () => toggleRangeTool(),
+    "edit.muteRange": on((p, c, sel) => muteRange(p, c, sel, getState().editRange)),
     "edit.slipBack": on((p, c, sel) => slipFrame(p, c, sel, -1)),
     "edit.slipForward": on((p, c, sel) => slipFrame(p, c, sel, 1)),
     "edit.liftUp": on(liftSelected),
@@ -525,8 +528,9 @@ export function Timeline({ project, clips, hotkeys = true }) {
   useKeymap(watch ? Object.fromEntries(Object.entries(keys).map(([id, fn]) => [id, WATCH_KEYS.has(id) ? fn : () => { watchRefuses(); }]))
     : keys, { active: hotkeys });
 
-  // Clicks on a clip in the blade tool cut it there.
+  // Clicks on a clip in the blade tool cut it there; the range tool drags out a range (tl-range.js).
   const onCanvasDown = (e) => {
+    if (editTool === "range") return void rangeDown(e, { sc: scrollRef.current, labelW: LABEL_W, pps, snap: snapper({}) });
     if (e.button !== 0 || editTool !== "blade") return;
     const el = e.target.closest && e.target.closest("[data-sel]");
     if (!el) return;

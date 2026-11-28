@@ -10,6 +10,7 @@ import { keyHint } from "../lib/keymap.js";
 import { round } from "../lib/format.js";
 import { cutRange, slipRange, clampTo, movedCut } from "../lib/roll.js";
 import { dragPointer, snapRange } from "./tl-tracks.js";
+import { toggleRangeTool } from "./tl-range.js";
 import { toast } from "./toast.js";
 import { IconButton } from "./ui.js";
 
@@ -17,11 +18,13 @@ const TOOLS = [
   ["select", "pointer", "選擇模式", "edit.toolSelect"],
   ["trim", "trim", "修剪模式：拖曳剪接點滾動，拖曳片段滑動內容，按住 Shift 拖曳滑移鏡頭；只動畫面，上方片段與原聲留在原位", "edit.toolTrim"],
   ["blade", "blade", "分割模式：點片段就在點的位置切開", "edit.toolBlade"],
+  ["range", "range", "範圍選取：在軌道上拖曳一次選出區域與片段，選完回到原本的模式；再按 S 把區域靜音", "edit.toolRange"],
 ];
 
 export function ToolButtons({ tool }) {
   return html`<span class="tl-tools">${TOOLS.map(([id, icon, text, key]) => html`<${IconButton} key=${id} icon=${icon} size=${16}
-    active=${tool === id} title=${`${text}${keyHint(key)}`} onClick=${() => setState({ editTool: id })} />`)}</span>`;
+    active=${tool === id} title=${`${text}${keyHint(key)}`}
+    onClick=${() => (id === "range" ? toggleRangeTool() : setState({ editTool: id }))} />`)}</span>`;
 }
 
 const sec = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)} 秒`;
