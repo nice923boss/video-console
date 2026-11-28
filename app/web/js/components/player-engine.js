@@ -181,6 +181,10 @@ export function createEngine(host, hooks = {}) {
 
   const rerender = () => render(last.t, last.playing, last.raw);
   slots = [makeSlot(layers, rerender), makeSlot(layers, rerender)];
+  // A shot's move and its mask boxes are drawn in CSS pixels (placeSlot, maskSlot), so a stage that changes
+  // size (full screen, a resized window or panel) draws again, also while paused.
+  const sized = new ResizeObserver(rerender);
+  sized.observe(host);
   const sound = createSound(() => ({ project, clips, total, solo, stems, monitor }),
     { setGain, fade: projectFade, pictureReady: () => !waiting(), enabled: hooks.sound !== false });
 
@@ -814,6 +818,7 @@ export function createEngine(host, hooks = {}) {
       for (const ov of pips.values()) if (ov.video && !ov.node.paused) ov.node.pause();
     },
     destroy() {
+      sized.disconnect();
       if (drag) onDragEnd({ pointerId: drag.id, type: "pointercancel" });
       const drop = (media) => {
         release(media);
