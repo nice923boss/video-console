@@ -512,8 +512,11 @@ class LocalJobs:
         if not build_sequence(project):
             raise AppError("序列裡沒有任何鏡頭可以輸出（請確認鏡頭有勾選「放入序列」）")
         what = "審稿包" if review else "音訊" if opts["format"] in AUDIO_CODECS else "影片"
+        # musicSwap: the review page offers 更換配樂, so the cut's sound without its music is written too.
+        swap = review and bool(payload.get("musicSwap"))
         return {"title": f"輸出{what}：{project['name']}", "lane": "local:export", "shotId": None,
-                "payload": {"options": opts, **({"review": True} if review else {}), **({"srt": True} if srt else {})}}
+                "payload": {"options": opts, **({"review": True} if review else {}),
+                            **({"musicSwap": True} if swap else {}), **({"srt": True} if srt else {})}}
 
     def _run_export(self, ctl: JobControl, work: Path) -> dict:
         media = self._media()
@@ -530,8 +533,9 @@ class LocalJobs:
         if ctl.payload.get("review"):
             out_dir = unique_path(out_dir, folder_name(project))
             out_dir.mkdir()
-        # A review package with background music also gets the cut's sound without it (see _review_stem).
-        music = {a["id"] for a in music_clips(project)} if ctl.payload.get("review") else set()
+        # A review package that lets the client try new music also gets the cut's sound without the old music
+        # (see _review_stem), when the cut has any.
+        music = {a["id"] for a in music_clips(project)} if ctl.payload.get("musicSwap") else set()
         share = 0.9 if music else 1.0
         label = "輸出音訊中" if opts.get("format") in AUDIO_CODECS else "輸出影片中"
         result = stem = None
@@ -553,7 +557,8 @@ class LocalJobs:
             self._export_srt(ctl, pdir, project, pdir / result["file"])
         review = None
         if ctl.payload.get("review"):
-            snap = write_pack(project, pdir, out_dir, pdir / result["file"], result["duration"], new_id("r"), stem)
+            snap = write_pack(project, pdir, out_dir, pdir / result["file"], result["duration"], new_id("r"), stem,
+                              music_swap=bool(ctl.payload.get("musicSwap")))
             review = {"id": snap["id"], "folder": snap["folder"], "page": snap["page"]}
         if result["missing"]:
             ctl.note(f"有 {result['missing']} 個鏡頭的畫面檔案遺失，已用文字卡代替")

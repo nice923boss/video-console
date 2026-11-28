@@ -258,12 +258,13 @@ function useReviewForm(project, clips, close) {
   const hasCaptions = (project.captions || []).some((c) => (c.text || "").trim());
   const [quality, setQuality] = useState("standard");
   const [burn, setBurn] = useState(defaults.burnCaptions !== false);
+  const [musicSwap, setMusicSwap] = useState(false);
   const [busy, setBusy] = useState(false);
   const blocked = !clips.length ? "序列裡沒有任何鏡頭，請確認鏡頭有勾選「放入序列」" : !ffmpegOk ? "找不到 ffmpeg" : "";
   const submit = async () => {
     setBusy(true);
     const job = await submitJob("export", null, { options: { format: "mp4", quality, burnCaptions: burn && hasCaptions },
-      review: true }, { quiet: true });
+      review: true, musicSwap }, { quiet: true });
     setBusy(false);
     if (!job) return;
     queued(job);
@@ -289,7 +290,9 @@ function useReviewForm(project, clips, close) {
       <${Segmented} value=${quality} onChange=${setQuality} options=${QUALITY} />
     <//>
     <${Toggle} checked=${burn && hasCaptions} disabled=${!hasCaptions} onChange=${setBurn} label="把字幕燒進畫面"
-      hint=${hasCaptions ? "客戶看得到字幕，才能對字幕提意見" : "這個專案沒有字幕"} />`;
+      hint=${hasCaptions ? "客戶看得到字幕，才能對字幕提意見" : "這個專案沒有字幕"} />
+    <${Toggle} checked=${musicSwap} onChange=${setMusicSwap} label="同時輸出無配樂音軌，讓客戶更換配樂"
+      hint="審稿頁多出「更換配樂」；課程這類沒有配樂的影片不用開" />`;
   return { body, footer };
 }
 

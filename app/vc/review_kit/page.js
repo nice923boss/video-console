@@ -181,7 +181,7 @@
       const saved = await run("drafts", "readonly", (s) => s.get(meta.review));
       if (!saved || !Array.isArray(saved.items)) return;
       Object.assign(state, { by: saved.by || "", note: saved.note || "", seq: saved.seq || 0, items: saved.items,
-        music: saved.music || null });
+        music: meta.musicSwap ? saved.music || null : null });
       for (const item of state.items) {
         if (item.kind !== "insert") continue;
         const blob = await run("files", "readonly", (s) => s.get(fileKey(item.id)));
@@ -1220,6 +1220,9 @@
   $("pick-video").addEventListener("change", (e) => picked(e.target, "video"));
 
   // ---------------------------------------------------------------- soundtrack (更換配樂)
+  // Offered only when the package was made with it (a course has no music to change).
+  $("music").hidden = !meta.musicSwap;
+  $("how-music").hidden = !meta.musicSwap;
   function renderMusic() {
     const m = state.music;
     halt();
@@ -1373,7 +1376,7 @@
       `您的稱呼：${by}`,
       `修改意見：${notes.length} 則${spans ? `（其中 ${spans} 則標了一段範圍）` : ""}`,
       `插入素材：${inserts.length ? `${inserts.length} 個（圖片 ${pics}、影片 ${inserts.length - pics}）` : "沒有"}`,
-      `更換配樂：${state.music ? state.music.name : "沒有"}`,
+      ...(meta.musicSwap ? [`更換配樂：${state.music ? state.music.name : "沒有"}`] : []),
       `整體意見：${note ? "有" : "沒有"}`,
       `附件：${files.length ? `${files.length} 個，共 ${fmtSize(bytes)}` : "沒有"}`,
     ]);

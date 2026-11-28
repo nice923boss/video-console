@@ -624,7 +624,7 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 輸出視窗的平台預設組（YouTube、Shorts、Reels、LINE）就是換算成 `size` 與 `maxrate`，選擇記在設定 `export.preset`（`""`、`youtube`、`shorts`、`reels`、`line`）。沒選平台時的「輸出尺寸」記在 `export.resolution`：`""`（專案尺寸）、`1080`、`2160`（短邊像素，和專案同比例）。
 
-客戶審稿包：payload 加 `"review": true`（`format` 只能是 `mp4`，其他回 400）。影片輸出到匯出資料夾裡的新資料夾 `<專案>_審稿_<日期時間>`，旁邊寫入審稿網頁 `審稿.html`（vc/review_pack.py，頁面本身在 `app/vc/review_kit/`），輸出當下的鏡頭表存在專案的 `reviews/<id>.json`，回傳的修改意見靠它對回鏡頭。專案有背景音樂（`review_pack.music_clips`：有標背景音樂的軌只算那幾軌，沒標就算旁白、說話軌與分離原聲以外的音訊）時，另外輸出拿掉這些片段的 `<影片名>_無配樂.mp3`（不做響度標準化），審稿頁試聽客戶的新配樂時播它；這一步失敗只在 `notes` 註明，審稿包照樣完成。完成時 `result` 多一個 `review: {"id", "folder", "page"}`。
+客戶審稿包：payload 加 `"review": true`（`format` 只能是 `mp4`，其他回 400）。影片輸出到匯出資料夾裡的新資料夾 `<專案>_審稿_<日期時間>`，旁邊寫入審稿網頁 `審稿.html`（vc/review_pack.py，頁面本身在 `app/vc/review_kit/`），輸出當下的鏡頭表存在專案的 `reviews/<id>.json`，回傳的修改意見靠它對回鏡頭。payload 加 `"musicSwap": true` 時（預設 false），審稿頁才顯示「更換配樂」（頁面 meta 的 `musicSwap`）；這時專案有背景音樂（`review_pack.music_clips`：有標背景音樂的軌只算那幾軌，沒標就算旁白、說話軌與分離原聲以外的音訊）的話，另外輸出拿掉這些片段的 `<影片名>_無配樂.mp3`（不做響度標準化），審稿頁試聽客戶的新配樂時播它；這一步失敗只在 `notes` 註明，審稿包照樣完成。完成時 `result` 多一個 `review: {"id", "folder", "page"}`。
 
 首頁的「批次輸出」就是對每個勾選的專案各送一個 `export` 工作（`POST /api/jobs/batch`），輸出通道一次跑一個。
 

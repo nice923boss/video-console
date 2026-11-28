@@ -65,7 +65,7 @@ def render_page(snap: dict, video_name: str, stem: str) -> str:
     meta = {"vc": "review", "version": 2, "project": snap["project"], "name": snap["name"], "review": snap["id"],
             "exported": snap["exported"], "video": video_name, "duration": snap["duration"], **settings,
             "file": f"{stem}_修改意見_{{by}}.zip", "shots": snap["shots"], "stem": snap.get("stem"),
-            "musicVolume": snap.get("musicVolume")}
+            "musicSwap": bool(snap.get("musicSwap")), "musicVolume": snap.get("musicVolume")}
     title = _esc(snap["name"] or "未命名專案")
     line = (f"{len(snap['shots'])} 個鏡頭，總長 {fmt_seconds(snap['duration'])}，"
             f"{snap['exported'].replace('T', ' ')[:16]} 匯出")
@@ -83,10 +83,11 @@ def render_page(snap: dict, video_name: str, stem: str) -> str:
 
 
 def write_pack(project: dict, project_dir: Path, folder: Path, video: Path, duration: float, rid: str,
-               stem: str | None = None) -> dict:
+               stem: str | None = None, music_swap: bool = False) -> dict:
     """Write 審稿.html next to the exported video and keep the export's shot table in the project. project is
-    the same snapshot the video was rendered from, so the table matches the picture. stem names the sound of the
-    cut without its background music beside the video, which the page plays under a soundtrack the client tries
+    the same snapshot the video was rendered from, so the table matches the picture. music_swap shows 更換配樂 on
+    the page (off for a cut that has no music to change, a course say). stem names the sound of the cut without
+    its background music beside the video, which the page plays under a soundtrack the client tries
     (musicVolume: the music's own volume, where the page's volume slider starts)."""
     settings = project.get("settings") or {}
     music = music_clips(project)
@@ -94,7 +95,7 @@ def write_pack(project: dict, project_dir: Path, folder: Path, video: Path, dura
             "exported": time.strftime("%Y-%m-%dT%H:%M:%S"), "folder": str(folder), "page": str(folder / PAGE),
             "video": str(video), "duration": round(float(duration), 3),
             "width": int(settings.get("width") or 1920), "height": int(settings.get("height") or 1080),
-            "fps": settings.get("fps") or 30, "shots": shot_table(project), "stem": stem,
+            "fps": settings.get("fps") or 30, "shots": shot_table(project), "stem": stem, "musicSwap": music_swap,
             "musicVolume": round(min(1.0, max(0.0, float(music[0].get("volume", 1.0)))), 2) if music else None}
     (folder / PAGE).write_text(render_page(snap, video.name, video.stem), encoding="utf-8")
     write_json_atomic(project_dir / REVIEWS / f"{rid}.json", snap)
