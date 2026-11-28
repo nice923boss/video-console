@@ -13,7 +13,7 @@ import { openMenu, promptDialog, confirmDialog } from "../components/overlay.js"
 import { toast, toastError } from "../components/toast.js";
 import { openNewProject } from "../dialogs/new-project.js";
 import { openScriptImport } from "../dialogs/script-import.js";
-import { openProjectExport } from "../dialogs/project-export.js";
+import { openProjectExport, openFolderExport } from "../dialogs/project-export.js";
 import { openBatchExport } from "../dialogs/batch-export.js";
 import { openExportDialog } from "../dialogs/export-dialog.js";
 
@@ -105,12 +105,15 @@ function folderPicker(at, p, currentPid) {
   ]);
 }
 
-function folderMenu(e, f, count) {
+function folderMenu(e, f, inside) {
   e.preventDefault();
   e.stopPropagation();
   openMenu(e, [
     { label: "重新命名…", icon: "pencil", onClick: () => renameFolder(f) },
-    { label: "刪除資料夾", icon: "trash", danger: true, onClick: () => deleteFolder(f, count) },
+    { label: "批次匯出專案…", icon: "download", disabled: !inside.length, title: inside.length ? undefined : "資料夾是空的",
+      onClick: () => openFolderExport(f, inside) },
+    { divider: true },
+    { label: "刪除資料夾", icon: "trash", danger: true, onClick: () => deleteFolder(f, inside.length) },
   ]);
 }
 
@@ -235,10 +238,10 @@ function FolderTile({ f, inside, pid, onOpen }) {
   const accepts = (e) => e.dataTransfer && e.dataTransfer.types.includes(DRAG_TYPE);
   const latest = inside.reduce((t, p) => Math.max(t, p.updated || 0), 0);
   return html`<article class=${`folder-tile ${over ? "is-over" : ""}`} tabindex="0" aria-label=${`資料夾：${f.name}`}
-      onClick=${onOpen} onContextMenu=${(e) => folderMenu(e, f, inside.length)}
+      onClick=${onOpen} onContextMenu=${(e) => folderMenu(e, f, inside)}
       onKeyDown=${(e) => {
         if (e.key === "Enter") onOpen();
-        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) folderMenu(e, f, inside.length);
+        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) folderMenu(e, f, inside);
       }}
       onDragOver=${(e) => {
         if (!accepts(e)) return;
@@ -260,7 +263,7 @@ function FolderTile({ f, inside, pid, onOpen }) {
       <span class="dim">${inside.length} 個專案${latest ? `，${fmtRelTime(latest)}修改` : ""}</span>
     </span>
     <${IconButton} icon="more" size=${16} title="資料夾動作" class="proj-more"
-      onClick=${(e) => folderMenu(e, f, inside.length)} />
+      onClick=${(e) => folderMenu(e, f, inside)} />
   </article>`;
 }
 

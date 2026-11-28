@@ -4,7 +4,7 @@ import { html, useState, useEffect } from "../lib/h.js";
 import { getState } from "../lib/store.js";
 import { api } from "../lib/api.js";
 import { navigate, openProject, pickSystemFolder } from "../lib/actions.js";
-import { submitJob } from "../lib/jobs-actions.js";
+import { submitJob, submitBatch } from "../lib/jobs-actions.js";
 import { fmtBytes } from "../lib/format.js";
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Toggle } from "../components/ui.js";
@@ -73,6 +73,95 @@ function ProjectExport({ project, close }) {
       </div>
     <//>
   <//>`;
+}
+
+// 批次匯出專案: the projects of a home page folder, each as its own full-backup ZIP (one "package" job per
+// project; the export lane packs them one after another), all into one folder the user picks.
+function FolderExport({ folder, projects, close }) {
+  const shared = useExportFolder();
+  const [picked, setPicked] = useState(() => new Set(projects.map((p) => p.id)));
+  const [withP5, setWithP5] = useState(true);
+  const [latest, setLatest] = useState(false);
+  const [dest, setDest] = useState("");
+  const [sizes, setSizes] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    for (const p of projects) {
+      api.get(`/api/projects/${enc(p.id)}/usage`).then((d) => live && setSizes((s) => ({ ...s, [p.id]: d.used })), () => {});
+    }
+    return () => { live = false; };
+  }, [projects]);
+
+  const toggle = (id, on) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const all = picked.size === projects.length;
+  const chosen = projects.filter((p) => picked.has(p.id));
+  const total = chosen.reduce((n, p) => n + (sizes[p.id] || 0), 0);
+  const sized = chosen.length > 0 && chosen.every((p) => sizes[p.id] != null);
+
+  const choose = async () => {
+    const path = await pickSystemFolder(dest || shared, "選擇 ZIP 要存放的資料夾（例如隨身碟）");
+    if (path) setDest(path);
+  };
+  const submit = async () => {
+    setBusy(true);
+    const res = await submitBatch(chosen.map((p) => ({ kind: "package", pid: p.id, shotId: null,
+      payload: { fullBackup: true, includeVideos: true, includeExport: latest, includeP5: withP5, folder: dest } })));
+    setBusy(false);
+    if (res && res.jobs.length) close(res);
+  };
+
+  const blocked = !picked.size ? "先勾選要匯出的專案" : !dest ? "先選擇 ZIP 要存放的資料夾" : "";
+  const footer = html`
+    <${Button} onClick=${() => close(null)}>取消<//>
+    <${Button} kind="primary" icon="download" busy=${busy} disabled=${!!blocked} title=${blocked || undefined}
+      onClick=${submit}>${picked.size ? `匯出 ${picked.size} 個 ZIP` : "匯出 ZIP"}<//>`;
+  return html`<${Modal} title="批次匯出專案" width=${600} backdropClose=${false} onClose=${() => close(null)} footer=${footer}
+      class="export-dialog">
+    <p class="dim exp-lede">把資料夾「${folder.name}」裡勾選的專案各自存成一個 ZIP，放進同一個資料夾。內容和「匯出專案」相同，在佇列裡一個接一個打包；帶到另一台電腦，按「匯入專案」逐一選這些檔案，就能接著剪輯。</p>
+    <div class="bx-head">
+      <span class="dim">${picked.size} / ${projects.length} 個專案</span>
+      <span class="grow"></span>
+      <${Button} size="sm" kind="ghost"
+        onClick=${() => setPicked(all ? new Set() : new Set(projects.map((p) => p.id)))}>${all ? "全部取消" : "全選"}<//>
+    </div>
+    <div class="bx-list">
+      ${projects.map((p) => html`<label key=${p.id} class="bx-row">
+        <input type="checkbox" checked=${picked.has(p.id)} onChange=${(e) => toggle(p.id, e.currentTarget.checked)} />
+        <span class="grow bx-name" title=${p.name}>${p.name}</span>
+        <span class="dim">${p.clips || 0} 個鏡頭</span>
+        <span class="dim mono">${sizes[p.id] != null ? fmtBytes(sizes[p.id]) : ""}</span>
+      </label>`)}
+    </div>
+    <${Toggle} checked=${withP5} onChange=${setWithP5} label="附上 p5 動畫原始碼"
+      hint="有影片連結 p5 原始碼的專案才會附上；超過 2 GB 的資料夾不會放進去" />
+    <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片"
+      hint="成片可以在另一台電腦重新輸出，不附上可以省空間" />
+    <${Field} label="ZIP 檔存到" hint=${sized ? `勾選的專案素材目前約 ${fmtBytes(total)}，ZIP 總大小相近，請確認空間足夠` : null}>
+      <div class="row">
+        <code class="grow export-folder-path" title=${dest}><bdi>${dest || "還沒選擇資料夾"}</bdi></code>
+        <${Button} size="sm" icon="folder" onClick=${choose}
+          title="只有這次存到這裡（例如隨身碟），不會改變匯出資料夾">選擇資料夾…<//>
+      </div>
+    <//>
+  <//>`;
+}
+
+// Export the projects of home page folder `folder` (`projects`: the ones filed in it), each as its own ZIP;
+// resolves with the batch result, or null when canceled.
+export function openFolderExport(folder, projects) {
+  if (!projects.length) {
+    toast("資料夾是空的", { level: "warn" });
+    return Promise.resolve(null);
+  }
+  const list = [...projects].sort((x, y) => (y.updated || 0) - (x.updated || 0));
+  return openModal((close) => html`<${FolderExport} folder=${folder} projects=${list} close=${close} />`);
 }
 
 // Export `pid` (default: the open project) for another computer; resolves with the job, or null when canceled.
