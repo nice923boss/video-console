@@ -603,7 +603,7 @@
 
 .tl-audio.tl-source { cursor: pointer; }
 
-.tl-wave { position: absolute; top: 13px; left: 0; width: 100%; height: calc(100% - 15px); max-width: none; color: var(--info); opacity: .8; pointer-events: none; }
+.tl-wave { position: absolute; top: 13px; height: calc(100% - 15px); max-width: none; color: var(--info); opacity: .8; pointer-events: none; }
 
 /* Volume line: silent at the bottom, 100% at mid height; drag it on a selected block */
 .tl-vline { position: absolute; top: 13px; left: 0; z-index: 2; width: 100%; height: calc(100% - 15px); overflow: visible; pointer-events: none; }

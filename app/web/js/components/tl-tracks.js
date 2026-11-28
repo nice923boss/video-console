@@ -607,7 +607,8 @@ export function AudioClip({ project, item, ctx, selected }) {
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(len, 2)}\n${clipActions(ctx,
       `${free ? "上下拖曳換音軌，" : ""}雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段`, "雙擊跳到開頭")}`}
     onPointerDown=${(e) => begin(e, "move")} onDblClick=${() => setTime(cur.start)}>
-    ${media && html`<${Wave} pid=${project.id} media=${media} tIn=${cur.in} len=${len} speed=${sp} width=${width} item=${shown} />`}
+    ${media && html`<${Wave} pid=${project.id} media=${media} tIn=${cur.in} len=${len} speed=${sp} width=${width} item=${shown}
+      start=${cur.start} win=${ctx.win} />`}
     ${fi > 1 && html`<i class="tl-fade is-in" style=${`width:${fi}px`}></i>`}
     ${fo > 1 && html`<i class="tl-fade is-out" style=${`width:${fo}px`}></i>`}
     ${width >= 40 && html`<i class=${`tl-fade-dot is-in${fading === "fadeIn" ? " is-active" : ""}`}
@@ -648,7 +649,7 @@ export function SourceAudioTrack({ project, clips, ctx, editSel, picked }) {
       onPointerDown=${(e) => e.stopPropagation()} onDblClick=${() => setTime(c.start)}
       onClick=${(e) => clickShot(e, c.shot.id, sounding, "edit")}>
       <${Wave} pid=${project.id} media=${c.take} tIn=${c.in} len=${c.length} speed=${c.speed} width=${width} item=${c.shot}
-        keys=${takeKeys(c.take)} />
+        start=${c.start} win=${ctx.win} keys=${takeKeys(c.take)} />
       <div class="tl-audio-label"><${Icon} name="volume" size=${12} /><span>${name}${pct !== 100 ? ` ${pct}%` : ""}</span></div>
       <${KeyMarks} item=${{ keyframes: (c.take.gainKeys || []).map((k) => ({ t: (k.t - c.in) / c.speed })) }} pps=${pps}
         drag=${null} length=${c.length} />

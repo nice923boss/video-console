@@ -1,5 +1,6 @@
 """Fill in what older imports lack, on a background thread when a project is opened: the waveform drawn under
-video clips (only made at import before), the alpha marker that keeps see-through WebM clips see-through in
+video clips (only made at import before) and remade at the finer rate of takes.WAVE_SUFFIX for sound of any
+kind (waves made before had 1000 peaks a file, too coarse to see words by), the alpha marker that keeps see-through WebM clips see-through in
 the export (only recorded at import before), the thumbnail and filmstrip of files imported while ffmpeg was
 missing or could not read them (PF-03; the browser then decodes the full file on every open), and the
 per-character times karaoke captions follow in voice-overs made before CP-13. What is made is saved in
@@ -17,7 +18,7 @@ from typing import Callable
 from .chartimes import char_times
 from .media import Media
 from .store import ProjectStore
-from .takes import THUMB_DIR
+from .takes import THUMB_DIR, WAVE_SUFFIX
 from .util import AppError
 
 log = logging.getLogger("vc.backfill")
@@ -29,7 +30,13 @@ def _no_thumb(item: dict) -> bool:
     """An image shown from its full file, or a video without a thumbnail or filmstrip."""
     if item.get("kind") == "image":
         return item.get("thumb") in (None, "", item["file"])
-    return not item.get("thumb") or (float(item.get("duration") or 0) > 0 and not item.get("strip"))
+    return item.get("kind") == "video" and (not item.get("thumb")
+                                            or (float(item.get("duration") or 0) > 0 and not item.get("strip")))
+
+
+def _old_wave(item: dict) -> bool:
+    """Sound without a waveform, or with one made before WAVE_SUFFIX (1000 peaks a file)."""
+    return bool(item.get("hasAudio")) and not str(item.get("wave") or "").endswith(WAVE_SUFFIX)
 
 
 def _no_char_times(item: dict) -> bool:
@@ -40,24 +47,25 @@ def _no_char_times(item: dict) -> bool:
 
 
 def missing(project: dict) -> list[str]:
-    """Video takes and media items without a waveform although they have sound, WebM files without an
+    """Takes and media items with sound but no waveform at the WAVE_SUFFIX rate, WebM files without an
     alpha marker (which may simply mean they are not see-through), images and videos without their
     thumbnail or filmstrip, and voice-overs without per-character times."""
     ids = []
     for group in ("takes", "media"):
         for item in project.get(group, {}).values():
-            if _no_char_times(item) and item.get("file"):
+            if not item.get("file"):
+                continue
+            if _no_char_times(item) or _old_wave(item):
                 ids.append(item["id"])
                 continue
-            if item.get("kind") not in ("video", "image") or not item.get("file"):
+            if item.get("kind") not in ("video", "image"):
                 continue
             if item["kind"] == "image":
                 if _no_thumb(item):
                     ids.append(item["id"])
                 continue
-            no_wave = item.get("hasAudio") and not item.get("wave")
             unchecked = str(item["file"]).lower().endswith(".webm") and not item.get("alphaCodec")
-            if no_wave or unchecked or _no_thumb(item):
+            if unchecked or _no_thumb(item):
                 ids.append(item["id"])
     return ids
 
@@ -119,18 +127,28 @@ class Backfill:
             probe = media.probe(path)
             if probe.get("alpha"):
                 patch["alphaCodec"] = probe["vcodec"]
-        if item.get("hasAudio") and not item.get("wave"):
-            wave = pdir / THUMB_DIR / f"{item_id}_wave.json"
-            peaks, duration, level = media.waveform(path)
-            wave.parent.mkdir(parents=True, exist_ok=True)
-            wave.write_text(json.dumps({"peaks": peaks, "duration": duration, "level": level}), encoding="utf-8")
-            patch["wave"] = f"{THUMB_DIR}/{wave.name}"
+        if _old_wave(item):
+            patch["wave"] = self._wave(media, path, pdir, project, item)
         if _no_thumb(item):
             patch.update(self._thumbs(media, path, pdir / THUMB_DIR, item))
         if patch:
             self._store.apply(pid, [{"op": "item.derive", "id": item_id, "patch": patch}], origin="job",
                               undoable=False)
             log.info("Backfilled %s for %s in %s", ", ".join(patch), item_id, pid)
+
+    @staticmethod
+    def _wave(media: Media, path: Path, pdir: Path, project: dict, item: dict) -> str:
+        """The item's new waveform path: one already made for another item of the same file (takes and their
+        placed copies share one), else a new file, so a file is analysed once."""
+        for other in (*project["takes"].values(), *project["media"].values()):
+            rel = str(other.get("wave") or "")
+            if other.get("file") == item["file"] and rel.endswith(WAVE_SUFFIX) and (pdir / rel).is_file():
+                return rel
+        wave = pdir / THUMB_DIR / f"{item['id']}{WAVE_SUFFIX}"
+        peaks, duration, level = media.waveform(path)
+        wave.parent.mkdir(parents=True, exist_ok=True)
+        wave.write_text(json.dumps({"peaks": peaks, "duration": duration, "level": level}), encoding="utf-8")
+        return f"{THUMB_DIR}/{wave.name}"
 
     @staticmethod
     def _thumbs(media: Media, path: Path, thumbs: Path, item: dict) -> dict:

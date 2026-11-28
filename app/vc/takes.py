@@ -20,6 +20,9 @@ log = logging.getLogger("vc.takes")
 TAKE_DIR = "media/takes"
 IMPORT_DIR = "media/import"
 THUMB_DIR = "media/thumbs"
+# A waveform file's name carries its rate (media.WAVE_PEAKS_PER_SEC): backfill.py remakes a wave whose name lacks
+# it, and the new name keeps the browser from drawing a cached copy of the old one.
+WAVE_SUFFIX = "_wave100.json"
 MAX_REF_BYTES = 4 * 1024 * 1024
 MAX_REF_SIDE = 2048
 _MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
@@ -59,7 +62,7 @@ def stage_file(
             dst = _stage_video(media, dst, thumbs, item_id, info, cancelled, on_progress)
             info["file"] = f"{folder}/{dst.name}"
         else:
-            _stage_audio(media, dst, thumbs / f"{item_id}_wave.json", info)
+            _stage_audio(media, dst, thumbs / f"{item_id}{WAVE_SUFFIX}", info)
     except BaseException:
         dst.unlink(missing_ok=True)
         for leftover in thumbs.glob(f"{item_id}*"):
@@ -142,7 +145,7 @@ def _stage_video(media: Media, path: Path, thumbs: Path, item_id: str, info: dic
             log.warning("Video waveform failed for %s: %s", path.name, exc.message)
     if envelope:
         peaks, wave_duration, level = envelope
-        wave = thumbs / f"{item_id}_wave.json"
+        wave = thumbs / f"{item_id}{WAVE_SUFFIX}"
         wave.write_text(json.dumps({"peaks": peaks, "duration": wave_duration, "level": level}), encoding="utf-8")
         info["wave"] = f"{THUMB_DIR}/{wave.name}"
     return path

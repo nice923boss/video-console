@@ -1,12 +1,15 @@
-// Waveforms drawn on the timeline's audio clips and on the picture clips' own sound, shaped by the
-// clip's volume, keyframes and fades so the lane shows what will be heard.
+// Waveforms drawn on the timeline's audio clips and on the picture clips' own sound: a solid one shaped by the
+// clip's volume, keyframes and fades so the lane shows what will be heard, over a faint reference of the sound
+// as recorded that no volume change moves, scaled so syllables and pauses show for lining captions up.
 import { html, useState, useEffect, useRef } from "../lib/h.js";
 import { fileUrl } from "../lib/format.js";
 import { valueAt } from "../lib/keyframes.js";
 import { declip } from "../lib/declip.js";
 import { AUDIO_H } from "./tl-tracks.js";
 
-const WAVE_MAX_PX = 8000;
+const WAVE_MAX_PX = 16000; // canvas columns at most; only the part of a clip near the screen is drawn
+const REF_DB = 40; // the reference spans this many dB under the file's loudest peak (peaks are 0..100, 1 = -40 dB)
+const REF_ALPHA = 0.4;
 const waveCache = new Map();
 
 function loadWave(url) {
@@ -32,12 +35,14 @@ export function playGain(item, t, len) {
   return gain;
 }
 
-// Bars follow the clip's gain. A wave that knows its file's level (media.py waveform) is drawn against
+// Solid bars follow the clip's gain. A wave that knows its file's level (media.py waveform) is drawn against
 // full scale, red where the gain pushes it past; older waves stay drawn against their own loudest peak.
+// The faint reference behind them is each column's loudest peak in dB under the file's loudest, gain left out.
 // len is timeline seconds; a sped clip (speed source seconds per timeline second) covers len * speed of the file.
-// keys: a version's volume keys (t in file seconds) on top of a picture clip's own sound. Each column is the
-// loudest of its buckets, each at the gain inside both, so a dip from declip.js clears the red at any zoom.
-function drawWave(canvas, data, tIn, len, width, item, speed, keys) {
+// The canvas covers clip seconds a0..a1 of it, width css px. keys: a version's volume keys (t in file seconds)
+// on top of a picture clip's own sound. Each column is the loudest of its buckets, each at the gain inside
+// both, so a dip from declip.js clears the red at any zoom.
+function drawWave(canvas, data, tIn, len, a0, a1, width, item, speed, keys) {
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.min(WAVE_MAX_PX, Math.round(width * dpr)));
   const h = Math.max(1, Math.round((canvas.clientHeight || AUDIO_H - 16) * dpr));
@@ -54,18 +59,29 @@ function drawWave(canvas, data, tIn, len, width, item, speed, keys) {
   const n = peaks.length;
   const keyed = keys && keys.length ? { keyframes: keys } : null;
   const gain = (t) => playGain(item, t, len) * (keyed ? Number(valueAt(keyed, "volume", tIn + t * speed, 1)) : 1);
+  const amps = new Float32Array(w);
+  g.globalAlpha = REF_ALPHA;
+  g.fillStyle = color;
   for (let x = 0; x < w; x += 1) {
-    const a = (x / w) * len;
-    const b = ((x + 1) / w) * len;
+    const a = a0 + (x / w) * (a1 - a0);
+    const b = a0 + ((x + 1) / w) * (a1 - a0);
     const i0 = Math.max(0, Math.floor(((tIn + a * speed) / dur) * n));
     const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil(((tIn + b * speed) / dur) * n)));
     let amp = 0;
+    let raw = 0;
     for (let i = i0; i < i1; i += 1) {
       const t = Math.min(b, Math.max(a, (((i + 0.5) / n) * dur - tIn) / speed));
       amp = Math.max(amp, (peaks[i] / 100) * (level || 1) * gain(t));
+      raw = Math.max(raw, peaks[i]);
     }
-    const bar = Math.max(1, Math.min(1, amp) * h * 0.9);
-    g.fillStyle = level && amp > 1 ? over : color;
+    amps[x] = amp;
+    const ref = raw > 0 ? Math.max(0, 1 + (20 * Math.log10(raw / 100)) / REF_DB) : 0;
+    if (ref > 0) g.fillRect(x, (h - ref * h * 0.9) / 2, 1, ref * h * 0.9);
+  }
+  g.globalAlpha = 1;
+  for (let x = 0; x < w; x += 1) {
+    const bar = Math.max(1, Math.min(1, amps[x]) * h * 0.9);
+    g.fillStyle = level && amps[x] > 1 ? over : color;
     g.fillRect(x, (h - bar) / 2, 1, bar);
   }
 }
@@ -76,7 +92,8 @@ export async function findLoud(pid, media, tIn, len, speed, gainAt, room) {
   return declip(data, tIn, len, speed, gainAt, room);
 }
 
-export function Wave({ pid, media, tIn, len, width, item, speed = 1, keys = null }) {
+// start: the clip's timeline seconds; win: the timeline's visible window (tl-view.js), null for all of it.
+export function Wave({ pid, media, tIn, len, width, item, start, win, speed = 1, keys = null }) {
   const ref = useRef(null);
   const [data, setData] = useState(null);
   const url = media && media.wave ? fileUrl(pid, media.wave) : "";
@@ -88,8 +105,11 @@ export function Wave({ pid, media, tIn, len, width, item, speed = 1, keys = null
       alive = false;
     };
   }, [url]);
+  const a0 = win ? Math.max(0, Math.min(len, win.from - start)) : 0;
+  const a1 = win ? Math.max(a0, Math.min(len, win.to - start)) : len;
+  const px = len > 0 ? width / len : 0;
   useEffect(() => {
-    if (ref.current) drawWave(ref.current, data, tIn, len, width, item, speed, keys);
-  }, [data, tIn, len, width, item, speed, keys]);
-  return url ? html`<canvas class="tl-wave" ref=${ref}></canvas>` : null;
+    if (ref.current) drawWave(ref.current, data, tIn, len, a0, a1, (a1 - a0) * px, item, speed, keys);
+  }, [data, tIn, len, a0, a1, px, item, speed, keys]);
+  return url ? html`<canvas class="tl-wave" ref=${ref} style=${`left:${a0 * px}px;width:${(a1 - a0) * px}px`}></canvas>` : null;
 }

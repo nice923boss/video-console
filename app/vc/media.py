@@ -30,6 +30,9 @@ WEB_PIX_FMTS = {"yuv420p", "yuvj420p"}
 # ffmpeg's own VP8/VP9 decoders drop the transparency a WebM carries beside the picture; libvpx keeps it.
 ALPHA_DECODERS = {"vp8": "libvpx", "vp9": "libvpx-vp9"}
 WAVE_RATE = 4000  # samples per second of the mono 16-bit audio the waveform envelope is computed from
+# Envelope peaks per second: 10 ms each, so the timeline wave shows syllables at any zoom (a fixed 1000 a file
+# left a 20-minute talk at one peak a second). takes.WAVE_SUFFIX names the files made at this rate.
+WAVE_PEAKS_PER_SEC = 100
 
 QUALITY = {
     "high": {"crf": 18, "x264": "slow", "cq": 19, "nv": "p6", "abr": "192k"},
@@ -283,8 +286,9 @@ def parse_probe(text: str) -> dict:
     return info
 
 
-def _envelope(pcm: bytes, log_text: str, buckets: int) -> tuple[list[int], float, float]:
-    """(peaks 0..100, duration, level) from mono s16le audio at WAVE_RATE and ffmpeg's volumedetect log."""
+def _envelope(pcm: bytes, log_text: str) -> tuple[list[int], float, float]:
+    """(peaks 0..100 at WAVE_PEAKS_PER_SEC a second, duration, level) from mono s16le audio at WAVE_RATE and
+    ffmpeg's volumedetect log."""
     samples = array.array("h")
     samples.frombytes(pcm[: len(pcm) // 2 * 2])
     if sys.byteorder == "big":
@@ -292,7 +296,7 @@ def _envelope(pcm: bytes, log_text: str, buckets: int) -> tuple[list[int], float
     n = len(samples)
     if n == 0:
         return [0] * 10, 0.0, 0.0
-    per = max(1, -(-n // buckets))
+    per = WAVE_RATE // WAVE_PEAKS_PER_SEC
     peaks = []
     for i in range(0, n, per):
         chunk = samples[i : i + per]
@@ -567,8 +571,8 @@ class Media:
                   f"fps={rate:.6f},scale=160:-2:flags=bilinear,tile={count}x1",
                   "-frames:v", "1", "-q:v", "5", str(dst)], timeout=180)
 
-    def strip_and_waveform(self, src: Path, strip: Path, duration: float, count: int = 8,
-                           buckets: int = 1000) -> tuple[list[int], float, float]:
+    def strip_and_waveform(self, src: Path, strip: Path, duration: float,
+                           count: int = 8) -> tuple[list[int], float, float]:
         """strip() and waveform() of a video with sound as two outputs of one ffmpeg run, so the file is
         read once (GAPS #143). Returns what waveform() returns; the filmstrip is written to `strip`."""
         exe = self.require()
@@ -587,9 +591,9 @@ class Media:
             raise AppError("分析影片縮圖與波形逾時", 500) from None
         if proc.returncode != 0 or not strip.is_file():
             raise self._error(proc.stderr.decode("utf-8", "replace"))
-        return _envelope(proc.stdout, proc.stderr.decode("utf-8", "replace"), buckets)
+        return _envelope(proc.stdout, proc.stderr.decode("utf-8", "replace"))
 
-    def waveform(self, src: Path, buckets: int = 1000) -> tuple[list[int], float, float]:
+    def waveform(self, src: Path) -> tuple[list[int], float, float]:
         """Peak envelope (0..100) for drawing audio clips; returns (peaks, duration, level). level is the
         file's loudest sample as a fraction of full scale, measured before the envelope is downmixed and
         resampled (which lowers peaks), so the timeline can mark where a clip's gain makes it clip."""
@@ -606,7 +610,7 @@ class Media:
             raise AppError("分析音訊波形逾時", 500) from None
         if proc.returncode != 0:
             raise self._error(proc.stderr.decode("utf-8", "replace"))
-        return _envelope(proc.stdout, proc.stderr.decode("utf-8", "replace"), buckets)
+        return _envelope(proc.stdout, proc.stderr.decode("utf-8", "replace"))
 
     def pcm16(self, src: Path, rate: int = 16000) -> bytes:
         """The first audio stream as mono 16-bit little-endian samples at `rate` (chartimes.char_times)."""
