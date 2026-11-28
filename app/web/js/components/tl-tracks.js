@@ -11,6 +11,7 @@ import { buildSequence, audioLength, audioSpeed, audioMedia, audioTrack, clipSpe
 import { shiftKeys, keyPatch, takeKeys } from "../lib/keyframes.js";
 import { VOICE_STATES, voiceState, castMember } from "../lib/voice.js";
 import { fitStart, fitGap, edgeRoom, layerSpans } from "../lib/track-fit.js";
+import { playsOwnSound } from "../lib/track-select.js";
 import { parseGlossary, glossaryHits, hitText } from "../lib/glossary.js";
 import { Icon } from "./icons.js";
 import { toast } from "./toast.js";
@@ -629,8 +630,6 @@ export function AudioClip({ project, item, ctx, selected }) {
 // sound: trims and moves happen on the picture lane, and its mute switch silences this lane too.
 // A click selects the shot (edit tab: "轉成字幕", volume); Ctrl adds or removes it and Shift selects the run
 // of sounding clips up to it, for BatchPanel's volume.
-const playsOwnSound = (c) => c.source === "video" && c.take.hasAudio && !c.shot.audioDetached;
-
 export function hasSourceAudio(clips) {
   return clips.some(playsOwnSound);
 }

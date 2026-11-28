@@ -10,7 +10,7 @@ const MIN_LEN = 0.1; // the shortest caption a trim leaves, as F1 and F3 (vc/edi
 const num = (v) => Number(v || 0);
 
 // The row each caption shows on: its caption track, or "main" (no track, or a track that no longer exists).
-function rowOf(project) {
+export function rowOf(project) {
   const tracks = new Set((project.captionTracks || []).map((t) => t.id));
   return (c) => (tracks.has(c.track) ? c.track : "main");
 }

@@ -21,6 +21,8 @@ import { openTitleDialog } from "../dialogs/title-dialog.js";
 import { openBilingualImport } from "../dialogs/bilingual-import.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { captionRows } from "./tl-captions.js";
+import { packVoiceRows } from "../lib/track-select.js";
+import { pickTrack, stepTrack } from "./tl-track-pick.js";
 import { copyChapters } from "../lib/chapters.js";
 import { upload } from "../lib/api.js";
 import { MEDIA_MIME, placeMedia } from "../lib/media-actions.js";
@@ -180,26 +182,6 @@ function Ruler({ width, pps, onScrub, markers, range }) {
       title=${`爆音 ${fmtTime(t)}：播放時超過 0dB。點一下跳到這裡，右鍵清除`} onPointerDown=${(e) => jump(e, { start: t })}
       onContextMenu=${(e) => overMenu(e, t)}></i>`)}
   </div>`;
-}
-
-// Caption voice-overs share rows: each goes into the first row where it does not overlap.
-function packVoiceRows(project, items) {
-  const rows = [];
-  const ends = [];
-  const sorted = [...items].sort((a, b) => Number(a.start || 0) - Number(b.start || 0));
-  for (const item of sorted) {
-    const start = Number(item.start || 0);
-    const end = start + audioLength(item, audioMedia(project, item));
-    const i = ends.findIndex((e) => e <= start + 1e-3);
-    if (i < 0) {
-      rows.push([item]);
-      ends.push(end);
-    } else {
-      rows[i].push(item);
-      ends[i] = end;
-    }
-  }
-  return rows;
 }
 
 function mergeAudioTracks(project) {
@@ -450,6 +432,12 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.delete": () => deleteSelection(dataRef.current.project, selRef.current),
     "edit.rippleDelete": () => rippleDelete(dataRef.current.project, selRef.current),
     "edit.deselect": () => (getState().editTool === "range" ? toggleRangeTool() : selRef.current ? setState({ editSel: null }) : false),
+    "edit.pickCaption": on((p, c, s) => pickTrack(p, c, s, "caption")),
+    "edit.pickUpper": on((p, c, s) => pickTrack(p, c, s, "upper")),
+    "edit.pickVideo": on((p, c, s) => pickTrack(p, c, s, "video")),
+    "edit.pickAudio": on((p, c, s) => pickTrack(p, c, s, "audio")),
+    "edit.trackUp": on((p, c, s) => stepTrack(p, c, s, -1)),
+    "edit.trackDown": on((p, c, s) => stepTrack(p, c, s, 1)),
     "edit.copy": on(copyItem),
     "edit.paste": () => pasteItem(dataRef.current.project, dataRef.current.clips),
     "edit.copyAttrs": on(copyAttrs),
