@@ -4,7 +4,7 @@ import { useStore, getState } from "../lib/store.js";
 import { api } from "../lib/api.js";
 import { usePref } from "../lib/prefs.js";
 import { openProject, duplicateProject, deleteProject, updateProject, navigate, pickProjectZip, revealSystemFolder, saveSettings } from "../lib/actions.js";
-import { fmtDuration, fmtRelTime, fmtDate } from "../lib/format.js";
+import { fmtDuration, fmtRelTime, fmtDate, fmtBytes } from "../lib/format.js";
 import { comfyTone } from "../components/shell.js";
 import { Icon } from "../components/icons.js";
 import { Button, IconButton, Segmented, Badge, Dot, Empty, Section, Spinner } from "../components/ui.js";
@@ -197,7 +197,7 @@ function Hero({ projects, jobs, comfy, lastProject }) {
   </section>`;
 }
 
-function ProjectCard({ p, current }) {
+function ProjectCard({ p, current, size }) {
   const { width, height } = p.settings || {};
   const ready = (p.videos || 0) + (p.stills || 0);
   return html`<article class=${`proj-card ${current ? "is-current" : ""}`} tabindex="0" aria-label=${p.name} draggable="true"
@@ -225,8 +225,10 @@ function ProjectCard({ p, current }) {
         <span>${p.shots} 個鏡頭</span>
         ${p.videos > 0 && html`<i></i><span>${p.videos} 段影片</span>`}
         ${width && html`<i></i><span class="mono">${width}×${height}</span>`}
-        <span class="grow"></span>
-        <span class="dim" title=${`建立於 ${fmtDate(p.created)}`}>${fmtRelTime(p.updated)}</span>
+        <span class="proj-meta-end">
+          ${size != null && html`<span class="mono" title="專案資料夾在磁碟上的大小（素材、輸出與歷史版本）">${fmtBytes(size)}</span><i></i>`}
+          <span class="dim" title=${`建立於 ${fmtDate(p.created)}`}>${fmtRelTime(p.updated)}</span>
+        </span>
       </div>
     </div>
   </article>`;
@@ -326,12 +328,25 @@ function TrashList({ projects }) {
   </div>`;
 }
 
+// Bytes on disk of every project folder; read again whenever a project changes (a finished take, an edit).
+function useProjectSizes(projects) {
+  const [sizes, setSizes] = useState({});
+  const key = projects.map((p) => `${p.id}:${p.rev}`).join(",");
+  useEffect(() => {
+    let live = true;
+    api.get("/api/projects/sizes").then((d) => live && setSizes(d), () => {});
+    return () => { live = false; };
+  }, [key]);
+  return sizes;
+}
+
 export function HomeView() {
   const { projects, jobs, comfy, pid, lastId } = useStore((s) => ({
     projects: s.projects, jobs: s.jobs, comfy: s.comfy, pid: s.pid,
     lastId: s.settings && s.settings.ui ? s.settings.ui.lastProjectId : null,
   }));
   const folders = useStore(foldersOf);
+  const sizes = useProjectSizes(projects);
   const [sort, setSort] = usePref("vc.home.sort", "recent", (v) => SORT_IDS.includes(v));
   const [query, setQuery] = useState("");
   const [folderId, setFolderId] = usePref("vc.home.folder", "", (v) => typeof v === "string");
@@ -382,7 +397,7 @@ export function HomeView() {
           </div>`}
           <div class="proj-grid">
             ${!query && !folder && html`<${NewTile} />`}
-            ${list.map((p) => html`<${ProjectCard} key=${p.id} p=${p} current=${p.id === pid} />`)}
+            ${list.map((p) => html`<${ProjectCard} key=${p.id} p=${p} current=${p.id === pid} size=${sizes[p.id]} />`)}
           </div>
           ${query && !list.length && html`<${Empty} icon="search" title="找不到符合的專案">換個關鍵字試試。<//>`}
           ${!query && folder && !list.length && html`<${Empty} icon="folder" title="資料夾是空的">

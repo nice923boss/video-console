@@ -65,6 +65,23 @@ class _Entry:
         self.gone = False  # moved to the trash: nothing may write into its old folder again
 
 
+def _tree_size(root: Path) -> int:
+    total = 0
+    try:
+        with os.scandir(root) as it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        total += _tree_size(Path(e.path))
+                    elif e.is_file(follow_symlinks=False):
+                        total += e.stat(follow_symlinks=False).st_size
+                except OSError:  # a file a job is replacing right now
+                    continue
+    except OSError:
+        return total
+    return total
+
+
 class ProjectStore:
     def __init__(self, paths: Paths, bus: EventBus, settings: SettingsStore):
         self.paths = paths
@@ -193,6 +210,12 @@ class ProjectStore:
         with self._lock:
             items = list(self._summaries.values())
         return sorted(items, key=lambda s: s.get("updated") or 0, reverse=True)
+
+    def dir_sizes(self) -> dict[str, int]:
+        """Bytes on disk of each project's whole folder (media, exports, history, caches)."""
+        with self._lock:
+            pids = list(self._entries)
+        return {pid: _tree_size(self.paths.projects / pid) for pid in pids}
 
     def exists(self, pid: str) -> bool:
         with self._lock:

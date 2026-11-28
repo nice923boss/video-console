@@ -99,6 +99,10 @@ def register(router: Router, app: App) -> None:
     def project_list(req: Request) -> list[dict]:
         return store.list_projects()
 
+    @router.route("GET", "/api/projects/sizes")
+    def project_sizes(req: Request) -> dict[str, int]:
+        return store.dir_sizes()
+
     @router.route("POST", "/api/projects")
     def project_create(req: Request) -> dict:
         data = req.json_object()
