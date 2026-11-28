@@ -30,6 +30,7 @@ import { mergeTextTarget, moveHeadTarget, moveTailTarget, splitTextTarget } from
 import { StabilizeSettings } from "./stab-panel.js";
 import { P5TextField } from "./p5-panel.js";
 import { clipKeysHint, isTextKey, keyHint, keyLabel, undoKeyText } from "../lib/keymap.js";
+import { releaseFocus } from "../lib/keys.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
 import { findLoud, playGain } from "./tl-wave.js";
@@ -498,6 +499,7 @@ function PositionField({ project, cap }) {
 // The merge key (Ctrl+Enter) puts the box's words on the end of the previous caption and the panel moves there;
 // the move key (Alt+Shift+Enter) puts the words after the cursor on the front of the next caption, cut at the playhead,
 // and Ctrl+Shift+Enter puts the words before it on the end of the previous caption, cut there too.
+// After any of them the box lets go of focus; a key that gets refused keeps it so the cursor can be moved.
 function CaptionText({ project, cap }) {
   const [draft, change, flush, drop] = useDraft(cap.text || "",
     (v) => updateCaption(cap.id, { text: v }, "修改字幕", `caption-text:${cap.id}`));
@@ -518,6 +520,7 @@ function CaptionText({ project, cap }) {
       return;
     }
     drop(); // the ops save this caption's text; the pending draft would write the whole line back
+    releaseFocus(); // leave the box as a timeline click does, so the next Space plays instead of typing
     const label = { "edit.mergeCaptionText": "合併到上一句", "edit.moveCaptionTail": "文字移到下一句開頭",
       "edit.moveCaptionHead": "文字移到上一句結尾" }[kind] || "拆成下一句";
     ops(got.ops, { label }).then((res) => {
