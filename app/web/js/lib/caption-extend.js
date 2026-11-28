@@ -1,7 +1,8 @@
 // 延長到下一句: a caption's new end is the start of the next caption on its row (the main 字幕 row, or its caption
 // track), so the gap between the two lines closes, or an overlap goes. E does it for the selected caption
 // (extendTarget), the row header button does every caption on one row at once (extendAllTargets). Shift+F1 and Shift+F3 trim the caption
-// under the playhead and bring the neighbour on that side up to the cut (trimJoinTarget). Pure, so tests run it in node.
+// under the playhead and bring the neighbour on that side up to the cut (trimJoinTarget). Shift+↑ and Shift+↓ step the
+// playhead through caption starts and ends (captionEdgeJump). Pure, so tests run it in node.
 import { round } from "./format.js";
 
 const EPS = 1e-3;
@@ -65,6 +66,25 @@ export function trimJoinTarget(project, id, t, side) {
   const field = left ? "end" : "start";
   if (Math.abs(num(near[field]) - t) > EPS) ops.push({ op: "caption.update", id: near.id, patch: { [field]: at } });
   return { ops, joined: true };
+}
+
+// Shift+↑ / Shift+↓: the playhead steps from t to the previous (dir -1) or next (dir 1) caption edge on a row (the
+// selected caption's row, id, else the main row). Every start and end is a stop, so touching captions share one and a
+// gap has two: going up from a caption's start lands on the end of the one before. Edges past max (the sequence end,
+// where the playhead cannot go) are left out. Returns {t, id} (id is the caption starting at t, else the one ending
+// there), or null when there is no edge that way.
+export function captionEdgeJump(project, id, t, dir, max = Infinity) {
+  const row = rowOf(project);
+  const track = captionRow(project, id);
+  const caps = (project.captions || []).filter((c) => row(c) === track);
+  const edges = [...new Set(caps.flatMap((c) => [round(num(c.start), 3), round(num(c.end), 3)]))]
+    .filter((e) => e <= max + EPS)
+    .sort((a, b) => a - b);
+  const at = dir > 0 ? edges.find((e) => e > t + EPS) : edges.reverse().find((e) => e < t - EPS);
+  if (at == null) return null;
+  const near = (v) => Math.abs(num(v) - at) <= EPS;
+  const cap = caps.find((c) => near(c.start)) || caps.find((c) => near(c.end));
+  return { t: at, id: cap.id };
 }
 
 // Every caption on row track ("main" or a caption track id) that E would change, in start order, as [{id, end}]

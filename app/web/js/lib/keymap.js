@@ -40,6 +40,8 @@ const BUILT_IN = [
   cmd("edit", "edit.fwd10f", "前進 10 格", [], ["shift+arrowright"]),
   cmd("edit", "edit.prevEdit", "上一個鏡頭（剪接點）", ["arrowup"], ["arrowup", ";"]),
   cmd("edit", "edit.nextEdit", "下一個鏡頭（剪接點）", ["arrowdown"], ["arrowdown", "'"]),
+  cmd("edit", "edit.prevCaption", "跳到上一個字幕邊緣（字幕的開頭或結尾）", ["shift+arrowup"]),
+  cmd("edit", "edit.nextCaption", "跳到下一個字幕邊緣（字幕的開頭或結尾）", ["shift+arrowdown"]),
   cmd("edit", "edit.start", "跳到開頭", ["home"]),
   cmd("edit", "edit.end", "跳到結尾", ["end"]),
   cmd("edit", "edit.loop", "開關循環播放", []),

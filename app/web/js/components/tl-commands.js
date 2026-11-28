@@ -12,7 +12,7 @@ import { slipRange } from "../lib/roll.js";
 import { showQueued, submitJob, upsertJobs } from "../lib/jobs-actions.js";
 import { keyHint, undoKeyText } from "../lib/keymap.js";
 import { readPref } from "../lib/prefs.js";
-import { extendTarget, extendAllTargets, captionRow, trimJoinTarget } from "../lib/caption-extend.js";
+import { extendTarget, extendAllTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
 import { toast } from "./toast.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip, CLIP_SEL_TYPES } from "./tl-clip-sel.js";
@@ -215,6 +215,20 @@ export function markerJump(project, dir) {
   }
   setTime(hit);
   return hit;
+}
+
+// Shift+↑ / Shift+↓: the playhead moves to the previous (dir -1) or next caption start or end on the selected caption's
+// row (else the main row) and that caption is selected, outside watch mode. Returns the time, or null when there is none.
+export function captionJump(project, sel, dir) {
+  const id = sel && sel.type === "caption" ? sel.id : null;
+  const hit = captionEdgeJump(project, id, clock.time, dir, clock.duration);
+  if (!hit) {
+    toast(dir > 0 ? "後面沒有字幕" : "前面沒有字幕", { id: "tl-caption-jump", duration: 1500 });
+    return null;
+  }
+  setTime(hit.t);
+  if (!getState().watch) setState({ editSel: { type: "caption", id: hit.id } });
+  return hit.t;
 }
 
 // ---------------------------------------------------------------- picture

@@ -29,7 +29,7 @@ import { splitAtPlayhead, splitAllAtPlayhead, trimAtPlayhead } from "./tl-edit.j
 import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
   markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame,
-  stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull,
+  stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull, captionJump,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
 import { liftSelected, dropSelected } from "./tl-lift.js";
@@ -113,8 +113,8 @@ async function addLayersWith(files, start) {
 }
 
 // Timeline keys that only move the playhead, the I/O range, the zoom or the track height (or copy a clip).
-const WATCH_KEYS = new Set(["edit.deselect", "edit.copy", "edit.markerNext", "edit.markerPrev", "edit.markIn", "edit.markOut",
-  "edit.playRange", "edit.clearRange", "edit.zoomIn", "edit.zoomOut", "edit.zoomFit", "edit.trackTaller", "edit.trackShorter",
+const WATCH_KEYS = new Set(["edit.deselect", "edit.copy", "edit.markerNext", "edit.markerPrev", "edit.nextCaption",
+  "edit.prevCaption", "edit.markIn", "edit.markOut", "edit.playRange", "edit.clearRange", "edit.zoomIn", "edit.zoomOut", "edit.zoomFit", "edit.trackTaller", "edit.trackShorter",
   "edit.chapters", "edit.watch"]);
 
 const markerHex = (color) => (MARKER_COLORS.find((c) => c.value === color) || MARKER_COLORS[0]).hex;
@@ -436,6 +436,9 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const on = (fn) => () => fn(dataRef.current.project, dataRef.current.clips, selRef.current);
   // A marker jump (t: its time, null when none) scrolls the lanes to put it mid-view.
   const centerOn = (t) => t != null && (scrollRef.current.scrollLeft = t * ppsRef.current - (scrollRef.current.clientWidth - LABEL_W) / 2);
+  // A caption jump only scrolls when it lands outside the lanes in view, so stepping along nearby captions keeps the view still.
+  const reveal = (t, sc = scrollRef.current) => t != null && (t * ppsRef.current < sc.scrollLeft
+    || t * ppsRef.current > sc.scrollLeft + sc.clientWidth - LABEL_W) && centerOn(t);
   const stepScale = (dir) => {
     const i = TRACK_SCALES.indexOf(dataRef.current.scale) + dir;
     if (i < 0 || i >= TRACK_SCALES.length) return toast(dir > 0 ? "軌道已經最高" : "軌道已經最低", { id: "tl-scale", duration: 1500 });
@@ -472,6 +475,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.markerColor": on(markerColor),
     "edit.markerNext": () => centerOn(markerJump(dataRef.current.project, 1)),
     "edit.markerPrev": () => centerOn(markerJump(dataRef.current.project, -1)),
+    "edit.nextCaption": () => reveal(captionJump(dataRef.current.project, selRef.current, 1)),
+    "edit.prevCaption": () => reveal(captionJump(dataRef.current.project, selRef.current, -1)),
     "edit.volumeUp": on((p, c, sel) => nudgeVolume(p, c, sel, 1, getState().editRange)),
     "edit.volumeDown": on((p, c, sel) => nudgeVolume(p, c, sel, -1, getState().editRange)),
     "edit.markIn": () => markIn(contentSpan(dataRef.current.project, dataRef.current.clips)),
