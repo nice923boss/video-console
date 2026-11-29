@@ -97,6 +97,13 @@ export function EditView() {
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   };
+  // Esc in a field of the panel on the right hands the keys back to the timeline (a blur, so the field saves as on a
+  // click away), so 1 into the caption text and Esc out again need no mouse; the next Esc deselects as usual. A number
+  // box that was changed takes the first Esc to put its value back (components/ui.js NumberInput) and the second here.
+  const leaveField = (e) => {
+    if (e.key !== "Escape" || e.isComposing || !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.target.closest(".inspector")) releaseFocus();
+  };
   const onKey = (e) => {
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
@@ -114,7 +121,7 @@ export function EditView() {
     </div>`;
   }
 
-  return html`<div class="view view-edit">
+  return html`<div class="view view-edit" onKeyDown=${leaveField}>
     <section class="edit-main" ref=${mainRef} style=${`--tl-h:${height}px`}>
       <div class="edit-stage">
         ${bin && !watch && html`<${MediaBin} project=${project} />`}

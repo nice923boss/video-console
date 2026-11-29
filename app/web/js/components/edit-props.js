@@ -500,6 +500,7 @@ function PositionField({ project, cap }) {
 // the move key (Alt+Shift+Enter) puts the words after the cursor on the front of the next caption, cut at the playhead,
 // and Ctrl+Shift+Enter puts the words before it on the end of the previous caption, cut there too.
 // After any of them the box lets go of focus; a key that gets refused keeps it so the cursor can be moved.
+// Esc lets go of it too, as in every field of this panel (views/edit.js), so 1 into here and Esc out need no mouse.
 function CaptionText({ project, cap }) {
   const [draft, change, flush, drop] = useDraft(cap.text || "",
     (v) => updateCaption(cap.id, { text: v }, "修改字幕", `caption-text:${cap.id}`));
@@ -527,8 +528,8 @@ function CaptionText({ project, cap }) {
       if (res && got.id !== cap.id && kind !== "edit.moveCaptionTail") setState({ editSel: { type: "caption", id: got.id } });
     });
   };
-  return html`<${TextArea} rows=${3} autosize value=${draft} maxlength="500" onChange=${change} onBlur=${flush}
-    onKeyDown=${onKeyDown} />`;
+  return html`<${TextArea} class="insp-cap-text" rows=${3} autosize value=${draft} maxlength="500" onChange=${change}
+    onBlur=${flush} onKeyDown=${onKeyDown} />`;
 }
 
 function CaptionPanel({ project, cap }) {
@@ -551,7 +552,7 @@ function CaptionPanel({ project, cap }) {
       sub=${html`${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}<i></i>長 ${fmtSeconds(len, 2)}`} />
     <div class="insp-scroll">
       <${Field} label="字幕文字" hint=${cap.title ? "標題字卡：會燒進匯出的影片，不會寫進 SRT 字幕檔；改顏色按下方「編輯樣式」"
-        : `可以換行；${splitKey ? `${splitKey} 把游標後面的文字拆成下一句（切在播放頭）；` : ""}${moveKey ? `${moveKey} 把游標後面的文字移到下一句開頭（切在播放頭）；` : ""}${headKey ? `${headKey} 把游標前面的文字移到上一句結尾（切在播放頭）；` : ""}${mergeKey ? `${mergeKey} 把這句合併到上一句結尾；` : ""}空白字幕不會出現在預覽與匯出`}>
+        : `可以換行；Esc 回到時間軸繼續用剪輯快捷鍵；${splitKey ? `${splitKey} 把游標後面的文字拆成下一句（切在播放頭）；` : ""}${moveKey ? `${moveKey} 把游標後面的文字移到下一句開頭（切在播放頭）；` : ""}${headKey ? `${headKey} 把游標前面的文字移到上一句結尾（切在播放頭）；` : ""}${mergeKey ? `${mergeKey} 把這句合併到上一句結尾；` : ""}空白字幕不會出現在預覽與匯出`}>
         <${CaptionText} project=${project} cap=${cap} />
       <//>
       ${typos.length > 0 && html`<div class="note note-warn"><${Icon} name="alert" size=${15} />

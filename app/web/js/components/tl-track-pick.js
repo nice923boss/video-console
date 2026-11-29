@@ -1,6 +1,7 @@
 // The keys that select by track at the playhead (lib/keymap.js "edit.pick*" and "edit.trackUp/Down"): 1 字幕,
 // 2 上層軌, 3 畫面, 4 聲音, pressed again for the next row of that kind; Alt+↑ and Alt+↓ the clip under the playhead
-// on the nearest row above or below. The rows and the picking are lib/track-select.js.
+// on the nearest row above or below. The rows and the picking are lib/track-select.js. A caption picked by 1 hands the
+// keys to its text box on the right, where Esc hands them back (views/edit.js).
 import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { focusShot } from "../lib/actions.js";
@@ -35,14 +36,26 @@ export function showRow(css) {
   else if (r.bottom > bottom) sc.scrollTop += Math.min(r.bottom - bottom, r.top - top);
 }
 
+// The caption text box on the right once the panel shows the picked caption, with the text cursor after its last word.
+function focusCaptionText() {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const el = document.querySelector(".insp-cap-text");
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }));
+}
+
 // Selects as a click on the clip does; the 原聲 row opens the shot's 剪輯 tab (its volume), as a click there does.
-function select({ row, item }) {
+// typeIn: a picked caption's text box takes the keys, so typing fixes the line at once.
+function select({ row, item }, typeIn = false) {
   const sel = { type: row.type, id: item.id };
   lastRow = { key: row.key, ...sel };
   setState({ editSel: sel, audioSel: null, clipSel: null });
   if (row.type === "shot") focusShot(item.id, row.key === "source-audio" ? { tab: "edit" } : {});
   const css = `${row.key === "source-audio" ? ".tl-source" : ""}[data-sel="${sel.type}:${sel.id}"]`;
   requestAnimationFrame(() => showRow(css));
+  if (typeIn && row.type === "caption") focusCaptionText();
 }
 
 // The rows in sight: shy rows folded away on the timeline (lib/shy.js) are skipped.
@@ -53,7 +66,7 @@ const rowsInSight = (project, clips) => unfoldedRows(trackRows(project, clips),
 export function pickTrack(project, clips, sel, group) {
   const rows = rowsInSight(project, clips);
   const hit = pickGroup(rows, group, clock.time, selRow(rows, sel, lastRow));
-  return hit ? select(hit) : warn(NONE[group]);
+  return hit ? select(hit, group === "caption") : warn(NONE[group]);
 }
 
 // dir: -1 the row above, 1 the row below.

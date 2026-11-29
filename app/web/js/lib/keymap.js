@@ -135,7 +135,7 @@ const BUILT_IN = [
   cmd("edit", "edit.delete", "刪除選取的片段", ["delete", "backspace", "f2"], ["delete", "backspace"]),
   cmd("edit", "edit.rippleDelete", "漣漪刪除（後面的片段往前補位）", ["shift+delete", "shift+backspace"]),
   cmd("edit", "edit.deselect", "取消選取片段", ["escape"]),
-  cmd("edit", "edit.pickCaption", "選取播放頭位置的字幕（再按換下一條字幕軌）", ["1"]),
+  cmd("edit", "edit.pickCaption", "選取播放頭位置的字幕，文字游標進字幕文字框（Esc 回到時間軸；再按換下一條字幕軌）", ["1"]),
   cmd("edit", "edit.pickUpper", "選取播放頭位置的上層軌片段（投影片、子母畫面、調整圖層；再按換下一條）", ["2"]),
   cmd("edit", "edit.pickVideo", "選取播放頭位置的鏡頭（畫面軌）", ["3"]),
   cmd("edit", "edit.pickAudio", "選取播放頭位置的聲音片段（原聲、配音、音訊；再按換下一條）", ["4"]),
