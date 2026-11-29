@@ -9,7 +9,7 @@
 import { html, useEffect, useState } from "../lib/h.js";
 import { getState, setState, useStore } from "../lib/store.js";
 import { ops, updateShot, whenSaved } from "../lib/actions.js";
-import { clock, setTime } from "../lib/clock.js";
+import { clock } from "../lib/clock.js";
 import { clamp, fmtSeconds, round } from "../lib/format.js";
 import { NEUTRAL_WB, WHEELS, defaultGrade, fullGrade, isWheelNeutral, neutralWheel, puckOf, withPuck, wbNeutral } from "../lib/grade.js";
 import { api } from "../lib/api.js";
@@ -22,6 +22,7 @@ import { addKeyframe, current } from "./tl-commands.js";
 import { clipKeysHint, keyHint } from "../lib/keymap.js";
 import { Button, IconButton, Field, DraftText, NumberInput, Slider, Toggle } from "./ui.js";
 import { Icon } from "./icons.js";
+import { seekShown } from "./tl-view.js";
 
 const MAX_TIME = 36000;
 const MIN_LEN = 0.1;
@@ -424,7 +425,7 @@ export function GradePanel({ project, item }) {
       <${KeyList} item=${item} start=${start} length=${len} local=${local} update=${update}
         onAdd=${() => addKeyframe(project, null, { type: "adjust", id: item.id })} />
       <div class="row">
-        <${Button} size="sm" icon="skip-back" onClick=${() => setTime(start)}>跳到開頭<//>
+        <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(start)}>跳到開頭<//>
         <${Button} size="sm" icon="arrow-right" onClick=${() => update({ start: round(clock.time, 3) }, "移動調整圖層")}
           title="把這個調整圖層的開頭對齊目前播放頭">移到播放頭<//>
       </div>

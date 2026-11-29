@@ -3,7 +3,7 @@
 import { html, useMemo } from "../lib/h.js";
 import { setState, useStore } from "../lib/store.js";
 import { ops } from "../lib/actions.js";
-import { clock, setTime } from "../lib/clock.js";
+import { clock } from "../lib/clock.js";
 import { clamp, fmtSeconds, newId, round, shotLabel } from "../lib/format.js";
 import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, buildSequence, clipIndexAt, clipSpeed } from "../lib/sequence.js";
 import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
@@ -35,6 +35,7 @@ import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
 import { findLoud, playGain } from "./tl-wave.js";
 import { toast } from "./toast.js";
+import { seekShown } from "./tl-view.js";
 import { CHOICES as GAIN_CHOICES, dbToGain } from "../dialogs/import-gain.js";
 import { DEFAULT_CHROMA } from "../lib/chroma.js";
 import { parseGlossary, glossaryHits, fixHits, hitText } from "../lib/glossary.js";
@@ -173,7 +174,7 @@ function AudioPanel({ project, item }) {
         <span class="mono">${full > 0 ? fmtSeconds(full, 2) : "長度未知"}</span>
       </div>`}
       <div class="row">
-        <${Button} size="sm" icon="skip-back" onClick=${() => setTime(start)}>跳到開頭<//>
+        <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(start)}>跳到開頭<//>
         <${Button} size="sm" icon="arrow-right" onClick=${() => updateAudio(item.id, { start: round(clock.time, 3) }, "移動音軌")}
           title="把這條音軌的開頭對齊目前播放頭">移到播放頭<//>
       </div>
@@ -310,7 +311,7 @@ function OverlayPanel({ project, item }) {
         <span class="mono">${full > 0 ? fmtSeconds(full, 2) : video ? "長度未知" : "圖片"}</span>
       </div>`}
       <div class="row">
-        <${Button} size="sm" icon="skip-back" onClick=${() => setTime(start)}>跳到開頭<//>
+        <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(start)}>跳到開頭<//>
         <${Button} size="sm" icon="arrow-right" onClick=${() => update({ start: round(clock.time, 3) }, "移動片段")}
           title="把這個片段的開頭對齊目前播放頭">移到播放頭<//>
       </div>
@@ -576,7 +577,7 @@ function CaptionPanel({ project, cap }) {
       <${StyleField} project=${project} cap=${cap} />
       <${PositionField} project=${project} cap=${cap} />
       <div class="row">
-        <${Button} size="sm" icon="skip-back" onClick=${() => setTime(cap.start)}>跳到這裡<//>
+        <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(cap.start)}>跳到這裡<//>
         <${Button} size="sm" icon="arrow-right" title="保留長度，把開頭對齊目前播放頭"
           onClick=${() => {
             const start = round(clock.time, 3);

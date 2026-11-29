@@ -5,7 +5,7 @@ import { html, useMemo } from "../lib/h.js";
 import { setState, useStore } from "../lib/store.js";
 import { ops, updateShot } from "../lib/actions.js";
 import { submitJob } from "../lib/jobs-actions.js";
-import { clock, setTime } from "../lib/clock.js";
+import { clock } from "../lib/clock.js";
 import { fmtTime, fmtDuration, round } from "../lib/format.js";
 import { buildSequence, clipBounds, videoTake, imageTake } from "../lib/sequence.js";
 import { speedOptions } from "../lib/overlay-speed.js";
@@ -13,6 +13,7 @@ import { Icon } from "./icons.js";
 import { Field, NumberInput, Select, Toggle, Section, Button, Badge, DraftText, Slider } from "./ui.js";
 import { ColorSwatches } from "./insp-content.js";
 import { toast } from "./toast.js";
+import { seekShown } from "./tl-view.js";
 import { keyHint, keyLabel } from "../lib/keymap.js";
 import { reverseClip, detachAudio, isReverse, stabilizeClip, isStabilized, addKeyframe } from "./tl-commands.js";
 import { KeyList, keyedPatch, useClipTime } from "./key-panel.js";
@@ -57,7 +58,7 @@ function SequenceSection({ shot, clip, position, total }) {
         <span class="mono">${fmtTime(clip.start)} 到 ${fmtTime(clip.start + clip.length)}</span>
       </div>
       <${Button} size="sm" kind="ghost" icon="skip-back" title="把播放頭移到這個鏡頭的開頭"
-        onClick=${() => setTime(clip.start + 1e-3)}>跳到這裡<//>
+        onClick=${() => seekShown(clip.start + 1e-3)}>跳到這裡<//>
     </div>`}
   <//>`;
 }

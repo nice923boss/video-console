@@ -2,6 +2,7 @@
 // the part on screen plus one screen on each side and moves a whole screen at a time, so scrolling re-renders
 // the timeline once per screen instead of once per frame.
 import { useEffect, useState } from "../lib/h.js";
+import { clock, setTime } from "../lib/clock.js";
 
 // Null (draw everything) until the timeline knows its width.
 export function useViewWindow(scrollRef, viewW, pps, anchorRef) {
@@ -28,3 +29,11 @@ export const inView = (win, start, length) => !win || (start < win.to && start +
 // t is out of view. The timeline listens for it.
 export const REVEAL_EVENT = "vc-tl-reveal";
 export const revealTime = (t) => document.dispatchEvent(new CustomEvent(REVEAL_EVENT, { detail: t }));
+
+// Moves the playhead to t and scrolls the lanes to where it landed when that is out of view. For the keys and panel
+// buttons that move the playhead while paused (↑ ↓, Home, End, the frame and second steps, 跳到開頭): the timeline
+// follows the playhead by itself only while playing.
+export function seekShown(t) {
+  setTime(t);
+  revealTime(clock.time);
+}
