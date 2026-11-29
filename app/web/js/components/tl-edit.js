@@ -6,6 +6,8 @@
 import { editCmd } from "../lib/actions.js";
 import { clock, setTime } from "../lib/clock.js";
 import { round } from "../lib/format.js";
+import { undoKeyText } from "../lib/keymap.js";
+import { slideGapLayer } from "../lib/slide-gap.js";
 import { clipIndexAt, audioLength, audioMedia, audioTrack } from "../lib/sequence.js";
 import { toast } from "./toast.js";
 
@@ -59,6 +61,16 @@ export function splitAtPlayhead(project, clips, sel) {
 // edge at the playhead are left whole.
 export function splitAllAtPlayhead() {
   editCmd({ cmd: "splitAll", t: round(clock.time, 3) });
+}
+
+// W: the speaker's pause at a slide change in a course video, cut from the playhead to the next slide's start on
+// every track (vc/slidegap.py); off a course video's slide change (lib/slide-gap.js) the key does nothing.
+export async function closeSlideGap(project, clips, sel) {
+  const t = round(clock.time, 3);
+  const layer = slideGapLayer(project, clips, sel, t);
+  if (!layer) return;
+  const res = await editCmd({ cmd: "closeSlideGap", t, layer });
+  if (res && res.changed) toast(`已剪掉 ${res.by} 秒換頁停頓，${undoKeyText()}一次還原`, { level: "success" });
 }
 
 // side "start" removes the part before the playhead, "end" the part after it.

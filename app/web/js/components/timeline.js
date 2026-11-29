@@ -28,7 +28,7 @@ import { copyChapters } from "../lib/chapters.js";
 import { upload } from "../lib/api.js";
 import { MEDIA_MIME, placeMedia } from "../lib/media-actions.js";
 import { toast, toastError } from "./toast.js";
-import { splitAtPlayhead, splitAllAtPlayhead, trimAtPlayhead } from "./tl-edit.js";
+import { splitAtPlayhead, splitAllAtPlayhead, closeSlideGap, trimAtPlayhead } from "./tl-edit.js";
 import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
   markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange,
@@ -453,6 +453,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.resetAttrs": on(resetAttrs),
     "edit.split": on(splitAtPlayhead),
     "edit.splitAll": on(splitAllAtPlayhead),
+    "edit.closeSlideGap": on(closeSlideGap),
     "edit.trimStart": () => trimAtPlayhead(dataRef.current.project, dataRef.current.clips, selRef.current, "start"),
     "edit.trimEnd": () => trimAtPlayhead(dataRef.current.project, dataRef.current.clips, selRef.current, "end"),
     "edit.trimJoinStart": on((p, c, sel) => trimJoinCaption(p, c, sel, "start")),

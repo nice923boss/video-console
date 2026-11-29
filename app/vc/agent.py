@@ -124,7 +124,7 @@ TOOLS = [
                                               "additionalProperties": True}},
            "label": STR}, ("ops", "label")),
     _tool("edit", "One timeline edit, for cutting and timing only: a caption's new wording or position is one "
-          "apply_ops caption.update, never a split. split {t, type?, id?};splitAll {t}; trim {t, side: start|end, type?, id?}; "
+          "apply_ops caption.update, never a split. split {t, type?, id?};splitAll {t}; closeSlideGap {t, layer?} (cut a course video's pause from t to the slide track's next edit on every track, captions joined); trim {t, side: start|end, type?, id?}; "
           "freeze {t, type?, id?, length?} (shot, or an overlay video: the still goes in when its grab job is done; "
           "length: seconds of a shot's still, default 5); detach {id|t}; restore {id}; reverse {id|t}; stabilize {type?, id|t, on?, settings?} (shot or overlay; on omitted toggles, "
           "true makes sure it is stabilized, false switches back; settings: shakiness 1-10, smoothing 0-300 frames, "
@@ -141,7 +141,7 @@ TOOLS = [
           "title {template: opening|chapter|lower-box|lower-plain|corner, values {field: text}, start, len?}; "
           "glossaryFix {ids?}; place {media, at?, layer?, track?}; moveShots {ids, index}. type: shot (default), overlay, audio, "
           "caption, adjust. Without id the clip under t is used.",
-          {"cmd": {"type": "string", "enum": ["split", "splitAll", "trim", "freeze", "detach", "restore", "reverse",
+          {"cmd": {"type": "string", "enum": ["split", "splitAll", "closeSlideGap", "trim", "freeze", "detach", "restore", "reverse",
                                               "stabilize", "stabilizeShots", "volume", "mute", "keyframe", "roll",
                                               "slip", "slide", "declip", "lift", "drop", "rippleDelete", "title",
                                               "glossaryFix", "place", "moveShots"]},

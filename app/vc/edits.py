@@ -714,6 +714,9 @@ def plan(project: dict, data: dict) -> dict:
         return split(project, _num(data, "t"), kind, _id(data))
     if cmd == "splitAll":
         return split_all(project, _num(data, "t"))
+    if cmd == "closeSlideGap":
+        from .slidegap import close_slide_gap  # it builds on this module
+        return close_slide_gap(project, _num(data, "t"), _id(data, "layer"))
     if cmd == "trim":
         return trim(project, _num(data, "t"), str(data.get("side") or ""), kind, _id(data))
     if cmd == "freeze":
@@ -775,5 +778,5 @@ def plan(project: dict, data: dict) -> dict:
     from . import twins  # server versions of browser-only actions; they build on this module
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
-    raise AppError("不支援的剪輯指令，可用：split、splitAll、trim、freeze、detach、restore、reverse、stabilize、"
+    raise AppError("不支援的剪輯指令，可用：split、splitAll、closeSlideGap、trim、freeze、detach、restore、reverse、stabilize、"
                    "stabilizeShots、volume、mute、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))

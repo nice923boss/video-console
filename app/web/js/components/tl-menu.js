@@ -7,7 +7,8 @@ import { clock } from "../lib/clock.js";
 import { keyLabel } from "../lib/keymap.js";
 import { rippleOps } from "../lib/ripple.js";
 import { copyItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
-import { splitAtPlayhead } from "./tl-edit.js";
+import { splitAtPlayhead, closeSlideGap } from "./tl-edit.js";
+import { slideGapLayer } from "../lib/slide-gap.js";
 import {
   current, OFF_FIELD, KEYABLE, toggleEnabled, together, rangeFromClip, freezeFrame, detachAudio, reverseClip, isReverse,
   focusSpeed, addKeyframe, toggleFull,
@@ -150,6 +151,10 @@ function clipItems(data, sel, cur) {
     { label: `重設屬性…${count}`, icon: "undo", hint: keyLabel("edit.resetAttrs"), onClick: run(resetAttrs) },
     { label: "在播放頭分割", icon: "scissors", hint: keyLabel("edit.split"), onClick: run(splitAtPlayhead),
       disabled: !inside, title: inside ? undefined : PLAYHEAD_OFF },
+    ...((sel.type === "shot" || sel.type === "overlay") && slideGapLayer(project, data().clips, sel, t) ? [{
+      label: "縮短換頁停頓", icon: "scissors",
+      hint: keyLabel("edit.closeSlideGap"), onClick: run(closeSlideGap),
+      title: "從播放頭剪到下一張投影片開頭，所有軌道往前補，字幕接齊（播放頭先放在停頓裡）" }] : []),
     ...(sel.type === "shot" ? shotItems(cur, run, at) : []),
     ...(sel.type === "overlay" ? overlayItems(project, sel, cur, run, at) : []),
     ...(detachedSound ? [{ label: "還原原聲", icon: "music", hint: keyLabel("edit.detachAudio"), onClick: run(detachAudio) }] : []),

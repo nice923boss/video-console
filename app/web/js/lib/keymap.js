@@ -57,6 +57,7 @@ const BUILT_IN = [
   cmd("edit", "edit.fullscreen", "預覽全螢幕", []),
   cmd("edit", "edit.split", "在播放頭分割片段", ["alt+b"], ["mod+b"]),
   cmd("edit", "edit.splitAll", "在播放頭分割所有軌道", ["alt+shift+b"], ["mod+shift+b"]),
+  cmd("edit", "edit.closeSlideGap", "縮短換頁停頓：從播放頭剪到下一張投影片開頭，所有軌道往前補，字幕接齊", ["w"]),
   cmd("edit", "edit.trimStart", "向左裁剪（刪掉播放頭前面的部分）", ["f1"], ["alt+["]),
   cmd("edit", "edit.trimEnd", "向右裁剪（刪掉播放頭後面的部分）", ["f3"], ["alt+]"]),
   cmd("edit", "edit.trimJoinStart", "字幕向左裁剪，前一句結尾接到播放頭", ["shift+f1"]),
