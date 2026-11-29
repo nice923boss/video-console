@@ -14,6 +14,8 @@ import { legacySize, resolveStyle, usesStyle, dragScope, moveOps } from "../lib/
 import { requestStems } from "../lib/voice-stems.js";
 import { wakeMix } from "../lib/audio-mix.js";
 import { speedKey, speedCopy } from "../lib/audio-sched.js";
+import { editPointFrom } from "../lib/track-select.js";
+import { selectedRow } from "./tl-track-pick.js";
 import { createEngine } from "./player-engine.js";
 import { MiniMeter } from "./audio-meter.js";
 import { Icon } from "./icons.js";
@@ -206,6 +208,15 @@ function jumpClip(clips, dir) {
   } else {
     setTime(clock.duration);
   }
+}
+
+// ↑ and ↓: the previous or next edit point on the selected clip's row (a caption, a slide, a sound clip), else on the
+// picture row. The skip buttons always go by shot.
+function jumpEdit(project, clips, dir) {
+  const row = selectedRow(project, clips, getState().editSel);
+  if (!row) return jumpClip(clips, dir);
+  const t = editPointFrom(row, clock.time, dir);
+  setTime(t ?? (dir < 0 ? 0 : clock.duration));
 }
 
 // Captions dragged in the preview: just that caption, or every caption of its style (the scope picked in
@@ -439,8 +450,8 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
     "edit.fwd1s": () => step(1),
     "edit.back10f": () => step(-10 / fps),
     "edit.fwd10f": () => step(10 / fps),
-    "edit.prevEdit": () => jumpClip(clipsRef.current, -1),
-    "edit.nextEdit": () => jumpClip(clipsRef.current, 1),
+    "edit.prevEdit": () => jumpEdit(project, clipsRef.current, -1),
+    "edit.nextEdit": () => jumpEdit(project, clipsRef.current, 1),
     "edit.start": () => setTime(0),
     "edit.end": () => setTime(clock.duration),
     "edit.loop": () => {

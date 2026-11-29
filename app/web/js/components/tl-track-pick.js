@@ -69,6 +69,14 @@ export function pickTrack(project, clips, sel, group) {
   return hit ? select(hit, group === "caption") : warn(NONE[group]);
 }
 
+// The row the timeline selection sits on, for ↑ and ↓ (components/player.js): every row, shy ones too, since a clip
+// selected before its row was folded is still selected. null with nothing selected or a clip on no row (deleted).
+export function selectedRow(project, clips, sel) {
+  if (!sel) return null;
+  const rows = trackRows(project, clips);
+  return rows[selRow(rows, sel, lastRow)] || null;
+}
+
 // dir: -1 the row above, 1 the row below.
 export function stepTrack(project, clips, sel, dir) {
   const rows = rowsInSight(project, clips);

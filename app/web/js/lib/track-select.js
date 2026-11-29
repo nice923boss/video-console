@@ -1,7 +1,8 @@
 // Selecting clips by track at the playhead: 1 to 4 pick the clip under the playhead on the caption rows, the upper
 // tracks (adjustment layers and picture tracks), the picture row or the sound rows, again on the next row of the
 // same kind when pressed again; Alt+↑ and Alt+↓ move the selection to the nearest row above or below with a clip
-// under the playhead. The rows run top to bottom as the edit timeline draws them (components/timeline.js).
+// under the playhead; ↑ and ↓ go to the edit points of the selected clip's row. The rows run top to bottom as the
+// edit timeline draws them (components/timeline.js).
 // Pure, so tests run it in node.
 import { audioLength, audioMedia, audioTrack, musicTracks, VOICE_TRACK } from "./sequence.js";
 import { rowOf } from "./caption-extend.js";
@@ -97,6 +98,16 @@ export function pickGroup(rows, group, t, from) {
     if (item) return { row: rows[i], item };
   }
   return null;
+}
+
+// ↑ (dir -1) and ↓ (dir 1) with a clip selected: the row's previous or next edit point, a start or end of its clips.
+// ↑ takes the last one more than `back` seconds before t, so pressed just past a point (while playing) it goes on to
+// the one before, as on the picture row; ↓ the first one after t. null when there is none that way.
+export function editPointFrom(row, t, dir, back = 0.25) {
+  const points = row.items.flatMap((x) => [x.start, x.end]);
+  const ahead = dir < 0 ? points.filter((p) => p < t - back) : points.filter((p) => p > t + EPS);
+  if (!ahead.length) return null;
+  return dir < 0 ? Math.max(...ahead) : Math.min(...ahead);
 }
 
 // Alt+↑ (dir -1) and Alt+↓ (dir 1): the nearest row past row `from` that way with a clip under t, skipping empty
