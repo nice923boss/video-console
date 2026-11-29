@@ -10,6 +10,7 @@ import { clock } from "../lib/clock.js";
 import { getState, setState, useStore } from "../lib/store.js";
 import { usePref } from "../lib/prefs.js";
 import { clamp } from "../lib/format.js";
+import { stepMarks } from "../lib/clip-marks.js";
 
 // [dB, height share] from Final Cut Pro's meter: the scale is stretched around 0 dB and squeezed below -20.
 const SCALE = [[-60, 0], [-50, 0.073], [-30, 0.208], [-20, 0.342], [-12, 0.496], [-6, 0.654], [0, 0.85], [6, 1]];
@@ -17,7 +18,6 @@ const TICKS = [6, 0, -6, -12, -20, -30, -50];
 const FLOOR = -60;
 const FALL_DB_S = 26;
 const HOLD_MS = 1500;
-const CLIP_GAP = 0.5; // seconds: an over this close to a marked one is the same spot
 const CORR_S = 0.25; // seconds the correlation reading takes to settle
 const TP_LIMIT = -1; // dBTP: the ceiling YouTube, Spotify and the EBU ask for
 const W_DEFAULT = 88;
@@ -41,15 +41,20 @@ const toDb = (peak) => (peak > 0 ? 20 * Math.log10(peak) : -Infinity);
 const holdLabel = (db) => (db > FLOOR ? String(Math.round(db)) : "-∞");
 const loudLabel = (v) => (v > -70 ? v.toFixed(1) : "-∞");
 
-// Marks the playhead time when the mix goes over 0 dB while playing; the timeline ruler shows the marks
-// as red dots. They are kept for this session and the open project only.
-function markClip(peaks) {
-  if (!clock.playing || Math.max(peaks[0], peaks[1]) <= 1) return;
+// This meter frame for stepMarks(): over is null when there is no reading.
+const clipFrame = (peak) => ({ t: clock.time, end: clock.duration, playing: clock.playing, rate: clock.rate,
+  over: peak == null ? null : peak > 1 });
+
+// Marks the playhead time when the mix goes over 0 dB while playing, and drops a mark once its spot plays
+// again without going over (clip-marks.js); the timeline ruler shows the marks as red dots. They are kept for
+// this session and the open project only.
+let mixRun = null;
+function markClip(mix) {
   const { pid, clipMarks } = getState();
   const times = clipMarks && clipMarks.pid === pid ? clipMarks.times : [];
-  const t = clock.time;
-  if (times.some((m) => Math.abs(m - t) < CLIP_GAP)) return;
-  setState({ clipMarks: { pid, times: [...times, t].sort((a, b) => a - b) } });
+  const next = stepMarks(times, mixRun, clipFrame(mix && Math.max(mix.peaks[0], mix.peaks[1])));
+  mixRun = next.run;
+  if (next.marks !== times) setState({ clipMarks: next.marks.length ? { pid, times: next.marks } : null });
 }
 
 // Shared meter state: bar level and held peak per channel, in dB; the settled correlation (null: silent);
@@ -66,7 +71,7 @@ function tick(now) {
   state.dt = dt;
   const mix = readMix();
   const peaks = mix ? mix.peaks : [0, 0];
-  markClip(peaks);
+  markClip(mix);
   const corr = mix ? mix.corr : null;
   if (corr === null) state.corr = null;
   else state.corr = state.corr === null ? corr : state.corr + (corr - state.corr) * Math.min(1, dt / CORR_S);
@@ -200,10 +205,11 @@ export function AudioMeters() {
 }
 
 // A timeline row's level as a thin bar along the bottom of its header; it turns red once the row goes over
-// 0 dB and stays red until clicked, so the row that clips can be found after playback stops.
+// 0 dB and stays red, so the row that clips can be found after playback stops, until clicked or until every
+// spot where it went over plays again without going over (clip-marks.js).
 export function TrackMeter({ track }) {
   const ref = useRef(null);
-  const level = useRef({ bar: FLOOR, over: false });
+  const level = useRef({ bar: FLOOR, marks: [], run: null });
   useMeter((s) => {
     const node = ref.current;
     if (!node) return;
@@ -211,19 +217,21 @@ export function TrackMeter({ track }) {
     const m = level.current;
     const db = Math.max(FLOOR, toDb(peak || 0));
     m.bar = Math.max(db, m.bar - FALL_DB_S * s.dt);
-    if (peak > 1 && !m.over) {
-      m.over = true;
-      node.classList.add("is-over");
+    const next = stepMarks(m.marks, m.run, clipFrame(peak));
+    m.run = next.run;
+    if (next.marks !== m.marks) {
+      m.marks = next.marks;
+      node.classList.toggle("is-over", m.marks.length > 0);
     }
     const lv = dbToShare(m.bar).toFixed(3);
     if (node.style.getPropertyValue("--lv") !== lv) node.style.setProperty("--lv", lv);
   });
   const clear = (e) => {
     e.stopPropagation();
-    level.current.over = false;
+    level.current.marks = [];
     ref.current.classList.remove("is-over");
   };
-  return html`<i class="tl-meter" ref=${ref} title="這條軌道的音量；變紅代表播放時曾超過 0 dB，點一下清除" onClick=${clear}></i>`;
+  return html`<i class="tl-meter" ref=${ref} title="這條軌道的音量；變紅代表播放時曾超過 0 dB，同一段再播放一次沒有超過就恢復，也可以點一下清除" onClick=${clear}></i>`;
 }
 
 // Two thin bars for the player bar; clicking them shows or hides the panel.

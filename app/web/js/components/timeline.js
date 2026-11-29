@@ -182,7 +182,7 @@ function Ruler({ width, pps, onScrub, markers, range }) {
       title=${`標記 ${fmtTime(m.start)}${m.name ? `「${m.name}」` : ""}：點一下跳到這裡，右鍵命名、換顏色或刪除`} onPointerDown=${(e) => jump(e, m)}
       onContextMenu=${(e) => markerMenu(e, m)}></i>`)}
     ${overs && overs.map((t) => html`<i key=${`over${t}`} class="tl-over" style=${`left:${t * pps}px`}
-      title=${`爆音 ${fmtTime(t)}：播放時超過 0dB。點一下跳到這裡，右鍵清除`} onPointerDown=${(e) => jump(e, { start: t })}
+      title=${`爆音 ${fmtTime(t)}：播放時超過 0dB；調整後從前面一點重播，沒再超過就消失。點一下跳到這裡，右鍵清除`} onPointerDown=${(e) => jump(e, { start: t })}
       onContextMenu=${(e) => overMenu(e, t)}></i>`)}
   </div>`;
 }
