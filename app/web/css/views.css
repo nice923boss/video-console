@@ -573,6 +573,8 @@ a.exp-doc:hover { border-color: var(--border-strong); background: var(--surface-
 /* Revisions dialog */
 
 .revisions-dialog .modal-body { min-height: 420px; gap: 12px; }
+.rr-body { display: flex; flex-direction: column; gap: 12px; }
+
 .rv-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rv-round { flex: 1; min-width: 240px; }
 .rv-main { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; height: calc(100vh - 290px); }

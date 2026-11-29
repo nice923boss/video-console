@@ -15,6 +15,7 @@ import { useExportFolder } from "../components/export-folder.js";
 import { openExportDialog } from "../dialogs/export-dialog.js";
 import { pickReviewFile } from "../lib/review.js";
 import { openRevisions } from "../dialogs/revisions-dialog.js";
+import { openRevisionReport } from "../dialogs/revision-report.js";
 
 const enc = encodeURIComponent;
 const KIND_ICON = { video: "film", image: "image", audio: "music", package: "package", captions: "captions", file: "file" };
@@ -59,6 +60,12 @@ function DocLinks({ project, onSaved }) {
         onClick=${(e) => { e.preventDefault(); openRevisions(); }}>
       <${Icon} name="upload" size=${18} />
       <span><b>修改意見</b><small>載入審稿包回傳的 ZIP，逐條套用</small></span>
+    </a>
+    <a class="exp-doc" href="#" role="button" title="把審稿包回傳的 ZIP 做成網頁：每則意見配上當時的畫面、客戶的標註與附件，存在 ZIP 旁邊"
+        onClick=${(e) => { e.preventDefault(); openRevisionReport(); }}>
+      <${Icon} name="grid" size=${18} />
+      <span><b>修改分鏡表</b><small>回傳的 ZIP 做成有畫面的網頁</small></span>
+      <${Icon} name="external" size=${14} class="dim" />
     </a>
     <a class="exp-doc" href=${`${base}/review.html`} download title="單一網頁檔，傳給客戶用瀏覽器開啟，逐鏡留言後下載意見檔傳回來">
       <${Icon} name="message" size=${18} />

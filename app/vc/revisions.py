@@ -7,6 +7,7 @@ becomes a prompt for the in-app assistant (agent.py), which makes the change wit
 person has to do it."""
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import re
@@ -14,7 +15,7 @@ import shutil
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Iterator
 
 from . import edits
 from .review_pack import load_pack, music_clips
@@ -215,7 +216,7 @@ def _music(raw: Any, src: _Zip | _Dir) -> dict | None:
     return item
 
 
-def _read_data(src: _Zip | _Dir) -> dict:
+def read_data(src: _Zip | _Dir) -> dict:
     size = src.size(DATA)
     if size is None or size > MAX_DATA:
         raise AppError(f"「{DATA}」太大或讀不到")
@@ -228,21 +229,8 @@ def _read_data(src: _Zip | _Dir) -> dict:
     return data
 
 
-def import_round(pdir: Path, project: dict, src: _Zip | _Dir, source: str) -> dict:
-    """Check what the client sent belongs to this project and was not loaded before, and keep it as a round."""
-    data = _read_data(src)
-    rid = str(data.get("review") or "")
-    pack = load_pack(pdir, rid)
-    if pack is None and data.get("project") != project["id"]:
-        name = _text(data.get("name"), 120) or "另一個專案"
-        raise AppError(f"這份修改意見是「{name}」的審稿包，不屬於這個專案，請到那個專案載入", 409)
-    by, at = _text(data.get("by"), 60), _text(data.get("at"), 40)
-    for old in list_rounds(pdir):
-        if (old["review"], old["by"], old["at"]) == (rid, by, at):
-            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(old["loaded"]))
-            raise AppError(f"這份修改意見已經載入過（{when}），"
-                           "要重新載入請先移除那一輪", 409)
-    duration = float(pack["duration"]) if pack else 36000.0
+def read_notes(data: dict, src: _Zip | _Dir, duration: float) -> list[dict]:
+    """The notes of 修改意見.json cleaned up, in time order, after the overall note and the soundtrack (if any)."""
     raws = data.get("items") if isinstance(data.get("items"), list) else []
     seen: set[str] = {"all", "music"}
     items = [i for i in (_item(r, n, seen, duration, src) for n, r in enumerate(raws[:MAX_ITEMS])
@@ -258,6 +246,25 @@ def import_round(pdir: Path, project: dict, src: _Zip | _Dir, source: str) -> di
                          "status": "pending", "result": ""})
     if not items:
         raise AppError("這份修改意見沒有任何意見")
+    return items
+
+
+def import_round(pdir: Path, project: dict, src: _Zip | _Dir, source: str) -> dict:
+    """Check what the client sent belongs to this project and was not loaded before, and keep it as a round."""
+    data = read_data(src)
+    rid = str(data.get("review") or "")
+    pack = load_pack(pdir, rid)
+    if pack is None and data.get("project") != project["id"]:
+        name = _text(data.get("name"), 120) or "另一個專案"
+        raise AppError(f"這份修改意見是「{name}」的審稿包，不屬於這個專案，請到那個專案載入", 409)
+    by, at = _text(data.get("by"), 60), _text(data.get("at"), 40)
+    for old in list_rounds(pdir):
+        if (old["review"], old["by"], old["at"]) == (rid, by, at):
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(old["loaded"]))
+            raise AppError(f"這份修改意見已經載入過（{when}），"
+                           "要重新載入請先移除那一輪", 409)
+    items = read_notes(data, src, float(pack["duration"]) if pack else 36000.0)
+    note = _text(data.get("note"), MAX_TEXT)
     round_ = {"id": new_id("rv"), "review": rid, "pack": bool(pack), "project": _text(data.get("project"), 40),
               "name": _text(data.get("name"), 120), "video": _text(data.get("video"), 200), "by": by, "at": at,
               "note": note, "loaded": now(), "source": source[:200],
@@ -276,12 +283,20 @@ def import_round(pdir: Path, project: dict, src: _Zip | _Dir, source: str) -> di
     return round_
 
 
-def import_zip(pdir: Path, project: dict, path: Path, source: str) -> dict:
+@contextlib.contextmanager
+def open_zip(path: Path) -> Iterator[_Zip]:
+    """The packed ZIP, open for read_data, read_notes and copying its attachments."""
     try:
-        with zipfile.ZipFile(path) as z:
-            return import_round(pdir, project, _Zip(z), source)
+        z = zipfile.ZipFile(path)
     except zipfile.BadZipFile:
         raise AppError("這不是有效的 ZIP 壓縮檔（可能沒下載完整）") from None
+    with z:
+        yield _Zip(z)
+
+
+def import_zip(pdir: Path, project: dict, path: Path, source: str) -> dict:
+    with open_zip(path) as src:
+        return import_round(pdir, project, src, source)
 
 
 def import_folder(pdir: Path, project: dict, folder: Path) -> dict:

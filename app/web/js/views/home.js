@@ -15,6 +15,7 @@ import { openNewProject } from "../dialogs/new-project.js";
 import { openScriptImport } from "../dialogs/script-import.js";
 import { openProjectExport, openFolderExport } from "../dialogs/project-export.js";
 import { openBatchExport } from "../dialogs/batch-export.js";
+import { openRevisionReport } from "../dialogs/revision-report.js";
 import { openExportDialog } from "../dialogs/export-dialog.js";
 
 const enc = encodeURIComponent;
@@ -382,6 +383,8 @@ export function HomeView() {
               onClick=${() => revealSystemFolder("exports")}>匯出資料夾<//>
             <${Button} size="sm" kind="ghost" icon="queue" title="勾選多個專案，一次排進輸出佇列"
               onClick=${openBatchExport}>批次輸出<//>
+            <${Button} size="sm" kind="ghost" icon="grid" title="把客戶從審稿頁回傳的 ZIP 變成有畫面、標註與附件的網頁，不用先開專案"
+              onClick=${openRevisionReport}>修改分鏡表<//>
             <span class="grow"></span>
             <label class="search-box">
               <${Icon} name="search" size=${15} />
