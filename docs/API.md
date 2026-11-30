@@ -88,7 +88,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `comp` | 鏡頭原聲的壓縮器，格式與輸出方式同音訊片段的 `comp`；`audioDetached` 時不作用，`detach` 時帶到分離出的音訊片段 |
 | `parked` | 鏡頭移出序列時收起的項目 `{"captions", "audio", "overlays", "adjustments"}`，時間從鏡頭開頭算；放回序列時由連動放回（見 3.2） |
 | `grade` | 只套在這個鏡頭畫面的調色，格式同下方調整圖層的 `grade`，調整圖層再疊在上面；只對影片、圖片鏡頭有效 |
-| `masks` | 模糊或馬賽克框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur` 或 `mosaic`，`strength` 0.1~1 控制模糊程度或格子大小。框固定在畫面上，不蓋上層畫面與字幕 |
+| `masks` | 模糊或馬賽克框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur` 或 `mosaic`，`strength` 0.1~1 控制模糊程度或格子大小。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
 | `transform` | 鏡頭畫面的不透明度、位置、縮放、旋轉、裁剪與變形（ED-30）：`{opacity, x, y, rotation, scale, scaleX, scaleY, anchorX, anchorY, crop: {l, r, t, b}, distort: {tl, tr, br, bl}}`，缺的欄位用預設值。`opacity` 0~1；`x`、`y`、`anchorX`、`anchorY` 是佔畫面寬、高的比例（-4~4，原點在畫面中央，Y 往上為正）；`rotation` 度（-3600~3600，逆時針為正）；`scale`、`scaleX`、`scaleY` 0.01~10，實際寬、高比例是 `scale × scaleX`、`scale × scaleY`；`crop` 各邊 0~0.98（左加右、上加下合計不超過 0.98），修掉的邊變黑色；`distort` 每個角 `[x, y]`（-4~4，佔畫面比例，Y 往上）。套用順序：遮罩、修剪、變形、繞錨點縮放與旋轉、移動。不改變畫面時存成 `null`。只對影片、圖片鏡頭有效 |
 | `chroma`、`backdrop` | 主軌鏡頭的綠幕去背，格式同上層畫面的 `chroma`（`{on, color, similarity, blend}`）。開啟時在放進畫框、遮罩之後去背（`contain` 的邊條補成去背顏色），再套 `transform`（透明處維持透明，`opacity` 改透明度），最後疊在 `backdrop` 上。`backdrop` 是媒體庫圖片的 id，以 `cover` 方式填滿畫面且不跟著 `transform` 移動；`null` 或找不到時是黑底。只對影片、圖片鏡頭有效 |
 
@@ -433,6 +433,24 @@ seen = vc.analyze(pid, shot=sid, t=1.0, x=0.2, y=0.6, size=0.08)  # 指定白牆
 vc.ops(pid, [{"op": "shot.update", "id": sid, "patch": {"grade": {"wb": seen["suggest"]}}}], "白平衡")
 ```
 
+### 3.8.1 遮罩追蹤
+
+`POST /api/projects/{pid}/shots/{sid}/masks/{index}/track` 讓影片鏡頭的第 `index` 個遮罩（0 起算）跟著它遮的東西移動，寫進該遮罩的 `track`，一個復原步驟（「遮罩追蹤」）：
+
+| 欄位 | 說明 |
+| --- | --- |
+| `t` | 鏡頭內的秒數（0 是片段開頭），以這一格框裡的畫面當樣板；預設 0 |
+| `clear` | `true` 時清掉路徑（「清除遮罩追蹤」），框回到固定 |
+
+做法：把鏡頭的素材從 in 前 0.5 秒解到 out 後 0.5 秒，以專案 fps 取格、依專案的畫框方式（contain／cover）放進畫面、縮成寬 960 的灰階，從 `t` 那一格往後、再往前逐格用正規化相關（OpenCV `TM_CCOEFF_NORMED`）在上一格位置附近找樣板；分數低於 0.45 算跟丟，框停在上一格的位置。位置做 5 格中位數去跳點，再簡化成誤差半個分析像素內的直線段。回 `{"changed", "rev", "points", "frames", "lost", "score"}`：`points` 是存下的點數、`frames` 是追了幾格、`lost` 是跟丟的格數、`score` 是最低相關分數。框裡畫面太平（標準差低於 2）回 400；鏡頭是圖片回 400；沒有 OpenCV 回 500。
+
+匯出時框的左上角是 `x + dx`、`y + dy` 在素材時間 `in + t × speed` 的值（夾在畫面內、取偶數像素），預覽用同一條路徑。之後改框的 `x`、`y`，整條路徑跟著平移；修剪或改速度不必重追（超出追蹤範圍的時間停在端點）。
+
+```python
+vc.ops(pid, [{"op": "shot.update", "id": sid, "patch": {"masks": [{"x": 0.93, "y": 0.745, "w": 0.06, "h": 0.03, "mode": "blur"}]}}], "浮水印遮罩")
+vc.post(f"/api/projects/{pid}/shots/{sid}/masks/0/track", {"t": 1.5})
+```
+
 ## 4. 匯入檔案
 
 ```
@@ -685,6 +703,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/analyze` | 量一格畫面，回建議的白平衡（3.8 節） |
 | POST | `/api/projects/{pid}/auto-stabilize` | 量晃動，自動防抖（3.7.2 節） |
 | POST | `/api/projects/{pid}/auto-color` | 自動白平衡與曝光（3.8 節） |
+| POST | `/api/projects/{pid}/shots/{sid}/masks/{index}/track` | 遮罩追蹤移動（3.8.1 節） |
 | POST | `/api/projects/{pid}/undo`、`/redo` | 復原、重做 |
 | GET | `/api/projects/{pid}/history` | 版本紀錄 |
 | POST | `/api/projects/{pid}/history/{rev}/restore` | 還原版本 |

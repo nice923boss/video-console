@@ -20,6 +20,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
+from . import masktrack
 from .captions import ass_text as _ass_text
 from .captions import ass_time as _ass_time
 from .captions import caption_ass, shown_captions
@@ -240,13 +241,18 @@ def mask_box(m: dict, w: int, h: int) -> tuple[int, int, int, int]:
     return cw, ch, min(_even(m["x"] * w), w - cw), min(_even(m["y"] * h), h - ch)
 
 
-def _mask_chains(label: str, masks: list[dict], w: int, h: int) -> list[str]:
+def _mask_chains(label: str, masks: list[dict], w: int, h: int, t_in: float = 0.0, speed: float = 1.0) -> list[str]:
     """Blur or mosaic boxes (GR-12) over [label + "m"], a clip fitted to the frame, writing [label]. Each box is
-    cut out, blurred or pixelated, and laid back in place; later boxes see the earlier ones."""
+    cut out, blurred or pixelated, and laid back in place; later boxes see the earlier ones. A tracked box
+    (masktrack.py) moves along its path, read at take time t_in + t * speed."""
     chains = []
     cur = f"{label}m"
     for k, m in enumerate(masks):
         cw, ch, cx, cy = mask_box(m, w, h)
+        track = m.get("track") or []
+        if track:
+            cx = masktrack.track_pos(cx, track, 1, w, w - cw, t_in, speed)
+            cy = masktrack.track_pos(cy, track, 2, h, h - ch, t_in, speed)
         if m["mode"] == "mosaic":
             # Blocks of b pixels from the box's corner: averaged down, blown up square, cut back to the box.
             b = max(2, round(m["strength"] * h * MASK_BLOCK))
@@ -529,7 +535,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
                 f"{black}setsar=1,fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
         if keyed:
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
-            graph.extend(_mask_chains(f"v{i}p", masks, w, h))
+            graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed))
             graph.append(f"[v{i}p]{chroma_key(chroma)},format=yuva420p{f',{tf}' if tf else ''}[v{i}k]")
             back = all_media.get(clip["shot"].get("backdrop") or "")
             if back and back.get("kind") == "image" and (project_dir / back["file"]).is_file():
@@ -563,7 +569,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             continue
         main = f"v{i}t" if tf and masks else f"v{i}"
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
-        graph.extend(_mask_chains(main, masks, w, h))
+        graph.extend(_mask_chains(main, masks, w, h, clip["in"], speed))
         if tf and masks:
             graph.append(f"[{main}]{tf}[v{i}]")
 

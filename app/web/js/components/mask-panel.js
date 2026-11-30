@@ -1,11 +1,16 @@
 // Blur and mosaic boxes over a shot's picture, to hide a face or a logo (GR-12). Each box is placed with
 // sliders as a share of the output frame; while one is dragged the list lives in the store's maskDraft, so the
-// preview follows, and letting go saves it as one undo step (as GradeEditor does for grades).
-import { html, useEffect } from "../lib/h.js";
+// preview follows, and letting go saves it as one undo step (as GradeEditor does for grades). On a video shot a
+// box can be tracked (masktrack.py): the server follows what it covers from the playhead frame and stores the
+// path on the mask, which the preview and the export then move the box along.
+import { html, useEffect, useState } from "../lib/h.js";
 import { getState, setState, useStore } from "../lib/store.js";
-import { updateShot, whenSaved } from "../lib/actions.js";
+import { loadProject, updateShot, whenSaved } from "../lib/actions.js";
+import { api } from "../lib/api.js";
+import { clock } from "../lib/clock.js";
 import { DEFAULT_MASK, MAX_MASKS } from "../lib/masks.js";
-import { Button, Field, IconButton, Segmented, Slider } from "./ui.js";
+import { toast, toastError } from "./toast.js";
+import { Badge, Button, Field, IconButton, Segmented, Slider } from "./ui.js";
 
 const MODES = [
   { value: "blur", label: "模糊", icon: "eye-off" },
@@ -20,8 +25,19 @@ function withValue(m, k, v) {
   return { ...next, x: Math.min(next.x, round3(1 - next.w)), y: Math.min(next.y, round3(1 - next.h)) };
 }
 
-export function MaskEditor({ shot }) {
+// Track (or clear the path of) mask i of a video shot from clip time t, then load the stored result.
+async function trackMask(shot, i, t, clear) {
+  const { pid } = getState();
+  const res = await api.post(`/api/projects/${pid}/shots/${shot.id}/masks/${i}/track`, clear ? { clear: true } : { t });
+  await loadProject(pid);
+  if (clear) return;
+  const lost = res.lost ? `，${res.lost} 格對不上（框停在上一格的位置）` : "";
+  toast(`遮罩 ${i + 1} 已追蹤 ${res.frames} 格，路徑 ${res.points} 點${lost}`, { level: res.lost ? "warn" : "info", duration: 5000 });
+}
+
+export function MaskEditor({ shot, clip }) {
   const draft = useStore((s) => s.maskDraft);
+  const [busy, setBusy] = useState(-1);
   const saved = shot.masks || [];
   const masks = draft && draft.id === shot.id ? draft.masks : saved;
 
@@ -45,6 +61,19 @@ export function MaskEditor({ shot }) {
     });
   };
   const change = (i, k, v) => masks.map((m, j) => (j === i ? withValue(m, k, v) : m));
+  const canTrack = !!clip && clip.source === "video";
+  // From the playhead frame while it is on this clip, else the clip's middle.
+  const track = async (i, clear = false) => {
+    const t = clock.time - clip.start;
+    setBusy(i);
+    try {
+      await trackMask(shot, i, t >= 0 && t < clip.length ? t : clip.length / 2, clear);
+    } catch (err) {
+      toastError(err, clear ? "清除追蹤" : "遮罩追蹤");
+    } finally {
+      setBusy(-1);
+    }
+  };
 
   const slider = (i, k, label, min, max) => html`<${Field} label=${label}>
     <${Slider} value=${masks[i][k]} min=${min} max=${max} step=${0.005} format=${pct}
@@ -63,6 +92,13 @@ export function MaskEditor({ shot }) {
       <div class="row-2">${slider(i, "x", "水平位置", 0, 1 - m.w)}${slider(i, "y", "垂直位置", 0, 1 - m.h)}</div>
       <div class="row-2">${slider(i, "w", "寬度", 0.02, 1)}${slider(i, "h", "高度", 0.02, 1)}</div>
       ${slider(i, "strength", m.mode === "mosaic" ? "格子大小" : "模糊強度", 0.1, 1)}
+      ${canTrack && html`<div class="mask-track">
+        <${Button} size="sm" icon="crosshair" disabled=${busy >= 0 || !!draft}
+          title="把框對準要遮的東西，從播放頭這一格（不在這個鏡頭上時用中間那格）開始，讓框跟著它移動"
+          onClick=${() => track(i)}>${busy === i ? "追蹤中…" : m.track && m.track.length ? "重新追蹤" : "追蹤移動"}<//>
+        ${m.track && m.track.length > 0 && html`<${Badge} tone="blue" title="框會沿這條路徑移動；再拖位置滑桿，整條路徑一起平移">已追蹤 ${m.track.length} 點<//>
+          <${Button} size="sm" kind="ghost" disabled=${busy >= 0} onClick=${() => track(i, true)}>清除追蹤<//>`}
+      </div>`}
     </div>`)}
     <${Button} size="sm" icon="plus" disabled=${masks.length >= MAX_MASKS}
       title=${masks.length >= MAX_MASKS ? `每個鏡頭最多 ${MAX_MASKS} 個遮罩` : "在畫面中央加一個模糊框"}

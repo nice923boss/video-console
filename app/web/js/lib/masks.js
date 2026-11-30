@@ -10,6 +10,35 @@ const BLOCK = 0.06; // export.py MASK_BLOCK
 
 const even = (v) => Math.round(v / 2) * 2;
 
+// Offset (dx, dy) of a tracked path (masktrack.py offset_at) at take time t: straight between its
+// [t, dx, dy] points, held before the first and after the last.
+export function trackOffset(track, t) {
+  if (!track || !track.length) return [0, 0];
+  if (t <= track[0][0]) return [track[0][1], track[0][2]];
+  for (let i = 1; i < track.length; i++) {
+    const [t1, x1, y1] = track[i];
+    if (t <= t1) {
+      const [t0, x0, y0] = track[i - 1];
+      const k = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+      return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k];
+    }
+  }
+  const last = track[track.length - 1];
+  return [last[1], last[2]];
+}
+
+const tracked = (masks) => masks.some((m) => m.track && m.track.length);
+
+// The boxes where they stand at take time t: tracked ones moved along their path, kept inside the frame.
+export function masksAt(masks, t) {
+  if (!tracked(masks)) return masks;
+  return masks.map((m) => {
+    if (!m.track || !m.track.length) return m;
+    const [dx, dy] = trackOffset(m.track, t);
+    return { ...m, x: Math.min(Math.max(m.x + dx, 0), 1 - m.w), y: Math.min(Math.max(m.y + dy, 0), 1 - m.h) };
+  });
+}
+
 // The crop export.py cuts for mask m, in frame pixels.
 function maskBox(m, width, height) {
   const cw = Math.max(4, even(m.w * width));

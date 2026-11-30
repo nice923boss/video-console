@@ -215,8 +215,31 @@ def _masks(v: Any) -> list[dict]:
             raise AppError("遮罩格式不正確")
         m = {**MASK_DEFAULT, **m}
         w, h = _float(0.02, 1)(m["w"]), _float(0.02, 1)(m["h"])
-        out.append({"x": _float(0, 1 - w)(m["x"]), "y": _float(0, 1 - h)(m["y"]), "w": w, "h": h,
-                    "mode": _choice("blur", "mosaic")(m["mode"]), "strength": _float(0.1, 1)(m["strength"])})
+        box = {"x": _float(0, 1 - w)(m["x"]), "y": _float(0, 1 - h)(m["y"]), "w": w, "h": h,
+               "mode": _choice("blur", "mosaic")(m["mode"]), "strength": _float(0.1, 1)(m["strength"])}
+        track = _mask_track(m.get("track"))
+        out.append({**box, "track": track} if track else box)
+    return out
+
+
+MAX_TRACK_POINTS = 4000  # masktrack.py MAX_POINTS
+
+
+def _mask_track(v: Any) -> list[list[float]]:
+    """A mask's tracked path (masktrack.py): [take seconds, dx, dy] points in time order, dx and dy offsets from
+    the box's x, y as shares of the frame. None or [] means the box stays put."""
+    if v is None or v == []:
+        return []
+    if not isinstance(v, list) or len(v) > MAX_TRACK_POINTS:
+        raise AppError(f"遮罩追蹤路徑格式不正確（最多 {MAX_TRACK_POINTS} 點）")
+    out: list[list[float]] = []
+    for p in v:
+        if not isinstance(p, (list, tuple)) or len(p) != 3:
+            raise AppError("遮罩追蹤路徑格式不正確")
+        t, dx, dy = _float(0, 86400)(p[0]), _float(-1, 1)(p[1]), _float(-1, 1)(p[2])
+        if out and t <= out[-1][0]:
+            raise AppError("遮罩追蹤路徑的時間要由小到大")
+        out.append([t, dx, dy])
     return out
 
 

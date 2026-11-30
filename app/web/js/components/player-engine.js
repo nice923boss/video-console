@@ -12,7 +12,7 @@ import { litCount, fillCaption, ktvMarks, fillKtv, paintKtv } from "../lib/karao
 import { releaseFocus } from "../lib/keys.js";
 import { filterMarkup, isNeutral } from "../lib/grade.js";
 import { chromaMarkup } from "../lib/chroma.js";
-import { maskMarkup } from "../lib/masks.js";
+import { maskMarkup, masksAt } from "../lib/masks.js";
 import { placeCss } from "../lib/transform.js";
 import { personLayer, retreatsAt, personFade } from "../lib/person-layer.js";
 import { routeGain, unroute, setMonitor } from "../lib/audio-mix.js";
@@ -236,6 +236,7 @@ export function createEngine(host, hooks = {}) {
       if (!video.paused) video.pause();
       if (Math.abs(video.currentTime - target) > DRIFT_PAUSED) seekTo(video, slot, target);
     }
+    slot.maskTime = playing ? video.currentTime : target; // take time of tracked mask boxes (maskSlot)
   }
 
   // Seconds of PREROLL the clip's file has before its in point.
@@ -360,10 +361,12 @@ export function createEngine(host, hooks = {}) {
   function maskSlot(slot) {
     const shot = slot.clip && slot.clip.shot;
     const shown = shot && (slot.mode === "video" || slot.mode === "image");
-    const list = !shown ? [] : maskDraft && maskDraft.id === shot.id ? maskDraft.masks : shot.masks || [];
+    const own = !shown ? [] : maskDraft && maskDraft.id === shot.id ? maskDraft.masks : shot.masks || [];
+    // Tracked boxes (masktrack.py) follow their path at the frame the slot's video shows, in take seconds.
+    const list = slot.mode === "video" ? masksAt(own, slot.maskTime ?? slot.video.currentTime) : own;
     const { width, height } = project.settings;
     const px = list.length ? slot.root.clientHeight / Number(height) : 0; // CSS pixels per frame pixel
-    const key = list.length ? `${px.toFixed(4)}|${JSON.stringify(list)}` : "";
+    const key = list.length ? `${px.toFixed(4)}|${JSON.stringify(list, (k, v) => (k === "track" ? undefined : v))}` : "";
     if (key === slot.maskKey) return;
     slot.maskKey = key;
     slot.masks.innerHTML = maskMarkup(list, Number(width), Number(height), px, () => `${filterPrefix}-${++filterSeq}`);

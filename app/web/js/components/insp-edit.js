@@ -316,12 +316,12 @@ function GradeSection({ shot, clip }) {
   <//>`;
 }
 
-function MaskSection({ shot }) {
+function MaskSection({ shot, clip }) {
   const count = (shot.masks || []).length;
   return html`<${Section} title="遮罩（模糊／馬賽克）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
       actions=${count > 0 && html`<${Badge} tone="blue">${count} 個<//>`}>
-    <${MaskEditor} shot=${shot} />
-    <${Hint}>遮住人臉或商標；框固定在畫面上，不會跟著移動的物體走，也不蓋到子母畫面與字幕。<//>
+    <${MaskEditor} shot=${shot} clip=${clip} />
+    <${Hint}>遮住人臉或商標。框預設固定在畫面上；影片鏡頭按「追蹤移動」，框會跟著它遮的東西走（手持晃動、慢慢平移）。不蓋到子母畫面與字幕。<//>
   <//>`;
 }
 
@@ -384,7 +384,7 @@ export function EditTab({ project, shot, busy = NONE }) {
       : html`<${StillSection} shot=${shot} img=${img} />`}
     <${ReviewSection} id="insp-review" items=${shot.review}
       onChange=${(review) => updateShot(shot.id, { review }, { label: "刪除客戶意見" })} />
-    ${(vid || img) && html`<${MaskSection} shot=${shot} />`}
+    ${(vid || img) && html`<${MaskSection} shot=${shot} clip=${clip} />`}
     <${TransitionSection} shot=${shot} clip=${clip} isLast=${pos >= 0 && pos === clips.length - 1} transitions=${transitions} />
     <${TranscribeSection} project=${project} shot=${shot} vid=${vid} clip=${clip} busy=${busy} />
     <${SequenceSection} shot=${shot} clip=${clip} position=${pos + 1} total=${clips.length} />
