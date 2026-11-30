@@ -36,6 +36,21 @@ export function packVoiceRows(project, items) {
   return rows;
 }
 
+// Captions on one caption row that overlap in time go on separate lanes inside the row, so none hides another:
+// each goes onto the first lane where it does not overlap. Returns { lane: {captionId: index}, count } (count >= 1).
+export function packCaptionLanes(captions) {
+  const ends = [];
+  const lane = {};
+  const sorted = [...captions].sort((a, b) => num(a.start) - num(b.start) || num(a.end) - num(b.end));
+  for (const c of sorted) {
+    let i = ends.findIndex((e) => e <= num(c.start) + 1e-3);
+    if (i < 0) i = ends.push(0) - 1;
+    ends[i] = num(c.end);
+    lane[c.id] = i;
+  }
+  return { lane, count: Math.max(1, ends.length) };
+}
+
 // Every row that holds clips, top to bottom: {key, group, type, items: [{id, start, end}]}. type is the editSel
 // type a click on the row's clips sets; the 原聲 row selects the shot, like the picture row.
 export function trackRows(project, clips) {

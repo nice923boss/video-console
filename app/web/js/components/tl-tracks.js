@@ -11,7 +11,7 @@ import { buildSequence, audioLength, audioSpeed, audioMedia, audioTrack, clipSpe
 import { shiftKeys, keyPatch, takeKeys } from "../lib/keyframes.js";
 import { VOICE_STATES, voiceState, castMember } from "../lib/voice.js";
 import { fitStart, fitGap, edgeRoom, layerSpans } from "../lib/track-fit.js";
-import { playsOwnSound } from "../lib/track-select.js";
+import { playsOwnSound, packCaptionLanes } from "../lib/track-select.js";
 import { parseGlossary, glossaryHits, hitText } from "../lib/glossary.js";
 import { Icon } from "./icons.js";
 import { toast } from "./toast.js";
@@ -348,12 +348,17 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
 // ---------------------------------------------------------------- caption lane
 // The captions on one caption row: "main" holds those whose track is missing or unknown (as vc/ops.py reads them),
 // the other rows are project.captionTracks ids (components/tl-captions.js).
+// The top and height of a caption on lane i of n (none when the row has one lane: the stylesheet's 4px insets).
+const laneCss = ({ lane, count }, id) => (count > 1
+  ? `;top:calc(${((lane[id] || 0) / count) * 100}% + 2px);bottom:auto;height:calc(${100 / count}% - 4px)` : "");
+
 export function rowCaptions(project, track) {
   const ids = new Set((project.captionTracks || []).map((t) => t.id));
   return (project.captions || []).filter((c) => (track === "main" ? !ids.has(c.track) : c.track === track));
 }
 
-export function CaptionTrack({ project, ctx, editSel, track = "main" }) {
+// lanes: packCaptionLanes of this row (tl-captions.js sizes the row by lanes.count); each caption sits on its lane.
+export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = packCaptionLanes(rowCaptions(project, track)) }) {
   const [drag, setDrag] = useState(null);
   const [ktTip, setKtTip] = useState(null);
   const { pps } = ctx;
@@ -417,7 +422,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main" }) {
     const link = bound >= 0 ? `\n綁定 ${shotLabel(project.shots[bound], bound)}` : "";
     const typo = typos.length ? `\n可能的錯字：${hitText(typos)}` : "";
     return html`<div key=${cap.id} class=${cls} data-sel=${`caption:${cap.id}`}
-      style=${`left:${cur.start * pps}px;width:${Math.max(4, (cur.end - cur.start) * pps)}px`}
+      style=${`left:${cur.start * pps}px;width:${Math.max(4, (cur.end - cur.start) * pps)}px${laneCss(lanes, cap.id)}`}
       title=${`${who}${text}\n${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}，${clipActions(ctx, "拖曳碰到相鄰字幕會停住，按住 Shift 拖曳可重疊，雙擊跳到開頭", "雙擊跳到開頭")}${link}${typo}`}
       onPointerDown=${(e) => begin(e, cap, "move")} onDblClick=${() => setTime(cap.start)}>
       ${bound >= 0 && html`<${Icon} name="link" size=${11} class="tl-cap-link" />`}

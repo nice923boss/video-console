@@ -11,6 +11,7 @@ import { extendRow } from "./tl-commands.js";
 import { keyHint } from "../lib/keymap.js";
 import { toast, toastError } from "./toast.js";
 import { CaptionTrack, CAPTION_H, rowCaptions } from "./tl-tracks.js";
+import { packCaptionLanes } from "../lib/track-select.js";
 
 async function align(project, track, name) {
   try {
@@ -53,16 +54,22 @@ const extendBtn = (project, track) => html`<${IconButton} icon="skip-forward" si
 
 // row, label, lane, eyeBtn and setTrack are the timeline's own row helpers (components/timeline.js).
 export function captionRows({ project, ctx, editSel, tracks, row, label, lane, eyeBtn, setTrack }) {
-  const body = (track) => lane("tl-lane-caption",
-    html`<${CaptionTrack} project=${project} ctx=${ctx} editSel=${editSel} track=${track} />`);
+  // Captions that overlap in time on one row go on lanes of their own, and the row grows to show every lane.
+  const packed = (track) => packCaptionLanes(rowCaptions(project, track));
+  const body = (track, lanes) => lane("tl-lane-caption",
+    html`<${CaptionTrack} project=${project} ctx=${ctx} editSel=${editSel} track=${track} lanes=${lanes} />`);
+  const mainLanes = packed("main");
   const mainHidden = !!tracks.captionsHidden;
-  const main = row("captions", CAPTION_H, html`
+  const main = row("captions", CAPTION_H * mainLanes.count, html`
     ${label("captions", "字幕", html`${extendBtn(project, "main")}${eyeBtn(mainHidden,
       () => setTrack("captionsHidden", mainHidden ? "顯示字幕軌" : "隱藏字幕軌"))}${menuBtn(project, null)}`)}
-    ${body("main")}`, { hidden: mainHidden });
-  return [main, ...(project.captionTracks || []).map((t) => row(`ct:${t.id}`, CAPTION_H, html`
+    ${body("main", mainLanes)}`, { hidden: mainHidden });
+  return [main, ...(project.captionTracks || []).map((t) => {
+    const lanes = packed(t.id);
+    return row(`ct:${t.id}`, CAPTION_H * lanes.count, html`
     ${label("captions", t.name || "字幕", html`${extendBtn(project, t.id)}${eyeBtn(!!t.hidden,
       () => ops([{ op: "captionTrack.update", id: t.id, patch: { hidden: !t.hidden } }],
         { label: `${t.hidden ? "顯示" : "隱藏"}字幕軌「${t.name}」` }))}${menuBtn(project, t)}`)}
-    ${body(t.id)}`, { hidden: !!t.hidden }))];
+    ${body(t.id, lanes)}`, { hidden: !!t.hidden });
+  })];
 }
