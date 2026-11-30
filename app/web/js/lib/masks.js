@@ -1,10 +1,22 @@
-// Blur and mosaic boxes (GR-12) over a shot's picture in the preview, after export.py's _mask_chains: the box,
+// Blur, mosaic, picture and text boxes (GR-12) over a shot's picture in the preview, after export.py's
+// _mask_chains: a picture or text box shows the PNG the export lays over the frame (maskstickers.py). The box,
 // blur radius and mosaic block are worked out in frame pixels by the same formulas. The preview blurs with a
 // gaussian of the same spread as ffmpeg's two box passes, and its mosaic shows one pixel of each block where
 // ffmpeg averages the block, so colours inside the blocks can differ slightly from the export.
 
 export const MAX_MASKS = 8;
 export const DEFAULT_MASK = { x: 0.4, y: 0.35, w: 0.2, h: 0.3, mode: "blur", strength: 0.5 };
+export const STICKER_MODES = ["image", "text"];
+
+// The query of GET /api/projects/{pid}/mask-sticker for a picture or text mask cw x ch frame pixels; "" when it
+// has nothing to show.
+export function stickerQuery(m, cw, ch) {
+  if (m.mode === "image" && !m.media) return "";
+  if (m.mode === "text" && !String(m.text || "").trim()) return "";
+  const q = m.mode === "image" ? { mode: "image", media: m.media }
+    : { mode: "text", text: m.text, font: m.font || "", color: m.color || "#ffffff" };
+  return new URLSearchParams({ ...q, w: cw, h: ch }).toString();
+}
 const BLUR = 0.04; // export.py MASK_BLUR
 const BLOCK = 0.06; // export.py MASK_BLOCK
 
@@ -55,12 +67,18 @@ function pixelate(id, r) {
     + `</filter>`;
 }
 
-// Markup of the boxes over a slot of `px` CSS pixels per frame pixel; nextId() names each mosaic's SVG filter.
-export function maskMarkup(masks, width, height, px, nextId) {
+// Markup of the boxes over a slot of `px` CSS pixels per frame pixel; nextId() names each mosaic's SVG filter,
+// stickerUrl(query) is the address of a picture or text box's PNG.
+export function maskMarkup(masks, width, height, px, nextId, stickerUrl = null) {
   let defs = "";
   const pct = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
   const boxes = masks.map((m) => {
     const b = maskBox(m, width, height);
+    const place = `left:${pct(b.cx, width)};top:${pct(b.cy, height)};width:${pct(b.cw, width)};height:${pct(b.ch, height)}`;
+    if (STICKER_MODES.includes(m.mode)) {
+      const q = stickerUrl ? stickerQuery(m, b.cw, b.ch) : "";
+      return q ? `<img class="pl-mask pl-mask-sticker" alt="" src="${stickerUrl(q).replace(/&/g, "&amp;")}" style="${place};opacity:${m.strength}">` : "";
+    }
     let fx;
     if (m.mode === "mosaic") {
       const block = Math.max(2, Math.round(m.strength * height * BLOCK)) * px;
@@ -71,8 +89,7 @@ export function maskMarkup(masks, width, height, px, nextId) {
       const r = Math.max(1, Math.min(Math.round(m.strength * height * BLUR), Math.floor(Math.min(b.cw, b.ch) / 4)));
       fx = `blur(${(Math.sqrt((2 * r * r + 2 * r) / 3) * px).toFixed(2)}px)`; // spread of two box blur passes
     }
-    return `<div class="pl-mask" style="left:${pct(b.cx, width)};top:${pct(b.cy, height)};width:${pct(b.cw, width)};`
-      + `height:${pct(b.ch, height)};backdrop-filter:${fx}"></div>`;
+    return `<div class="pl-mask" style="${place};backdrop-filter:${fx}"></div>`;
   });
   return (defs ? `<svg class="pl-grade-defs" aria-hidden="true">${defs}</svg>` : "") + boxes.join("");
 }

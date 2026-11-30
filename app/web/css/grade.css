@@ -142,6 +142,9 @@
 .mask-card { display: flex; flex-direction: column; gap: 6px; align-self: stretch; padding: 8px 10px; border-radius: var(--r-input); background: var(--surface-2); border: 1px solid var(--border); }
 .mask-head { display: flex; align-items: center; gap: 8px; }
 .mask-track { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mask-pick { display: flex; align-items: center; gap: 8px; }
+.mask-pick > .select { flex: 1; min-width: 0; }
+.mask-color { width: 32px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-input); background: none; cursor: pointer; }
 .mask-name { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); color: var(--text-2); }
 
 /* Scopes beside the preview (components/scopes.js): the canvases stay dark in both themes, as monitors are */

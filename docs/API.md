@@ -88,7 +88,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `comp` | 鏡頭原聲的壓縮器，格式與輸出方式同音訊片段的 `comp`；`audioDetached` 時不作用，`detach` 時帶到分離出的音訊片段 |
 | `parked` | 鏡頭移出序列時收起的項目 `{"captions", "audio", "overlays", "adjustments"}`，時間從鏡頭開頭算；放回序列時由連動放回（見 3.2） |
 | `grade` | 只套在這個鏡頭畫面的調色，格式同下方調整圖層的 `grade`，調整圖層再疊在上面；只對影片、圖片鏡頭有效 |
-| `masks` | 模糊或馬賽克框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur` 或 `mosaic`，`strength` 0.1~1 控制模糊程度或格子大小。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
+| `masks` | 遮罩框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur`、`mosaic`、`image` 或 `text`。`blur`、`mosaic` 的 `strength` 0.1~1 控制模糊程度或格子大小；`image`、`text` 的 `strength` 是不透明度。`image` 另有 `media`（媒體庫圖片 id，等比例縮進框裡置中，找不到時不顯示）；`text` 另有 `text`（最多 200 字，可換行）、`font`（字型名稱，空字串用微軟正黑體）、`color`（`#rrggbb`，預設白色），字自動縮放到框裡放得下的最大。圖片與文字先畫成框大小的透明 PNG（`media/cache/sticker-*.png`），預覽與輸出疊同一張。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
 | `transform` | 鏡頭畫面的不透明度、位置、縮放、旋轉、裁剪與變形（ED-30）：`{opacity, x, y, rotation, scale, scaleX, scaleY, anchorX, anchorY, crop: {l, r, t, b}, distort: {tl, tr, br, bl}}`，缺的欄位用預設值。`opacity` 0~1；`x`、`y`、`anchorX`、`anchorY` 是佔畫面寬、高的比例（-4~4，原點在畫面中央，Y 往上為正）；`rotation` 度（-3600~3600，逆時針為正）；`scale`、`scaleX`、`scaleY` 0.01~10，實際寬、高比例是 `scale × scaleX`、`scale × scaleY`；`crop` 各邊 0~0.98（左加右、上加下合計不超過 0.98），修掉的邊變黑色；`distort` 每個角 `[x, y]`（-4~4，佔畫面比例，Y 往上）。套用順序：遮罩、修剪、變形、繞錨點縮放與旋轉、移動。不改變畫面時存成 `null`。只對影片、圖片鏡頭有效 |
 | `chroma`、`backdrop` | 主軌鏡頭的綠幕去背，格式同上層畫面的 `chroma`（`{on, color, similarity, blend}`）。開啟時在放進畫框、遮罩之後去背（`contain` 的邊條補成去背顏色），再套 `transform`（透明處維持透明，`opacity` 改透明度），最後疊在 `backdrop` 上。`backdrop` 是媒體庫圖片的 id，以 `cover` 方式填滿畫面且不跟著 `transform` 移動；`null` 或找不到時是黑底。只對影片、圖片鏡頭有效 |
 
@@ -704,6 +704,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/auto-stabilize` | 量晃動，自動防抖（3.7.2 節） |
 | POST | `/api/projects/{pid}/auto-color` | 自動白平衡與曝光（3.8 節） |
 | POST | `/api/projects/{pid}/shots/{sid}/masks/{index}/track` | 遮罩追蹤移動（3.8.1 節） |
+| GET | `/api/projects/{pid}/mask-sticker` | 圖片或文字遮罩畫成的透明 PNG：query `mode`（`image`／`text`）、`media` 或 `text`、`font`、`color`、`w`、`h`（像素，1~4096）；沒有東西可顯示時 404 |
 | POST | `/api/projects/{pid}/undo`、`/redo` | 復原、重做 |
 | GET | `/api/projects/{pid}/history` | 版本紀錄 |
 | POST | `/api/projects/{pid}/history/{rev}/restore` | 還原版本 |

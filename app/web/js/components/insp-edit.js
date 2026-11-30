@@ -318,7 +318,7 @@ function GradeSection({ shot, clip }) {
 
 function MaskSection({ shot, clip }) {
   const count = (shot.masks || []).length;
-  return html`<${Section} title="遮罩（模糊／馬賽克）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
+  return html`<${Section} title="遮罩（模糊／馬賽克／圖片／文字）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
       actions=${count > 0 && html`<${Badge} tone="blue">${count} 個<//>`}>
     <${MaskEditor} shot=${shot} clip=${clip} />
     <${Hint}>遮住人臉或商標。框預設固定在畫面上；影片鏡頭按「追蹤移動」，框會跟著它遮的東西走（手持晃動、慢慢平移）。不蓋到子母畫面與字幕。<//>

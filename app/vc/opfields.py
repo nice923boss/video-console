@@ -199,12 +199,15 @@ def _chroma(v: Any) -> dict:
 
 
 MAX_MASKS = 8
+MASK_MODES = ("blur", "mosaic", "image", "text")
+MAX_MASK_TEXT = 200
 MASK_DEFAULT = {"x": 0.4, "y": 0.35, "w": 0.2, "h": 0.3, "mode": "blur", "strength": 0.5}
 
 
 def _masks(v: Any) -> list[dict]:
-    """Blur or mosaic boxes over a shot's picture (GR-12): x, y, w, h are fractions of the output frame, the box
-    kept inside it; strength 0.1..1 scales the blur radius or the mosaic block (export.py _mask_chains)."""
+    """Blur, mosaic, picture or text boxes over a shot's picture (GR-12): x, y, w, h are fractions of the output
+    frame, the box kept inside it; strength 0.1..1 scales the blur radius or the mosaic block, or is the opacity
+    of a picture (media) or text (text, font, color) box (export.py _mask_chains)."""
     if v is None:
         return []
     if not isinstance(v, list) or len(v) > MAX_MASKS:
@@ -216,7 +219,14 @@ def _masks(v: Any) -> list[dict]:
         m = {**MASK_DEFAULT, **m}
         w, h = _float(0.02, 1)(m["w"]), _float(0.02, 1)(m["h"])
         box = {"x": _float(0, 1 - w)(m["x"]), "y": _float(0, 1 - h)(m["y"]), "w": w, "h": h,
-               "mode": _choice("blur", "mosaic")(m["mode"]), "strength": _float(0.1, 1)(m["strength"])}
+               "mode": _choice(*MASK_MODES)(m["mode"]), "strength": _float(0.1, 1)(m["strength"])}
+        # A picture mask shows a library picture in the box, a text mask a line of text (maskstickers.py);
+        # strength is then their opacity.
+        if box["mode"] == "image":
+            box["media"] = _opt_id(m.get("media"))
+        elif box["mode"] == "text":
+            box.update(text=_str(MAX_MASK_TEXT)(m.get("text") or ""), font=_font(m.get("font") or ""),
+                       color=_hex(m.get("color") or "#ffffff"))
         track = _mask_track(m.get("track"))
         out.append({**box, "track": track} if track else box)
     return out

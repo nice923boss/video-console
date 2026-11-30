@@ -20,7 +20,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
-from . import masktrack
+from . import maskstickers, masktrack
 from .captions import ass_text as _ass_text
 from .captions import ass_time as _ass_time
 from .captions import caption_ass, shown_captions
@@ -241,10 +241,13 @@ def mask_box(m: dict, w: int, h: int) -> tuple[int, int, int, int]:
     return cw, ch, min(_even(m["x"] * w), w - cw), min(_even(m["y"] * h), h - ch)
 
 
-def _mask_chains(label: str, masks: list[dict], w: int, h: int, t_in: float = 0.0, speed: float = 1.0) -> list[str]:
-    """Blur or mosaic boxes (GR-12) over [label + "m"], a clip fitted to the frame, writing [label]. Each box is
-    cut out, blurred or pixelated, and laid back in place; later boxes see the earlier ones. A tracked box
-    (masktrack.py) moves along its path, read at take time t_in + t * speed."""
+def _mask_chains(label: str, masks: list[dict], w: int, h: int, t_in: float = 0.0, speed: float = 1.0,
+                 sticker: Callable[[dict, int, int], int | None] | None = None) -> list[str]:
+    """Blur, mosaic, picture or text boxes (GR-12) over [label + "m"], a clip fitted to the frame, writing [label].
+    A blur or mosaic box is cut out, blurred or pixelated, and laid back in place; a picture or text box lays the
+    input sticker(mask, width, height) returns (its PNG, maskstickers.py) over the box at its opacity, or nothing
+    when that gives None. Later boxes see the earlier ones. A tracked box (masktrack.py) moves along its path, read
+    at take time t_in + t * speed."""
     chains = []
     cur = f"{label}m"
     for k, m in enumerate(masks):
@@ -253,6 +256,17 @@ def _mask_chains(label: str, masks: list[dict], w: int, h: int, t_in: float = 0.
         if track:
             cx = masktrack.track_pos(cx, track, 1, w, w - cw, t_in, speed)
             cy = masktrack.track_pos(cy, track, 2, h, h - ch, t_in, speed)
+        out = label if k == len(masks) - 1 else f"{label}m{k}"
+        if m["mode"] in ("image", "text"):
+            idx = sticker(m, cw, ch) if sticker else None
+            if idx is None:
+                chains.append(f"[{cur}]null[{out}]")
+            else:
+                chains.append(f"[{idx}:v]format=rgba,colorchannelmixer=aa={m['strength']:.3f},"
+                              f"scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[{label}f{k}]")
+                chains.append(f"[{cur}][{label}f{k}]overlay={cx}:{cy}[{out}]")
+            cur = out
+            continue
         if m["mode"] == "mosaic":
             # Blocks of b pixels from the box's corner: averaged down, blown up square, cut back to the box.
             b = max(2, round(m["strength"] * h * MASK_BLOCK))
@@ -262,7 +276,6 @@ def _mask_chains(label: str, masks: list[dict], w: int, h: int, t_in: float = 0.
             # boxblur's chroma planes are half the box, and its radius may be at most half a plane.
             r = max(1, min(round(m["strength"] * h * MASK_BLUR), min(cw, ch) // 4))
             fx = f"boxblur={r}:2"
-        out = label if k == len(masks) - 1 else f"{label}m{k}"
         chains.append(f"[{cur}]split[{label}b{k}][{label}c{k}]")
         chains.append(f"[{label}c{k}]crop={cw}:{ch}:{cx}:{cy},{fx}[{label}f{k}]")
         chains.append(f"[{label}b{k}][{label}f{k}]overlay={cx}:{cy}[{out}]")
@@ -520,6 +533,14 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             lut = f"{AS_709},{lut}"
         # Masks sit on the fitted frame, so a box drawn over the preview lands on the same pixels.
         masks = (clip["shot"].get("masks") or []) if clip["source"] in ("video", "image") and not (disabled or hidden) else []
+
+        def sticker(m: dict, cw: int, ch: int, length: float = length) -> int | None:
+            rel = maskstickers.sticker(project_dir, m, all_media, cw, ch)
+            if rel is None:
+                return None
+            inputs.append(["-loop", "1", "-framerate", frame_rate(fps), "-t", f"{length:.3f}", "-i", rel])
+            return len(inputs) - 1
+
         black = "drawbox=c=black:t=fill," if hidden and clip["source"] == "video" else ""
         # Opacity, move, scale, rotate, trim and distort (ED-30) work on the fitted, masked frame, so the boxes move
         # with the picture, as the preview's matrix3d carries them.
@@ -535,7 +556,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
                 f"{black}setsar=1,fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
         if keyed:
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
-            graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed))
+            graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed, sticker))
             graph.append(f"[v{i}p]{chroma_key(chroma)},format=yuva420p{f',{tf}' if tf else ''}[v{i}k]")
             back = all_media.get(clip["shot"].get("backdrop") or "")
             if back and back.get("kind") == "image" and (project_dir / back["file"]).is_file():
@@ -569,7 +590,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             continue
         main = f"v{i}t" if tf and masks else f"v{i}"
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
-        graph.extend(_mask_chains(main, masks, w, h, clip["in"], speed))
+        graph.extend(_mask_chains(main, masks, w, h, clip["in"], speed, sticker))
         if tf and masks:
             graph.append(f"[{main}]{tf}[v{i}]")
 

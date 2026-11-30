@@ -369,7 +369,8 @@ export function createEngine(host, hooks = {}) {
     const key = list.length ? `${px.toFixed(4)}|${JSON.stringify(list, (k, v) => (k === "track" ? undefined : v))}` : "";
     if (key === slot.maskKey) return;
     slot.maskKey = key;
-    slot.masks.innerHTML = maskMarkup(list, Number(width), Number(height), px, () => `${filterPrefix}-${++filterSeq}`);
+    slot.masks.innerHTML = maskMarkup(list, Number(width), Number(height), px, () => `${filterPrefix}-${++filterSeq}`,
+      (q) => `/api/projects/${encodeURIComponent(project.id)}/mask-sticker?${q}`);
   }
 
   // A shot's opacity, move, scale, rotate, trim and distort (ED-30) on the slot showing it: one matrix3d on the

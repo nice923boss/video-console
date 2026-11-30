@@ -1,11 +1,12 @@
-"""Picture analysis endpoints: measure a picture, white balance / expose shots (vc/autocolor.py), and track a
-shot's blur or mosaic box along what it covers (vc/masktrack.py)."""
+"""Picture analysis endpoints: measure a picture, white balance / expose shots (vc/autocolor.py), track a
+shot's mask box along what it covers (vc/masktrack.py), and draw a picture or text mask (vc/maskstickers.py)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .. import autocolor, masktrack
-from ..server import Request, Router
+from .. import autocolor, maskstickers, masktrack
+from ..opfields import _masks
+from ..server import FileResponse, Request, Router
 from ..util import AppError
 
 if TYPE_CHECKING:
@@ -67,3 +68,20 @@ def register(router: Router, app: App) -> None:
         new = [{**m, "track": track} if i == index else m for i, m in enumerate(masks)]
         res = store.apply(pid, [{"op": "shot.update", "id": sid, "patch": {"masks": new}}], origin="user", label=label)
         return {**res, **stats}
+
+    @router.route("GET", "/api/projects/{pid}/mask-sticker")
+    def mask_sticker(req: Request) -> FileResponse:
+        """The PNG a picture (mode=image&media=) or text (mode=text&text=&font=&color=) mask shows, drawn w x h
+        pixels as the export lays it over the frame; 404 when there is nothing to show."""
+        pid, q = req.params["pid"], req.query
+        try:
+            w, h = int(q.get("w") or 0), int(q.get("h") or 0)
+        except ValueError as e:
+            raise AppError("w、h 要是整數") from e
+        fields = {k: q[k] for k in ("mode", "media", "text", "font", "color") if q.get(k)}
+        mask = _masks([{"x": 0, "y": 0, "w": 1, "h": 1, **fields}])[0]
+        project_dir = store.project_dir(pid)
+        rel = maskstickers.sticker(project_dir, mask, store.get(pid).get("media") or {}, w, h)
+        if rel is None:
+            raise AppError("這個遮罩沒有圖片或文字", 404)
+        return FileResponse(project_dir / rel, cache="private, max-age=86400")

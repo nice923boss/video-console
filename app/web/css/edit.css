@@ -124,6 +124,7 @@
 .pl-slot.is-off { background: var(--stage-bg); } /* a disabled shot plays as black */
 .pl-masks { position: absolute; inset: 0; pointer-events: none; } /* blur and mosaic boxes (lib/masks.js) */
 .pl-mask { position: absolute; }
+.pl-mask-sticker { display: block; } /* picture and text boxes: the PNG maskstickers.py draws, box-sized */
 
 .pl-slot.is-slate > .pl-slate,
 .pl-slot.is-error > .pl-slate { display: flex; }

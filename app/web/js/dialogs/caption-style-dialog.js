@@ -25,7 +25,7 @@ const cx = (...parts) => parts.filter(Boolean).join(" ");
 
 // ---------------------------------------------------------------- installed fonts (read once per session)
 let fontsPromise = null;
-function loadFonts() {
+export function loadFonts() {
   if (!fontsPromise) {
     fontsPromise = api.get("/api/system/fonts").then((r) => r.fonts || []).catch((err) => {
       fontsPromise = null;
