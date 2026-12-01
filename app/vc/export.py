@@ -34,7 +34,7 @@ from .keyframes import expr as kf_expr
 from .keyframes import source_keys, take_keys
 from .keyframes import steps as kf_steps
 from .media import ALPHA_DECODERS, AS_709, TAGS_709, TO_709, Media
-from .overlayshape import framed, shape_overlay
+from .overlayshape import backdrop, framed, shape_overlay
 from .personlayer import frames_on, person_fades, person_layer, retreat_frames, split_frames
 from .sequence import VOICE_TRACK, XFADE_NAMES, audio_media, audio_track, build_sequence, overlay_speed, total_duration
 from .transform import transform_filter
@@ -375,6 +375,7 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                         "eval=frame:flags=lanczos", "setsar=1"]
             else:
                 size = [f"scale={max(2, round(w * float(item.get('w') or 0.35) / 2) * 2)}:-2:flags=lanczos"]
+            pad = backdrop(item, w, h)  # a shrunk 滿版 clip brings its own colour around it, laid at 0, 0
             opacity = float(item.get("opacity", 1.0))
             look = ["format=rgba", *([f"colorchannelmixer=aa={opacity:.3f}"] if opacity < 1 and "opacity" not in keyed
                                      else []),
@@ -386,14 +387,17 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                 frames = max(1, math.ceil(float(f"{length:.3f}") * rate - 1e-6))
                 timing = [f"loop=loop={frames - 1}:size=1:start=0", f"settb={1 / rate}", f"setpts=N+{on:.3f}/TB",
                           *([f"trim=start_pts={window[0] - 2}"] if skip else [])]
-                once, each = (key, [*fade_first, *size, *look]) if moving else ([*key, *size, *look], fade_last)
+                once, each = (key, [*fade_first, *size, *pad, *look]) if moving else ([*key, *size, *pad, *look],
+                                                                                         fade_last)
                 # A scale keeps a pool of a thread per core to the end of the export; for one frame it only waits.
                 once = [f"{f}:threads=1" if f.startswith("scale=") else f for f in once]
                 chain = [*once, *timing, *each]
             else:
                 chain = [f"setpts={pts}+{on:.3f}/TB", *([f"trim=start={seg_start - SKIP_MARGIN:.3f}"] if skip else []),
-                         AS_709, *key, *fade_first, *size, *look, *fade_last]
-            if shape:
+                         AS_709, *key, *fade_first, *size, *pad, *look, *fade_last]
+            if pad:
+                x, y = 0, 0
+            elif shape:
                 x, y = shape[1], shape[2]
             elif keyed & {"x", "y"}:
                 x = f"'{w}*({kf_expr(item, 'x', 't', start)})'"

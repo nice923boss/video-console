@@ -37,7 +37,7 @@ function covered(rowEl, r, timeAt) {
   const base = { editSel: { type: main.type, id: main.id }, audioSel: null, clipSel: null };
   if (main.type === "shot") return { ...base, focus: main.id, selected: ids };
   if (main.type === "audio") return { ...base, audioSel: many };
-  return main.type === "overlay" || main.type === "adjust" ? { ...base, clipSel: many } : base;
+  return main.type === "overlay" || main.type === "adjust" || main.type === "caption" ? { ...base, clipSel: many } : base;
 }
 
 // A press on a track while the range tool is on (timeline.js onCanvasDown); false when it is not on a track

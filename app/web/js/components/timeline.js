@@ -395,8 +395,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
     scrub(e);
   };
 
-  // Snap points for a drag; `exclude` names the item being dragged. Clips after the dragged shot move
-  // with it, so only the clips before it count.
+  // Snap points for a drag; `exclude` names the item being dragged (caps: a Set of captions dragged together).
+  // Clips after the dragged shot move with it, so only the clips before it count.
   const snapper = (exclude) => {
     const d = dataRef.current;
     if (!d.snapOn) return (t) => t;
@@ -406,7 +406,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
       if (ci >= 0 && i >= ci) return;
       pts.push(c.start, c.start + c.length);
     });
-    for (const c of d.project.captions || []) if (c.id !== exclude.cap) pts.push(c.start, c.end);
+    for (const c of d.project.captions || []) if (c.id !== exclude.cap && !(exclude.caps && exclude.caps.has(c.id))) pts.push(c.start, c.end);
     for (const a of d.project.audio || []) {
       if (a.id === exclude.audio) continue;
       const start = Number(a.start || 0);

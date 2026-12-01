@@ -1133,6 +1133,7 @@
 .batch-list { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: calc(12.5px * var(--text-scale)); }
 .batch-list li { display: flex; justify-content: space-between; gap: 8px; }
 .batch-list li span { flex: none; }
+.batch-list li .batch-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Media bin beside the preview (components/media-bin.js): drag a card onto a timeline row */
 

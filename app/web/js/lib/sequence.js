@@ -193,7 +193,16 @@ export function framed(item, media, frameW, frameH) {
   const kfs = (keyframes || [])
     .map((k) => Object.fromEntries(Object.entries(k).filter(([f]) => !PLACE_KEYS.includes(f))))
     .filter((k) => Object.keys(k).some((f) => f !== "t"));
-  return { ...rest, ...fitFrame(media, frameW, frameH), rotation: 0, ...(kfs.length ? { keyframes: kfs } : {}) };
+  // Shrunk (fullFit): kept at the top of the fitted place, centered across, leaving room for captions below.
+  const full = overlayHeight({ w: 1 }, media, frameW, frameH);
+  const w = (full > 1 ? 1 / full : 1) * fullFit(item);
+  return { ...rest, x: round4((1 - w) / 2), y: round4((1 - Math.min(1, full)) / 2), w: round4(w), rotation: 0,
+    ...(kfs.length ? { keyframes: kfs } : {}) };
+}
+
+// The share of the frame a full-frame clip fills (mirror of full_fit in app/vc/overlayshape.py).
+export function fullFit(item) {
+  return Math.min(1, Math.max(0.5, Number(item && item.fullFit) || 1));
 }
 
 // The smallest size that covers the whole frame, centered; what lies past the frame is cropped.

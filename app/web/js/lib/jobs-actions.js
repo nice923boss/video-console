@@ -15,10 +15,12 @@ const enc = encodeURIComponent;
 const linkOff = () => !readPref(LINK_PREF, true, (v) => typeof v === "boolean");
 const withLink = (payload) => (linkOff() ? { ...payload, link: false } : payload);
 
+// A reply's snapshot can be older than the SSE events that beat it here (a job that fails the moment it is
+// queued), so a job already listed keeps the state the stream gave it.
 export function upsertJobs(list) {
   setState((s) => {
     const byId = new Map(s.jobs.map((j) => [j.id, j]));
-    for (const job of list) byId.set(job.id, job);
+    for (const job of list) if (!byId.has(job.id)) byId.set(job.id, job);
     return { jobs: [...byId.values()].sort((a, b) => (a.created || 0) - (b.created || 0)) };
   });
 }

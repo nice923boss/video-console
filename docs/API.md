@@ -59,7 +59,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `captionTracks` | 主字幕軌以外的字幕軌 `{id, name, hidden}`。陣列順序是時間軸上由上到下的順序，主字幕軌永遠在最上面。同時出現在畫面下方的字幕，越下面的軌道越靠近畫面底邊（雙語匯入的英文軌在中文軌下面，所以英文在最下一行、中文在上一行）；畫面上方與中間的字幕相反，越上面的軌道越靠近邊緣。`hidden: true` 的軌道預覽與輸出都不顯示；主字幕軌的開關是 `tracks.captionsHidden` |
 | `cast` | 人物陣列 `{id, name, voice, speed, volume, engine, style, model, look, lookRef}`。`look`（最多 1000 字）是外觀描述：生圖、生影片時，鏡頭描述寫到這個名字（`name` 出現在描述中），就在描述後面加一行「名字：外觀」；鏡頭自己的生圖提示詞照原樣送出。`lookRef` 是外觀參考圖的版本或素材 id，只在介面上供一鍵套用成鏡頭參考圖，被刪除時清成 `null`（可復原） |
 | `audio` | 音樂、音效、配音。`track` 是所在音軌的代號：同代號的片段排在同一條音軌，沒有 `track` 的片段自成一條；`track` 為 `voice` 或帶 `captionId` 的片段在配音軌。介面拖曳與上傳會避開同軌重疊，`audio.update` 直接改 `track` 不檢查。`fixed: true` 時連動不移動它；`speed`（0.25~4）只出現在變速鏡頭分離出的原聲，時間軸長度是 `(out - in) / speed`。`denoise` 是降噪 `{on, strength, low, mid, high, sample}`：數值 0~1（預設 0.6、1、1、1），`sample` 是原始檔裡只有雜音的一段 `{from, to}`（秒，至少 0.25 秒，超過 10 秒只取前 10 秒），`null` 時還沒取樣、不降噪。`dereverb` 是去回音 `{on, strength, release, dryness, bass, body, tone}`：`body`、`tone` 是 -1~1，其餘 0~1（預設強度 0.6、release 0.3、dryness 0.5，其餘 0）。`channel` 是只播原始檔的哪一個聲道 `{stream, index}`（第幾條音訊串流、其中第幾個聲道，0~63），`null` 時播第一條音訊串流混成的立體聲。`on: false` 保留設定但不處理；有取樣的降噪、去回音或指定聲道時，預覽與輸出播 `media/clean/` 裡處理好的檔（`voice-clean`）。`comp` 是壓縮器 `{on, circuit, threshold, ratio, knee, attack, release, autoRelease, makeup, autoGain, rms, link, lookahead, limiter, limiterThreshold, distortion, mix, inGain, outGain}`：缺的欄位用預設值（開啟、circuit 0、threshold −20、ratio 2、knee 0.5、attack 15、release 100、其餘關閉或 0、mix 1），數值夾在範圍內（threshold −60~0 dB、ratio 1~30、knee 0~1、attack 0~200 ms、release 5~5000 ms、makeup、inGain、outGain −30~30 dB、limiterThreshold −20~0 dB、mix 0~1），`circuit` 0~6（Platinum Digital、Studio VCA、Studio FET、Classic VCA、Vintage VCA、Vintage FET、Vintage Opto），`autoGain` 0 關、1 為 0 dB、2 為 −12 dB，`link` 是 `max` 或 `sum`，`distortion` 是 `off`、`soft`、`hard`、`clip`，其他值改回預設，型別不對或有未知欄位時回 400；`rms` 只在 circuit 0 生效。`on: true` 時輸出先把片段範圍（照 `speed`，有處理檔時用處理檔）經壓縮器算成 `media/dyn/<id>-<hash>.wav`（32 位元浮點，設定、來源檔與演算法版本沒變就沿用），再套音量、淡入淡出與避讓；預覽用同一套演算法即時處理 |
-| `overlays`、`layers` | 上層畫面與軌道。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效 |
+| `overlays`、`layers` | 上層畫面與軌道。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面 |
 | `adjustments` | 調整圖層陣列 `{id, name, start, length, hidden, grade}`，時間是序列上的秒數；格式見下方 |
 | `tracks` | 軌道開關，例如 `adjustHidden: true` 隱藏整條調整圖層軌（預覽與輸出都不套用）；`musicOrder` 是音樂軌由上到下的代號（片段的 `track`，沒有 `track` 的用片段 id），沒列到的排在後面，只影響顯示 |
 | `markers` | 時間軸標記陣列 `{id, start, color, name}`，`start` 是序列秒數；color 可用 `blue`、`red`、`orange`、`yellow`、`green`、`purple` |
@@ -82,7 +82,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `duration` | 只有圖片或空白鏡頭時使用的長度 |
 | `speed` | 影片播放速度 0.25~4（預設 1），聲音一起變速；時間軸上的長度是 `(trimOut - trimIn) / speed` |
 | `disabled` | `true` 時保留位置，預覽與輸出都是黑畫面加靜音 |
-| `pictureHidden` | `true` 時畫面在預覽與輸出都是黑色（空白鏡頭也不顯示文字卡），原聲照常播放與輸出；給整段被滿版上層片段蓋住的鏡頭用，見 3 節回應的 `covered` |
+| `pictureHidden` | `true` 時畫面在預覽與輸出都是黑色（空白鏡頭也不顯示文字卡），原聲照常播放與輸出，不分離、不移動；給整段被滿版上層片段蓋住的鏡頭，或不露臉的講者用（之後改回 `false` 就露臉，聲音一直在原位），見 3 節回應的 `covered` |
 | `audioDetached` | `true` 時鏡頭本身無聲，原聲改由音訊軌上 `shotId` 指向它的片段播放（見 3.7 的 `detach`） |
 | `volume` | 鏡頭原聲音量 0~4（預設 1，原音量），整段同一個值；`audioDetached` 時不作用，`detach` 時帶到分離出的音訊片段 |
 | `comp` | 鏡頭原聲的壓縮器，格式與輸出方式同音訊片段的 `comp`；`audioDetached` 時不作用，`detach` 時帶到分離出的音訊片段 |
@@ -515,7 +515,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `lyrics` | 歌詞對齊（KTV，6.3 節） | `{"text": 歌詞, "language"}`，不需要 `shotId` |
 | `export` | 輸出影片 | 見第 7 節 |
 | `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改匯出資料夾設定，相對路徑 400），省略時存到匯出資料夾 |
-| `voice` | 文字轉配音 | 依配音引擎設定 |
+| `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字放到配音軌；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
 | `image`、`video` | ComfyUI 或雲端生成 | 依工作流程設定。`image` 可帶 `chainVideo: true`（完成後接著生影片）與 `chainUpscale: true`（先用 ComfyUI 放大範本放大，放大後的圖片成為鏡頭圖片再生影片，只在 `chainVideo` 時有效） |
 | `upscale`、`upscalevideo` | 放大 | 需要 video2x |
 | `kenburns` | 圖片推拉 | |
@@ -767,6 +767,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/costs` | 本月雲端預估費用（第 5 節） |
 | | `/api/styles...` | 風格庫（第 5 節） |
 | | `/api/voice/...` | 配音引擎 |
+| POST | `/api/voice/start` | 在本機啟動 Audio8Voice（設定 `voice.folder`，空白時用 Video Console 旁邊的 `Audio8Voice` 資料夾），不等模型載入，回 `{"started"}`；已在執行或位址不是本機 18301 埠時回 `false`。`GET /api/voice/status` 多一個 `launchable`：能從本機啟動時為 true。生成配音時 Audio8Voice 沒開也會自動啟動，最多等 300 秒載入模型 |
 | POST | `/api/notify/test` | 測試完成通知 |
 
 ## 10. 注意事項

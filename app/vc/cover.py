@@ -6,7 +6,7 @@ that reaches every edge of the frame, on a shown track.
 """
 from __future__ import annotations
 
-from .overlayshape import framed
+from .overlayshape import framed, full_fit
 from .sequence import build_sequence
 
 EDGE = 0.002  # fraction of the frame an edge may fall short and still count as reaching it
@@ -28,6 +28,8 @@ def _hides_frame(item: dict, media: dict | None, frame_aspect: float) -> bool:
         return False
     if item.get("crop") or float(item.get("rotation") or 0.0):  # a trimmed or turned clip leaves corners open
         return False
+    if item.get("full") and item.get("fullBg") and full_fit(item) < 1:  # shrunk, its colour fills the rest
+        return True
     mw, mh = float(media.get("width") or 0), float(media.get("height") or 0)
     if mw <= 0 or mh <= 0:
         return False

@@ -298,7 +298,7 @@ MAX_OPS = 2000  # ops per batch level; longer lists are nested (apply_ops)
 MAX_PARKED = 500
 
 
-PIP_KEYS = ("x", "y", "w", "full", "opacity", "volume", "chroma", "crop", "rotation", "keyframes")
+PIP_KEYS = ("x", "y", "w", "full", "fullFit", "fullBg", "opacity", "volume", "chroma", "crop", "rotation", "keyframes")
 
 
 def _pip(v: Any) -> dict | None:
@@ -546,6 +546,8 @@ OVERLAY_FIELDS = {
     "volume": _float(0, 4),
     "disabled": _bool,
     "full": _bool,  # one-click full frame: fits the whole picture to the frame, keeping x, y, w, crop, rotation for later
+    "fullFit": _float(0.5, 1),  # full frame shrunk to this share, top-centered, leaving room for captions below
+    "fullBg": _opt_hex,  # colour filling the frame around a shrunk full-frame clip; None: the picture below shows
     "chroma": _chroma,
     "crop": _overlay_crop,  # trimmed off its own picture; the cut part is transparent
     "rotation": _float(-3600, 3600),  # degrees, counterclockwise, about the center of the part left after crop

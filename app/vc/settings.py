@@ -106,7 +106,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "history": {"keep": 50, "intervalSec": 120},
     "queue": {"autoRetry": 0},  # automatic retries of a job that failed on a network error, 0 to 5
-    "voice": {"url": "http://127.0.0.1:18301"},
+    "voice": {"url": "http://127.0.0.1:18301", "folder": ""},  # folder: Audio8Voice's, empty for the sibling folder
     "stt": {"folder": "", "python": ""},  # Speech-to-subtitle; empty: the sibling folder and its own Python
     "video2x": {"enabled": False, "method": "anime4k"},  # upscale ComfyUI videos to 1080P before they become takes
     "captionStyles": [],  # caption style library shared by every project; projects keep their own copies
@@ -216,7 +216,7 @@ def _validate(cfg: dict) -> None:
     voice_url = str(voice.get("url") or "").strip().rstrip("/")
     if not re.match(r"^https?://[^\s/]+", voice_url):
         raise AppError("Audio8Voice 位址格式不正確，例如 http://127.0.0.1:18301")
-    voice["url"] = voice_url
+    voice.update(url=voice_url, folder=str(voice.get("folder") or "").strip().strip('"').strip()[:500])
     stt = cfg["stt"]
     stt.update(folder=str(stt.get("folder") or "").strip()[:500], python=str(stt.get("python") or "").strip()[:500])
     export = cfg["export"]

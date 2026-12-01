@@ -24,6 +24,11 @@ def register(router: Router, app: App) -> None:
     def voice_status(req: Request) -> dict:
         return client.status()
 
+    @router.route("POST", "/api/voice/start")
+    def voice_start(req: Request) -> dict:
+        """Start Audio8Voice on this machine without waiting for its model; the cast editor polls status."""
+        return {"started": client.start()}
+
     @router.route("POST", "/api/voice/test")
     def voice_test(req: Request) -> dict:
         url = str(req.json_object().get("url") or "").strip().rstrip("/")

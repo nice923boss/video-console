@@ -45,3 +45,26 @@ export function edgeRoom(start, end, taken) {
   const hi = Math.min(Infinity, ...taken.filter((sp) => sp.s >= end - EPS).map((sp) => sp.s));
   return { lo, hi };
 }
+
+// Several clips dragged together, each on its own track (`row`): moving and staying are spans [{ s, e, row }].
+// Returns shift(want, free): how far they all move, nearest `want`, the earliest stopping at 0 and none landing on
+// a clip of its track that stays put (with `free`, as with Shift held, they may). The blocked stretches are worked
+// out once, so each pointer move only looks for the nearest free shift.
+export function groupShift(moving, staying) {
+  const lo = -Math.min(...moving.map((m) => m.s));
+  const blocks = moving.flatMap((m) => staying.filter((sp) => sp.row === m.row).map((sp) => [sp.s - m.e, sp.e - m.s]))
+    .filter(([a, b]) => b - a > EPS).sort((x, y) => x[0] - y[0]);
+  const merged = []; // a long Shift+click run gives many blocks: one pass, no copying
+  for (const [a, b] of blocks) {
+    const last = merged[merged.length - 1];
+    if (last && a < last[1] - EPS) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  const inside = (d) => merged.some(([a, b]) => d > a + EPS && d < b - EPS);
+  return (want, free = false) => {
+    const first = Math.max(want, lo);
+    if (free) return first;
+    return [first, ...merged.flat().filter((d) => d >= lo)].filter((d) => !inside(d))
+      .reduce((best, d) => (Math.abs(d - want) < Math.abs(best - want) ? d : best), Infinity);
+  };
+}

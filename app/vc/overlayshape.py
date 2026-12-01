@@ -19,11 +19,29 @@ def framed(item: dict, media: dict | None, w: float, h: float) -> dict:
     full = w / h / aspect
     fw = 1 / full if full > 1 else 1.0
     fh = min(1.0, full)
+    top = (1 - fh) / 2
+    fit = full_fit(item)  # shrunk: kept at the top of the fitted place, centered across, captions go below
+    fw, fh = fw * fit, fh * fit
     kfs = [k for k in ({f: v for f, v in kf.items() if f not in PLACE_KEYS} for kf in item.get("keyframes") or [])
            if set(k) - {"t"}]
     out = {k: v for k, v in item.items() if k not in ("crop", "keyframes")}
-    return {**out, "x": round((1 - fw) / 2, 4), "y": round((1 - fh) / 2, 4), "w": round(fw, 4), "rotation": 0.0,
+    return {**out, "x": round((1 - fw) / 2, 4), "y": round(top, 4), "w": round(fw, 4), "rotation": 0.0,
             **({"keyframes": kfs} if kfs else {})}
+
+
+def full_fit(item: dict) -> float:
+    """The share of the frame a full-frame clip fills: 1 unless shrunk (fullFit) to leave room for captions."""
+    return min(1.0, max(0.5, float(item.get("fullFit") or 1.0)))
+
+
+def backdrop(item: dict, w: int, h: int) -> list[str]:
+    """The pad that fills the frame around a shrunk full-frame clip (already framed) with its colour (fullBg), so the
+    clip is laid at 0, 0 and fades with it; empty when it is not shrunk or has no colour. Mirrors the box-shadow in
+    player-engine.js place."""
+    if not item.get("full") or not item.get("fullBg") or full_fit(item) >= 1:
+        return []
+    x, y = round(w * float(item.get("x") or 0.0)), round(h * float(item.get("y") or 0.0))
+    return [f"pad={w}:{h}:{x}:{y}:color=0x{item['fullBg'][1:]}"]
 
 
 def shape_overlay(item: dict, media: dict, w: int, h: int, start: float,

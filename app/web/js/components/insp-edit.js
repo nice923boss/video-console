@@ -45,6 +45,18 @@ function playheadSource(clip) {
   return clip.in + Math.min(clip.length, Math.max(0, t - clip.start)) * (clip.speed || 1);
 }
 
+// 隱藏畫面（保留原聲）: the shot's picture shows black in the preview and the export while its own sound keeps
+// playing where it is, nothing detached or moved, so showing the face again later cannot put the sound out of sync.
+function PictureSection({ shot }) {
+  const hidden = !!shot.pictureHidden;
+  return html`<${Section} title="畫面" icon=${hidden ? "eye-off" : "eye"}>
+    <${Toggle} checked=${hidden} label=${`隱藏畫面（保留原聲）${keyHint("edit.pictureHidden")}`}
+      hint=${hidden ? "畫面在預覽與輸出都是黑色，原聲照常播放；關掉就恢復畫面，聲音一直在原位，不會錯位"
+        : "不露臉的講者用：只把畫面變黑，原聲留在鏡頭上照常播放，不用分離原聲、不多一條音軌"}
+      onChange=${(on) => updateShot(shot.id, { pictureHidden: on }, { label: on ? "隱藏分鏡畫面" : "顯示分鏡畫面" })} />
+  <//>`;
+}
+
 function SequenceSection({ shot, clip, position, total }) {
   const inSeq = shot.inSequence !== false;
   const held = Object.values(shot.parked || {}).reduce((n, list) => n + list.length, 0);
@@ -373,6 +385,7 @@ export function EditTab({ project, shot, busy = NONE }) {
 
   return html`
     <${SourceInfo} vid=${vid} img=${img} />
+    ${(vid || img) && html`<${PictureSection} shot=${shot} />`}
     ${(vid || img) && html`<${TransformSections} shot=${shot} project=${project} />`}
     ${(vid || img) && html`<${GradeSection} shot=${shot} clip=${clip} />`}
     ${(vid || img) && html`<${KeySection} project=${project} shot=${shot} />`}

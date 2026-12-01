@@ -16,6 +16,10 @@ export const DEFAULT_STYLE = {
 };
 export const MAX_STYLES = 50;
 
+// Two styles draw alike: every field but the name matches.
+const LOOK_KEYS = Object.keys(DEFAULT_STYLE).filter((k) => k !== "name");
+export const sameLook = (a, b) => LOOK_KEYS.every((k) => a[k] === b[k]);
+
 // The export's caption size from before styles; still the size of the built-in look.
 export const legacySize = (settings) => (settings && settings.export && settings.export.captionSize) || 52;
 

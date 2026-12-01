@@ -1,7 +1,9 @@
 // Copy and paste of timeline clips (edit.copy / edit.paste): shots, upper-track pictures, captions (with their
 // voice-overs), adjustment layers and soundtrack clips. The copy lands at the playhead. And of a clip's settings
 // (edit.copyAttrs / edit.pasteAttrs): a shot's picture and sound, an audio clip's sound.
+import { html } from "../lib/h.js";
 import { ops } from "../lib/actions.js";
+import { openModal, Modal } from "./overlay.js";
 import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { newId, round } from "../lib/format.js";
@@ -10,13 +12,17 @@ import { keyHint } from "../lib/keymap.js";
 import { toast } from "./toast.js";
 import { hasOwnSound } from "../lib/voice-stems.js";
 import { current, together } from "./tl-commands.js";
+import { captionHome } from "../lib/caption-paste.js";
+import { styleById } from "../lib/caption-style.js";
 
 const LISTS = { audio: "audio", overlay: "overlays", caption: "captions", adjust: "adjustments" };
 const NAMES = { shot: "鏡頭", audio: "音訊片段", overlay: "上方畫面", caption: "字幕", adjust: "調整圖層" };
 const warn = (text) => toast(text, { level: "warn" });
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-let copied = null; // { type, item, voices }: the clip as it was when copied
+// { type, item, voices, track, style }: the clip as it was when copied; a caption also keeps its row and style,
+// so it can paste into another project
+let copied = null;
 
 // Nothing selected: false lets the browser copy text as usual.
 export function copyItem(project, clips, sel) {
@@ -24,8 +30,11 @@ export function copyItem(project, clips, sel) {
   const item = sel.type === "shot" ? project.shots.find((s) => s.id === sel.id)
     : (project[LISTS[sel.type]] || []).find((x) => x.id === sel.id);
   if (!item) return warn("找不到選取的片段");
-  const voices = sel.type === "caption" ? (project.audio || []).filter((a) => a.captionId === item.id) : [];
-  copied = clone({ type: sel.type, item, voices });
+  const caption = sel.type === "caption";
+  const voices = caption ? (project.audio || []).filter((a) => a.captionId === item.id) : [];
+  const track = caption && (project.captionTracks || []).find((t) => t.id === item.track) || null;
+  const style = caption ? styleById(project, item.style) : null;
+  copied = clone({ type: sel.type, item, voices, track, style });
   toast(`已複製${NAMES[sel.type]}`, { id: "tl-copy", duration: 1500 });
 }
 
@@ -68,15 +77,42 @@ function pasteOverlay(project, clips, t, { item }) {
   return ops(list, { label: "貼上上方畫面" }).then(done("overlay", id));
 }
 
-function pasteCaption(project, clips, t, { item, voices }) {
+// "new", "same" or null (closed: no paste).
+const askRow = ({ row, add }) => openModal((close) => html`<${Modal} title="這段時間已有字幕" width=${460}
+    onClose=${() => close(null)}
+    footer=${html`
+      <button type="button" class="btn" onClick=${() => close(null)}>取消</button>
+      <button type="button" class="btn" onClick=${() => close("same")}>貼在「${row}」</button>
+      <button type="button" class="btn btn-primary" onClick=${() => close("new")}>新增軌道</button>`}>
+    <p class="modal-text">「${row}」軌道在這段時間已有字幕。要多加一條「${add.track.name}」字幕軌道放這則字幕嗎？貼在「${row}」的話，重疊的字幕會上下錯開。</p>
+  </${Modal}>`);
+
+async function pasteCaption(project, clips, t, { item, voices, track, style }) {
   const { shot, ...rest } = item; // the shot's own caption stays one per shot
   const id = newId("c");
-  const list = [{ op: "caption.add", item: { ...rest, id, start: t, end: round(t + Number(item.end) - Number(item.start), 3) } }];
+  const end = round(t + Number(item.end) - Number(item.start), 3);
+  const home = captionHome(project, item, track, style, t, end);
+  let row = home.track;
+  const before = [...home.list];
+  const notes = [...home.notes];
+  if (home.busy) {
+    const pick = await askRow(home.busy);
+    if (!pick) return null;
+    if (pick === "new") {
+      before.unshift(home.busy.add);
+      row = home.busy.add.track.id;
+      notes.unshift(`新增字幕軌道「${home.busy.add.track.name}」`);
+    }
+  }
+  const list = [...before, { op: "caption.add", item: { ...rest, id, start: t, end, track: row, style: home.style } }];
   for (const vo of voices.filter((a) => audioMedia(project, a))) {
     const start = round(t + Number(vo.start) - Number(item.start), 3);
     list.push({ op: "audio.add", item: { ...vo, id: newId("a"), captionId: id, start } });
   }
-  return ops(list, { label: "貼上字幕" }).then(done("caption", id));
+  return ops(list, { label: "貼上字幕" }).then(done("caption", id)).then((res) => {
+    if (res && notes.length) toast(`已貼上字幕；${notes.join("、")}`, { id: "tl-copy", duration: 3500 });
+    return res;
+  });
 }
 
 function pasteAdjust(project, clips, t, { item }) {

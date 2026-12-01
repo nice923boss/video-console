@@ -10,7 +10,7 @@ import { fileUrl, fmtSeconds, shotLabel, newId, round, clamp } from "../lib/form
 import { buildSequence, audioLength, audioSpeed, audioMedia, audioTrack, clipSpeed, VOICE_TRACK } from "../lib/sequence.js";
 import { shiftKeys, keyPatch, takeKeys } from "../lib/keyframes.js";
 import { VOICE_STATES, voiceState, castMember } from "../lib/voice.js";
-import { fitStart, fitGap, edgeRoom, layerSpans } from "../lib/track-fit.js";
+import { fitStart, fitGap, edgeRoom, layerSpans, groupShift } from "../lib/track-fit.js";
 import { playsOwnSound, packCaptionLanes } from "../lib/track-select.js";
 import { parseGlossary, glossaryHits, hitText } from "../lib/glossary.js";
 import { Icon } from "./icons.js";
@@ -18,7 +18,7 @@ import { toast } from "./toast.js";
 import { AudioVolumeLine, SourceVolumeLine } from "./tl-volume-line.js";
 import { Wave } from "./tl-wave.js";
 import { toggleAudioSel, rangeAudioSel } from "./tl-audio-sel.js";
-import { clickClip } from "./tl-clip-sel.js";
+import { clickClip, multiClip } from "./tl-clip-sel.js";
 import { trimDown } from "./tl-roll.js";
 import { liftShot, overlayToShot } from "./tl-lift.js";
 import { inView } from "./tl-view.js";
@@ -334,7 +334,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       title=${`${label}，${state}${fmtSeconds(clip.length, 2)}${clip.shot.notes ? `\n${clip.shot.notes}` : ""}\n${trim ? "修剪模式：拖曳左右邊緣滾動剪接點，拖曳中間滑動內容，按住 Shift 拖曳滑移鏡頭" : clipActions(ctx, "拖曳左右邊緣修剪，拖曳中間調整順序，往上拖到上層軌變成上層片段，雙擊跳到該處，右鍵看更多操作與標籤顏色", "雙擊跳到該處")}`}
       onPointerDown=${(e) => (trim ? trimDown(e, { clips, clip, side: null, ctx, setDrag }) : beginMove(e, clip))} onDblClick=${(e) => setTime(laneTime(e, pps))}>
       <${Tiles} clip=${clip} geo=${geo} pid=${project.id} pps=${pps} ar=${ctx.ar} scale=${ctx.scale} />
-      <div class="tl-clip-label"><${Icon} name=${SOURCE_ICON[clip.source]} size=${12} /><span>${label}</span></div>
+      <div class="tl-clip-label"><${Icon} name=${clip.shot.pictureHidden ? "eye-off" : SOURCE_ICON[clip.source]} size=${12} /><span>${label}</span></div>
       ${clip.source === "empty" && !clip.shot.pictureHidden && geo.length * pps > 90 && html`<span class="tl-clip-empty">尚未產生畫面</span>`}
       <span class="tl-clip-dur mono">${fmtSeconds(geo.length, 1)}</span>
       <${Handles} onDown=${(e, side) => (trim ? trimDown(e, { clips, clip, side, ctx, setDrag }) : beginTrim(e, clip, side))} />
@@ -357,15 +357,62 @@ export function rowCaptions(project, track) {
   return (project.captions || []).filter((c) => (track === "main" ? !ids.has(c.track) : c.track === track));
 }
 
+// The captions Ctrl or Shift+clicked together (tl-clip-sel.js) with `cap`, when it is among them, else null.
+function captionGroup(project, cap) {
+  const s = getState();
+  const many = s.editSel && s.editSel.type === "caption" ? multiClip(s) : null;
+  return many && many.includes(cap.id) ? (project.captions || []).filter((c) => many.includes(c.id)) : null;
+}
+
 // lanes: packCaptionLanes of this row (tl-captions.js sizes the row by lanes.count); each caption sits on its lane.
+// Captions selected together move together when one of them is dragged: the same distance on each one's own row,
+// stopping at captions that stay put (Shift lets them overlap), previewed on every row through capShift in the store.
 export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = packCaptionLanes(rowCaptions(project, track)) }) {
   const [drag, setDrag] = useState(null);
   const [ktTip, setKtTip] = useState(null);
   const { pps } = ctx;
+  const many = useStore((s) => (s.editSel && s.editSel.type === "caption" ? multiClip(s) : null));
+  const picked = useMemo(() => new Set(many || []), [many]);
+  const moving = useStore((s) => s.capShift);
+
+  const beginGroup = (e, cap, group) => {
+    const ids = new Set(group.map((c) => c.id));
+    const snap = ctx.snapper({ caps: ids });
+    const len = cap.end - cap.start;
+    const rows = new Set((project.captionTracks || []).map((t) => t.id));
+    const span = (c) => ({ s: Number(c.start), e: Number(c.end), row: rows.has(c.track) ? c.track : "main" });
+    const shiftBy = groupShift(group.map(span), (project.captions || []).filter((c) => !ids.has(c.id)).map(span));
+    let dt = 0;
+    dragPointer(e, {
+      onMove: (dx, ev) => {
+        const want = snapRange(cap.start + dx / pps, len, snap, ev) - cap.start;
+        dt = round(shiftBy(want, ev.shiftKey), 3);
+        let text = `${group.length} 句一起移動 ${dt < 0 ? "" : "+"}${dt.toFixed(2)} 秒`;
+        if (!ev.shiftKey && Math.abs(dt - shiftBy(want, true)) > 1e-3) text += "，碰到相鄰字幕（按住 Shift 可重疊）";
+        const start = round(cap.start + dt, 3);
+        setDrag({ id: cap.id, mode: "move", start, end: round(start + len, 3), tip: { t: start, text } });
+        setState({ capShift: { ids, dt } });
+      },
+      onEnd: (moved, ev, cancelled) => {
+        setDrag(null);
+        setState({ capShift: null });
+        if (!moved) {
+          clickClip(ev, project, "caption", cap);
+          return;
+        }
+        if (cancelled || !dt) return;
+        ops(group.map((c) => ({ op: "caption.update", id: c.id,
+          patch: { start: round(Number(c.start) + dt, 3), end: round(Number(c.end) + dt, 3) } })),
+        { label: `移動 ${group.length} 句字幕` });
+      },
+    });
+  };
   const glossaryText = useStore((s) => s.settings && s.settings.glossary);
   const glossary = useMemo(() => parseGlossary(glossaryText), [glossaryText]);
 
   const begin = (e, cap, mode) => {
+    const group = mode === "move" && captionGroup(project, cap);
+    if (group) return beginGroup(e, cap, group);
     const snap = ctx.snapper({ cap: cap.id });
     const len = cap.end - cap.start;
     // The other captions on this row: a dragged caption stops at them, unless Shift is held.
@@ -397,7 +444,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
         if (!moved) {
-          setState({ editSel: { type: "caption", id: cap.id } });
+          clickClip(ev, project, "caption", cap);
           return;
         }
         if (cancelled || !next || (next.start === cap.start && next.end === cap.end)) return;
@@ -406,31 +453,35 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     });
   };
 
-  const near = (cap) => (drag && drag.id === cap.id) || inView(ctx.win, Number(cap.start), Number(cap.end) - Number(cap.start));
+  const carried = (cap) => !!moving && moving.ids.has(cap.id);
+  const near = (cap) => (drag && drag.id === cap.id) || carried(cap)
+    || inView(ctx.win, Number(cap.start), Number(cap.end) - Number(cap.start));
   return html`${rowCaptions(project, track).filter(near).map((cap) => {
-    const cur = drag && drag.id === cap.id ? drag : cap;
-    const sel = editSel && editSel.type === "caption" && editSel.id === cap.id;
+    const cur = drag && drag.id === cap.id ? drag
+      : carried(cap) ? { start: cap.start + moving.dt, end: cap.end + moving.dt } : cap;
+    const one = !!editSel && editSel.type === "caption" && editSel.id === cap.id;
+    const sel = many ? picked.has(cap.id) : one;
     const text = (cap.text || "").trim() || "（空白字幕）";
     const member = castMember(project, cap.speaker);
     const voice = member ? voiceState(project, cap) : null;
     const typos = glossary.length ? glossaryHits(cap.text, glossary) : [];
     const kt = wipeMarks(project, cap);
-    const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", drag && drag.id === cap.id && "is-dragging", voice === "stale" && "is-stale",
-      cap.disabled && "is-off", typos.length && "has-typo"].filter(Boolean).join(" ");
+    const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", ((drag && drag.id === cap.id) || carried(cap)) && "is-dragging",
+      voice === "stale" && "is-stale", cap.disabled && "is-off", typos.length && "has-typo"].filter(Boolean).join(" ");
     const who = member ? `${member.name || "未命名"}，${VOICE_STATES[voice].label}\n` : "";
     const bound = cap.shot ? project.shots.findIndex((s) => s.id === cap.shot) : -1;
     const link = bound >= 0 ? `\n綁定 ${shotLabel(project.shots[bound], bound)}` : "";
     const typo = typos.length ? `\n可能的錯字：${hitText(typos)}` : "";
     return html`<div key=${cap.id} class=${cls} data-sel=${`caption:${cap.id}`}
       style=${`left:${cur.start * pps}px;width:${Math.max(4, (cur.end - cur.start) * pps)}px${laneCss(lanes, cap.id)}`}
-      title=${`${who}${text}\n${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}，${clipActions(ctx, "拖曳碰到相鄰字幕會停住，按住 Shift 拖曳可重疊，雙擊跳到開頭", "雙擊跳到開頭")}${link}${typo}`}
+      title=${`${who}${text}\n${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}，${clipActions(ctx, "拖曳碰到相鄰字幕會停住，按住 Shift 拖曳可重疊，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一列中間的字幕，選了多句時拖曳其中一句會一起移動", "雙擊跳到開頭")}${link}${typo}`}
       onPointerDown=${(e) => begin(e, cap, "move")} onDblClick=${() => setTime(cap.start)}>
       ${bound >= 0 && html`<${Icon} name="link" size=${11} class="tl-cap-link" />`}
       ${typos.length > 0 && html`<${Icon} name="alert" size=${11} class="tl-cap-typo" />`}
       ${member && html`<b class="tl-cap-who">${member.name || "未命名"}</b>`}
       <span class="tl-cap-text">${text}</span>
       ${kt && html`<${KtvMarks} cap=${cap} kt=${kt} pps=${pps} offset=${cur.mode === "l" ? cur.start - cap.start : 0}
-        active=${sel && ctx.tool === "select"} snapper=${ctx.snapper} onTip=${setKtTip} />`}
+        active=${one && !many && ctx.tool === "select"} snapper=${ctx.snapper} onTip=${setKtTip} />`}
       <${Handles} onDown=${(e, side) => begin(e, cap, side)} />
     </div>`;
   })}

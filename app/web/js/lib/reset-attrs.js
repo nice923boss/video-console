@@ -79,6 +79,8 @@ function overlayRows(project, item) {
   const volume = Number(item.volume ?? 1);
   return [
     item.full && { key: "full", label: "滿版", detail: "已開啟", patch: { full: false } },
+    item.full && Number(item.fullFit || 1) < 1 && { key: "fullFit", label: "滿版縮小", detail: pct(Number(item.fullFit)),
+      patch: { fullFit: 1 } },
     fit && (placeKeys > 0 || Object.keys(fit).some((k) => Math.abs(Number(item[k]) - fit[k]) > EPS)) && {
       key: "place", label: "位置與大小", detail: placeKeys ? keyed(placeKeys) : "恢復成滿版", patch: fit, dropKeys: ["x", "y", "w"] },
     (opacity !== 1 || opacityKeys > 0) && { key: "opacity", label: "不透明度", detail: opacityKeys ? keyed(opacityKeys) : pct(opacity),

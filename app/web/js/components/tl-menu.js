@@ -23,7 +23,7 @@ const LISTS = { caption: "captions", audio: "audio", overlay: "overlays", adjust
 const NAMES = { shot: "鏡頭", audio: "音訊片段", overlay: "上方畫面", caption: "字幕", adjust: "調整圖層" };
 const OFF_LABELS = { disabled: ["停用片段", "啟用片段"], muted: ["靜音", "取消靜音"], hidden: ["隱藏", "顯示"] };
 const PLAYHEAD_OFF = "先把播放頭移到這個片段上";
-const MANY = { audio: "段音訊", overlay: "個片段", adjust: "個調整圖層" };
+const MANY = { audio: "段音訊", overlay: "個片段", adjust: "個調整圖層", caption: "句字幕" };
 const EPS = 1e-3;
 
 // Delete and Shift+Delete take every clip Shift or Ctrl+clicked together with `sel` (tl-commands together).
@@ -32,8 +32,10 @@ const ids = (project, sel) => together(project, sel, { id: sel.id }).map((x) => 
 export function deleteSelection(project, sel) {
   if (!sel) return false;
   if (sel.type === "shot") deleteShots(ids(project, sel));
-  else if (sel.type === "caption") ops([{ op: "caption.delete", id: sel.id }], { label: "刪除字幕" });
-  else if (sel.type === "audio") {
+  else if (sel.type === "caption") {
+    const list = ids(project, sel);
+    ops(list.map((id) => ({ op: "caption.delete", id })), { label: list.length > 1 ? `刪除 ${list.length} 句字幕` : "刪除字幕" });
+  } else if (sel.type === "audio") {
     const list = ids(project, sel);
     ops(list.map((id) => ({ op: "audio.delete", id })), { label: list.length > 1 ? `移除 ${list.length} 段音訊` : "移除音軌" });
   } else if (sel.type === "overlay" || sel.type === "adjust") {
@@ -57,7 +59,7 @@ function applied(project, list) {
 }
 
 // Shift+Delete: what comes after the clip on its track moves back to close the gap. Several audio clips,
-// upper-track clips or adjustment layers go last first, each closing its own gap, as one undo step.
+// upper-track clips, adjustment layers or captions go last first, each closing its own gap, as one undo step.
 export function rippleDelete(project, sel) {
   if (!sel) return false;
   if (sel.type === "shot") return deleteShots(ids(project, sel), { ripple: true }), true;

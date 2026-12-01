@@ -7,7 +7,7 @@ import { html } from "../lib/h.js";
 import { getState, useStore } from "../lib/store.js";
 import { ops, navigate } from "../lib/actions.js";
 import { newId, round } from "../lib/format.js";
-import { loadVoices, prepareVoice, prepareJob, isVoai } from "../lib/voice.js";
+import { loadVoices, prepareVoice, prepareJob, isVoai, startAudio8Voice } from "../lib/voice.js";
 import { openModal, Modal, confirmDialog, openMenu } from "../components/overlay.js";
 import { Button, IconButton, DraftText, NumberInput, Select, Empty, Spinner, Dot } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
@@ -31,10 +31,15 @@ function Status({ voice, close }) {
   if (!voice || (voice.loading && !voice.status)) {
     return html`<div class="cast-status"><${Spinner} /><span class="dim">連線 Audio8Voice…</span></div>`;
   }
+  if (voice.starting) {
+    return html`<div class="cast-status"><${Spinner} />
+      <span class="dim">Audio8Voice 沒有開啟，已自動啟動，等待載入模型（${voice.startNote}）…</span></div>`;
+  }
   if (!voice.status.online || voice.error) {
     return html`<div class="note note-warn" role="status"><${Icon} name="alert" size=${15} />
       <span class="note-text"><b>Audio8Voice 沒有連線</b>：${voice.error}。人物表仍可編輯，
         要啟動 Audio8Voice 才能挑選本機聲音與生成配音，也可以改用 VoAI 雲端。</span>
+      ${voice.status.launchable && html`<${Button} size="sm" icon="play" onClick=${startAudio8Voice}>啟動 Audio8Voice<//>`}
       <${Button} size="sm" icon="refresh" busy=${voice.loading} onClick=${loadVoices}>重新連線<//>
       <${Button} size="sm" kind="ghost" onClick=${() => openSettings(close)}>連線設定<//>
     </div>`;

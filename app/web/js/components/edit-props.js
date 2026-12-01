@@ -5,7 +5,8 @@ import { setState, useStore } from "../lib/store.js";
 import { ops } from "../lib/actions.js";
 import { clock } from "../lib/clock.js";
 import { clamp, fmtSeconds, newId, round, shotLabel } from "../lib/format.js";
-import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, buildSequence, clipIndexAt, clipSpeed } from "../lib/sequence.js";
+import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, fullFit, buildSequence, clipIndexAt, clipSpeed } from "../lib/sequence.js";
+import { SHRINK_FIT, canPickScreen, mediaBackdrop, pickScreenColor } from "../lib/backdrop-color.js";
 import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { hasKeys, valueAt } from "../lib/keyframes.js";
@@ -22,6 +23,7 @@ import { Button, IconButton, Field, DraftText, NumberInput, Slider, Segmented, T
 import { Icon } from "./icons.js";
 import { Inspector } from "./inspector.js";
 import { VoicePanel } from "./voice-panel.js";
+import { VoiceRepair } from "./voice-repair.js";
 import { GradePanel } from "./grade-panel.js";
 import { KeyList, ShiftAllToggle, keyedPatch, useClipTime } from "./key-panel.js";
 import { addKeyframe, isStabilized, stabilizeClip, extendCaption } from "./tl-commands.js";
@@ -271,6 +273,7 @@ function OverlayPanel({ project, item }) {
         hint=${item.full ? "滿版中：整張素材放滿畫框，下面的位置、大小、裁剪與旋轉先保留不用，關掉就回到原本的樣子"
           : "一鍵讓整張素材放滿畫框，不用刪掉位置、大小、裁剪與旋轉；關掉就回到原本的樣子"}
         onChange=${(on) => update({ full: on }, on ? "開啟滿版" : "關閉滿版")} />
+      ${item.full && html`<${FullShrinkField} project=${project} items=${[item]} />`}
       ${keyed && html`<${ShiftAllToggle} />`}
       <${Field} label="位置" hint=${keyed ? "這個片段有關鍵幀：下面顯示播放頭位置的值，有關鍵幀的項目會改寫播放頭位置的關鍵幀，開啟整組平移則全部一起移動"
         : "以畫面左上角為起點；滿版顯示整張素材，填滿蓋滿畫面並裁掉超出的部分"}>
@@ -367,6 +370,70 @@ function ShapeFields({ crop, deg, set, update }) {
 }
 
 // Colour key (GR-09): pixels near the chosen colour turn transparent, for a clip shot on a green or blue screen.
+// 滿版 shrunk to leave room for captions below (fullFit), with the colour around it (fullBg): found on each slide's
+// edges when turned on, or picked with the swatch or the screen eyedropper.
+function FullShrinkField({ project, items }) {
+  const shrunk = items.filter((x) => fullFit(x) < 1);
+  const lead = shrunk[0] || items[0];
+  const fit = fullFit(lead) < 1 ? fullFit(lead) : SHRINK_FIT;
+  const colors = new Set(shrunk.map((x) => x.fullBg || ""));
+  const color = colors.size === 1 ? [...colors][0] : "";
+  const many = items.length > 1;
+  const save = (patchOf, label, list = shrunk) => list.length
+    && ops(list.map((x) => ({ op: "overlay.update", id: x.id, patch: patchOf(x) })), { label });
+  const detect = async (list) => {
+    const media = project.media || {};
+    const found = await Promise.all(list.map((x) => mediaBackdrop(project.id, media[x.mediaId]).catch((err) => {
+      console.warn("偵測投影片底色失敗", x.id, err);
+      return null;
+    })));
+    const missed = found.filter((c) => !c).length;
+    if (missed) toast(`${missed} 段偵測不到底色，請用色塊或滴管挑選`, { level: "warn", duration: 4000 });
+    return new Map(list.map((x, i) => [x.id, found[i]]));
+  };
+  const turn = async (on) => {
+    if (!on) return save(() => ({ fullFit: 1 }), many ? `${shrunk.length} 段取消滿版縮小` : "取消滿版縮小");
+    const need = items.filter((x) => !x.fullBg);
+    const found = need.length ? await detect(need) : new Map();
+    return save((x) => ({ fullFit: fit, ...(found.get(x.id) ? { fullBg: found.get(x.id) } : {}) }),
+      many ? `${items.length} 段滿版縮小留字幕位置` : "滿版縮小留字幕位置", items);
+  };
+  const redetect = async () => {
+    const found = await detect(shrunk);
+    return save((x) => (found.get(x.id) ? { fullBg: found.get(x.id) } : {}), "偵測滿版底色");
+  };
+  const eyedrop = async () => {
+    try {
+      const c = await pickScreenColor();
+      if (c) save(() => ({ fullBg: c }), "滴管挑選滿版底色");
+    } catch (err) {
+      toast(`滴管無法使用：${err.message || err}`, { level: "error" });
+    }
+  };
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const partial = shrunk.length && shrunk.length < items.length ? "（部分開啟）" : "";
+  return html`<${Toggle} checked=${shrunk.length === items.length} label=${`縮小留字幕位置${partial}`}
+      hint=${shrunk.length ? "投影片等比縮小、貼齊畫面上緣、左右置中，下面留給字幕；旁邊的空位填底色"
+        : "講者的簡報下方沒留字幕空間時用：投影片等比縮小、貼齊上緣，下面留給字幕，空位自動填投影片的底色"}
+      onChange=${turn} />
+    ${shrunk.length > 0 && html`<${Field} label="縮小比例" hint="畫面寬度的百分比；86% 在 1080p 下方約留 150 像素給字幕">
+        <${Slider} value=${fit} min=${0.5} max=${0.99} step=${0.01} format=${pct}
+          onCommit=${(v) => save(() => ({ fullFit: round(v, 2) }), "滿版縮小比例")} />
+      <//>
+      <${Field} label="底色" hint=${`投影片以外的空位填這個顏色；開啟時自動偵測投影片邊緣最多的顏色${many ? "，每段各自偵測" : ""}；也可以點色塊或用滴管在畫面上吸色`}>
+        <div class="row">
+          <label class="route-color" style=${`--route:${color || "#000000"}`} title="底色">
+            <input type="color" value=${color || "#000000"} onChange=${(e) => save(() => ({ fullBg: e.currentTarget.value }), "滿版底色")} />
+          </label>
+          <span class="mono dim">${color || (colors.size > 1 ? "各段不同" : "未設定（透出下層畫面）")}</span>
+          <span class="grow"></span>
+          <${Button} size="sm" kind="ghost" icon="scan" onClick=${redetect} title="重新偵測投影片邊緣的顏色">偵測<//>
+          ${canPickScreen && html`<${Button} size="sm" kind="ghost" icon="crosshair" onClick=${eyedrop}
+            title="在螢幕任何地方點一下吸取顏色，按 Esc 取消">滴管<//>`}
+        </div>
+      <//>`}`;
+}
+
 export function ChromaField({ chroma, update }) {
   const c = { ...DEFAULT_CHROMA, ...chroma };
   const save = (patch, label) => update({ chroma: { ...c, ...patch } }, label);
@@ -423,6 +490,7 @@ function VoiceField({ project, cap }) {
       <${Button} size="sm" icon="mic" disabled=${!canRun} onClick=${() => generateVoices([cap.id])}>
         ${state === "ready" || state === "stale" ? "重新生成" : "生成配音"}<//>
     </div>
+    <${VoiceRepair} project=${project} cap=${cap} busy=${state === "queued"} />
     ${over > 0.05 && html`<div class="voice-row">
       <${Button} size="sm" kind="ghost" icon="arrow-right" disabled=${fitEnd <= cap.end + 1e-3}
         title=${fitEnd <= cap.end + 1e-3 ? "下一句字幕緊接在後，字幕無法再延長"
@@ -447,15 +515,21 @@ function ShotField({ project, cap }) {
   <//>`;
 }
 
+// The caption style choices: the project default (null), then every style of the project.
+function styleOptions(project) {
+  const def = styleById(project, defaultStyleId(project));
+  return [
+    { value: null, label: `專案預設（${def ? def.name : "內建樣式"}）` },
+    ...(project.captionStyles || []).map((s) => ({ value: s.id, label: s.name || "未命名" })),
+  ];
+}
+
 function StyleField({ project, cap }) {
   const legacy = useStore((s) => legacySize(s.settings));
   const def = styleById(project, defaultStyleId(project));
   const own = styleById(project, cap.style) ? cap.style : null;
   const style = resolveStyle(project, cap, legacy);
-  const options = [
-    { value: null, label: `專案預設（${def ? def.name : "內建樣式"}）` },
-    ...(project.captionStyles || []).map((s) => ({ value: s.id, label: s.name || "未命名" })),
-  ];
+  const options = styleOptions(project);
   const edit = () => openCaptionStyleDialog({ styleId: style.id, text: cap.text || "", row: cap.position || "bottom" });
   return html`<${Field} label="字幕樣式" hint="改樣式會更新所有用這個樣式的字幕">
     <div class="combo-row">
@@ -692,6 +766,7 @@ function OverlayBatchFields({ project, items, anchor }) {
       hint="每段整張素材放滿畫框，保留各自的位置、大小、裁剪與旋轉，關掉就回到原本的樣子"
       onChange=${(on) => ops(items.map((x) => ({ op: "overlay.update", id: x.id, patch: { full: on } })),
         { label: `${items.length} 個片段${on ? "開啟" : "關閉"}滿版` })} />
+    ${items.some((x) => x.full) && html`<${FullShrinkField} project=${project} items=${items.filter((x) => x.full)} />`}
     <${Field} label="位置" hint="每段依自己的大小放到同一個角落；滿版、填滿也會改大小">
       <div class="row">
         ${spots.map(([text, spot]) => html`<${Button} size="sm" kind="ghost" onClick=${() => place(spot)}>${text}<//>`)}
@@ -722,13 +797,16 @@ function OverlayBatchFields({ project, items, anchor }) {
 // Upper-track clips or adjustment layers Ctrl or Shift+clicked together: what is in the set, and the keys
 // that act on all of it (Delete, Shift+Delete, V), each one undo step. Upper-track clips also share speed,
 // place, size and opacity (OverlayBatchFields); adjustment layers have only their grade, not shared yet.
+// The keys that act on a whole set picked together, as the hint at the top of a batch panel.
+const batchKeys = () => [[keyLabel("edit.delete"), "一起刪除"], [keyLabel("edit.rippleDelete"), "漣漪刪除"],
+  [keyLabel("edit.toggleEnabled"), "一起停用或啟用"]].filter(([k]) => k).map(([k, v]) => `${k} ${v}`).join("，");
+
 function ClipBatchPanel({ project, type, items, anchor }) {
   const adjust = type === "adjust";
   const what = adjust ? "個調整圖層" : "個片段";
   const off = adjust ? "hidden" : "disabled";
   const name = (x) => (adjust ? x.name || "調整圖層" : x.name || ((project.media || {})[x.mediaId] || {}).name || "片段");
-  const keys = [[keyLabel("edit.delete"), "一起刪除"], [keyLabel("edit.rippleDelete"), "漣漪刪除"],
-    [keyLabel("edit.toggleEnabled"), "一起停用或啟用"]].filter(([k]) => k).map(([k, v]) => `${k} ${v}`).join("，");
+  const keys = batchKeys();
   return html`<div class="insp-shot">
     <${Head} icon=${adjust ? "palette" : "layers"} title=${`已選 ${items.length} ${what}`}
       sub=${`Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的${adjust ? "調整圖層" : "片段"}`} />
@@ -742,9 +820,49 @@ function ClipBatchPanel({ project, type, items, anchor }) {
   </div>`;
 }
 
+// Captions Ctrl or Shift+clicked together: what is in the set, one style for all of them, deleting them, and the
+// keys that act on all of it; dragging one of them on the timeline moves them all (tl-tracks.js). Each is one undo step.
+function CaptionBatchPanel({ project, items }) {
+  const own = (c) => (styleById(project, c.style) ? c.style : null);
+  const looks = new Set(items.map(own));
+  const options = styleOptions(project);
+  const restyle = (id) => {
+    const todo = items.filter((c) => own(c) !== id);
+    if (todo.length) ops(todo.map((c) => ({ op: "caption.update", id: c.id, patch: { style: id } })), { label: `${todo.length} 句字幕改樣式` });
+  };
+  const remove = () => {
+    closePanel();
+    ops(items.map((c) => ({ op: "caption.delete", id: c.id })), { label: `刪除 ${items.length} 句字幕` });
+  };
+  const keys = [batchKeys(), "在時間軸拖曳其中一句會一起移動時間"].filter(Boolean).join("，");
+  return html`<div class="insp-shot">
+    <${Head} icon="captions" title=${`已選 ${items.length} 句字幕`} sub="Ctrl+點擊逐一加選或取消，Shift+點擊選取同一列中間的字幕" />
+    <div class="insp-scroll">
+      <p class="insp-hint dim">${keys}，${undoKeyText()}一次還原。</p>
+      <${Field} label="字幕樣式" hint="這幾句一起改用同一個樣式；要改樣式本身的外觀，點單一句字幕再按「編輯樣式」">
+        <${Select} value=${looks.size === 1 ? [...looks][0] : ""} options=${options} placeholder="各句不同"
+          title="這幾句字幕用的樣式" onChange=${restyle} />
+      <//>
+      <ul class="batch-list">${[...items].sort((a, b) => Number(a.start) - Number(b.start)).map((c) => html`<li key=${c.id}>
+        <span class="batch-text">${(c.text || "").trim() || "（空白字幕）"}</span><span class="dim">${fmtSeconds(Number(c.start), 2)} 開始${c.disabled ? "，已停用" : ""}</span></li>`)}</ul>
+      <${Button} size="sm" onClick=${() => setState({ clipSel: null })}>取消多選<//>
+    </div>
+    <div class="insp-foot">
+      <span class="grow"></span>
+      <${Button} kind="danger" icon="trash" onClick=${remove}>刪除 ${items.length} 句字幕<//>
+    </div>
+  </div>`;
+}
+
 export function EditProps({ project, sel }) {
   const together = useStore(multiAudio);
   const clips = useStore(multiClip);
+  if (clips && sel && sel.type === "caption") {
+    const items = (project.captions || []).filter((c) => clips.includes(c.id));
+    if (items.length > 1) {
+      return html`<aside class="inspector" aria-label="多句字幕"><${CaptionBatchPanel} project=${project} items=${items} /></aside>`;
+    }
+  }
   if (clips && sel && (sel.type === "overlay" || sel.type === "adjust")) {
     const items = (project[sel.type === "overlay" ? "overlays" : "adjustments"] || []).filter((x) => clips.includes(x.id));
     if (items.length > 1) {

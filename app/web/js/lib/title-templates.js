@@ -1,10 +1,8 @@
 // Title card templates (GR-10): opening titles, chapter cards and lower thirds. Each part of a template is a
 // caption with its own style pinned at an anchor (title: true), so the preview and the burnt-in export draw it
 // like any subtitle, and it is changed afterwards in the caption panel and the style dialog.
-import { DEFAULT_STYLE, MAX_STYLES, uniqueName } from "./caption-style.js";
+import { DEFAULT_STYLE, MAX_STYLES, sameLook, uniqueName } from "./caption-style.js";
 import { newId, round } from "./format.js";
-
-const LOOK_KEYS = Object.keys(DEFAULT_STYLE).filter((k) => k !== "name");
 
 // Anchors are fractions of the frame (x, y is the line's middle); sizes are pixels on a 1080-high frame. The
 // parts of one template sit far enough apart that the caption stacking never moves them.
@@ -53,8 +51,6 @@ export const startValues = (tpl) => Object.fromEntries(tpl.parts.map((p) => {
   const look = lookOf(tpl, p);
   return [p.key, { text: p.text, color: look.color, boxColor: look.boxColor }];
 }));
-
-const sameLook = (a, b) => LOOK_KEYS.every((k) => a[k] === b[k]);
 
 // The ops that add the template at `start` for `len` seconds: a style per part (one already in the project
 // that looks the same is reused, so adding a template twice does not pile up styles) and a caption per part

@@ -7,7 +7,7 @@ import {
 } from "../lib/actions.js";
 import { generate, submitBatch, activeJobsFor } from "../lib/jobs-actions.js";
 import { shotLabel, fmtTime, fmtSeconds, round } from "../lib/format.js";
-import { buildSequence, sequenceDuration, shotCover, videoTake } from "../lib/sequence.js";
+import { buildSequence, sequenceDuration, shotCover, videoTake, imageTake } from "../lib/sequence.js";
 import { Icon } from "./icons.js";
 import { Button, IconButton, Field, DraftText, NumberInput, Select, Slider, Tabs, Section, Spinner, Segmented } from "./ui.js";
 import { openMenu } from "./overlay.js";
@@ -219,6 +219,22 @@ function BatchPanel({ project, ids }) {
         ${shots.length > BATCH_THUMBS && html`<span class="batch-more">+${shots.length - BATCH_THUMBS}</span>`}
       </div>
     </div>
+    ${(() => {
+      const pictured = shots.filter((x) => videoTake(project, x) || imageTake(project, x));
+      if (!pictured.length) return null;
+      const hiddenN = pictured.filter((x) => x.pictureHidden).length;
+      const setHidden = (on) => ops(pictured.filter((x) => !!x.pictureHidden !== on).map((x) => ({ op: "shot.update", id: x.id, patch: { pictureHidden: on } })),
+        { label: on ? `隱藏 ${pictured.length} 個鏡頭畫面` : `顯示 ${pictured.length} 個鏡頭畫面` });
+      return html`<${Section} title="畫面" icon="eye-off">
+        <${Field} label=${`${hiddenN} / ${pictured.length} 個鏡頭已隱藏畫面`}
+          hint="隱藏畫面只把畫面變黑，原聲留在鏡頭上照常播放，不分離、不移動；之後要露臉再顯示，聲音不會錯位">
+          <div class="row">
+            <${Button} size="sm" icon="eye-off" disabled=${hiddenN === pictured.length} onClick=${() => setHidden(true)}>全部隱藏畫面（保留原聲）<//>
+            <${Button} size="sm" icon="eye" disabled=${!hiddenN} onClick=${() => setHidden(false)}>全部顯示畫面<//>
+          </div>
+        <//>
+      <//>`;
+    })()}
     ${sounding.length > 0 && html`<${Section} title="原聲音量" icon="volume">
       <${Field} label=${sameVolume == null ? "音量（目前各不相同）" : "音量"}
         hint=${`套用到 ${sounding.length} 個有原聲的鏡頭${shots.length > sounding.length ? `，略過 ${shots.length - sounding.length} 個沒有原聲或原聲已分離的鏡頭` : ""}。100% 是原始音量，最高 400%；預覽播放最高只到 100%`}>

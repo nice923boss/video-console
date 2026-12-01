@@ -38,7 +38,36 @@ export async function loadVoices(refresh = false) {
       error = err.message;
     }
   }
-  setState({ voice: { loading: false, status, voices, presets, error, voai: await voaiReq } });
+  const voai = await voaiReq;
+  setState((s) => ({ voice: { ...(s.voice || {}), loading: false, status, voices, presets, error, voai } }));
+  if (!status.online && status.launchable && !autoStarted) {
+    autoStarted = true;  // once per page: after that the user presses the button, so closing it sticks
+    startAudio8Voice();
+  }
+}
+
+let autoStarted = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Start Audio8Voice on this machine (voice.py start) and wait until its model is loaded (about 20 s), showing
+// its own status line meanwhile; then read the voices again.
+export async function startAudio8Voice() {
+  if ((getState().voice || {}).starting) return;
+  const note = (startNote) => setState((s) => ({ voice: { ...(s.voice || {}), starting: true, startNote } }));
+  note("啟動中");
+  try {
+    await api.post("/api/voice/start", {});
+    for (const until = Date.now() + 300000; Date.now() < until;) {
+      await sleep(2000);
+      const st = await api.get("/api/voice/status").catch(() => null);
+      if (st && st.online && (st.ready !== false || String(st.status || "").startsWith("載入失敗"))) break;
+      note(st && st.online ? st.status || "載入模型中" : "啟動中");
+    }
+  } catch (err) {
+    toastError(err, "無法啟動 Audio8Voice");
+  }
+  setState((s) => ({ voice: { ...(s.voice || {}), starting: false, startNote: "" } }));
+  await loadVoices();
 }
 
 export const castMember = (project, id) => (id ? (project.cast || []).find((m) => m.id === id) || null : null);

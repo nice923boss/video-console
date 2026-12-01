@@ -9,25 +9,33 @@ ComfyUI render; VoAI jobs run on a cloud lane of their own.
 A voice job with payload {"prepare": voice} speaks nothing: it has Audio8Voice transcribe and encode
 that voice's reference clip now (Whisper on the GPU, hence the same lane), so the voice's first line
 does not hold the queue for it.
+
+Every Audio8Voice job first makes sure the engine is up (Audio8Voice.ensure): when nothing answers on
+this machine's default port, VC starts Audio8Voice from its folder and waits for the model to load.
 """
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from . import net
 from .chartimes import char_times
 from .jobs import JobControl
-from .media import Media
+from .media import NO_WINDOW, Media
+from .paths import ROOT_DIR
 from .secrets import SecretStore
 from .settings import SettingsStore
 from .store import ProjectStore
 from .takes import IMPORT_DIR, new_media, stage_file
 from .util import AppError, new_id
+from .voicefix import VoiceRepair, is_repair
 
 log = logging.getLogger("vc.voice")
 
@@ -36,6 +44,12 @@ LANE = "comfy"
 LIST_TIMEOUT = 15
 SYNTH_TIMEOUT = 600  # the first line of an unprepared voice also transcribes its reference clip
 PREPARE_TIMEOUT = 1800  # about 30 s on an idle GPU; 180 s and 600 s measured while ComfyUI held the GPU
+A8V_PORT = 18301  # Audio8Voice's fixed API port; VC only starts it for this address on this machine
+A8V_EXE = "pythonw_audio8voice.exe"
+A8V_SCRIPT = "launcher.py"
+LAUNCH_WAIT = 300  # seconds for the model to load after a start (about 20 s measured)
+CONNECT_WAIT = 90  # seconds for its API to answer at all once the process runs
+LAUNCH_POLL = 2.0
 
 VOAI_BACKEND = "voai"
 VOAI_LANE = "provider:voai"
@@ -73,7 +87,16 @@ class Audio8Voice:
         try:
             return {"online": True, "url": url, **self.health()}
         except AppError as exc:
-            return {"online": False, "url": url, "error": exc.message}
+            return {"online": False, "url": url, "error": exc.message, "launchable": self.launchable(url) is not None}
+
+    def start(self) -> bool:
+        """Start Audio8Voice without waiting for it; False when it already runs or VC cannot start it."""
+        folder = self.launchable()
+        if folder is None or _health(self.url()) is not None or _running():
+            return False
+        _launch(folder)
+        log.info("started Audio8Voice from %s", folder)
+        return True
 
     def voices(self) -> list[dict]:
         return self._get("/voices")
@@ -98,6 +121,95 @@ class Audio8Voice:
             return net.post_json(base + "/prepare", {"voice": voice}, timeout=PREPARE_TIMEOUT)
         except net.HttpError as exc:
             raise _explain(exc, base) from None
+
+    def folder(self) -> Path:
+        configured = self._settings.section("voice").get("folder") or ""
+        return Path(configured) if configured else ROOT_DIR.parent / "Audio8Voice"
+
+    def launchable(self, base: str | None = None) -> Path | None:
+        """Audio8Voice's folder when VC can start it: the address is this machine's default port and the
+        folder has its launcher; None otherwise (another computer or port: the user starts it there)."""
+        parts = urlsplit(base or self.url())
+        try:
+            port = parts.port
+        except ValueError:
+            return None
+        if parts.hostname not in ("127.0.0.1", "localhost") or port != A8V_PORT:
+            return None
+        folder = self.folder()
+        return folder if (folder / A8V_EXE).is_file() and (folder / A8V_SCRIPT).is_file() else None
+
+    def ensure(self, tick: Callable[[str], None]) -> None:
+        """Make sure Audio8Voice answers with its model loaded, starting it when nothing listens and VC knows
+        where it is. tick(message) reports progress and raises to cancel the wait."""
+        base = self.url()
+        state = _health(base)
+        if state is None:
+            folder = self.launchable(base)
+            if folder is None:
+                raise AppError(f"連不到 Audio8Voice（{base}），請先啟動 Audio8Voice", 502)
+            if _running():
+                tick("Audio8Voice 已開啟，等它的服務回應")
+            else:
+                tick("Audio8Voice 沒有開啟，正在啟動")
+                _launch(folder)
+                log.info("started Audio8Voice from %s", folder)
+        started = time.monotonic()
+        while state is None or state.get("ready") is False:
+            status = str((state or {}).get("status") or "")
+            if status.startswith("載入失敗"):
+                raise AppError(f"Audio8Voice 模型{status}", 502)
+            waited = time.monotonic() - started
+            if state is None and waited > CONNECT_WAIT:
+                raise AppError(f"Audio8Voice 已在執行，但 {base} 等了 {CONNECT_WAIT} 秒都沒有回應，"
+                               "請從系統匣結束 Audio8Voice 後再試", 504)
+            if waited > LAUNCH_WAIT:
+                raise AppError(f"Audio8Voice 等了 {LAUNCH_WAIT // 60} 分鐘還沒載入完成（{status}），請稍後再試", 504)
+            tick(f"等待 Audio8Voice 載入模型：{status or '啟動中'}")
+            time.sleep(LAUNCH_POLL)
+            state = _health(base)
+
+    def import_voice(self, path: Path, name: str, replace: bool = False) -> dict:
+        """Add an audio file to Audio8Voice's own voices ({id, name, group, prepared})."""
+        base = self.url()
+        try:
+            return net.post_json(base + "/import", {"path": str(path), "name": name, "replace": replace},
+                                 timeout=LIST_TIMEOUT * 4)
+        except net.HttpError as exc:
+            if exc.code in (404, 405) and net.upstream_message(exc.body) in ("Not Found", "Method Not Allowed", ""):
+                raise AppError("這版 Audio8Voice 還不能匯入聲音，請更新並重新啟動 Audio8Voice", 502) from None
+            raise _explain(exc, base) from None
+
+
+def _health(base: str) -> dict | None:
+    """Audio8Voice's /health, None when nothing answers; an answer that is not a health report (an old
+    version, a busy GPU) counts as ready, so the request itself says what is wrong."""
+    try:
+        state = net.get_json(base + "/health", timeout=LIST_TIMEOUT)
+    except net.HttpError as exc:
+        if exc.code == 0 and not exc.message.startswith("連線逾時"):
+            return None
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _running() -> bool:
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {A8V_EXE}", "/NH"], capture_output=True,
+                             timeout=15, creationflags=NO_WINDOW).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("tasklist failed: %s", exc)
+        return False
+    return A8V_EXE.lower() in out.lower()
+
+
+def _launch(folder: Path) -> None:
+    """Start Audio8Voice as start.bat does: its renamed pythonw with launcher.py, detached from VC's
+    standard handles (ShellExecute), so it keeps running after VC exits."""
+    try:
+        os.startfile(str(folder / A8V_EXE), arguments=f'"{folder / A8V_SCRIPT}"', cwd=str(folder))
+    except OSError as exc:
+        raise AppError(f"無法啟動 Audio8Voice（{folder}）：{exc}", 502) from None
 
 
 def _explain(exc: net.HttpError, base: str) -> AppError:
@@ -239,6 +351,7 @@ class VoiceJobs:
         self._client = client
         self._media = media
         self._cloud = cloud
+        self._repair = VoiceRepair(store, client, media)
 
     def prepare(self, project: dict, payload: dict) -> dict:
         voice = str(payload.get("prepare") or "")
@@ -247,6 +360,8 @@ class VoiceJobs:
             return {"title": f"準備聲音：{name}", "lane": LANE, "shotId": None,
                     "payload": {"prepare": voice, "name": name}}
         caption_id = str(payload.get("captionId") or "")
+        if payload.get("repair") or is_repair(project, caption_id):
+            return self._repair.prepare(project, caption_id, LANE)
         _, member, text = voice_line(project, caption_id)
         if is_voai(member) and not self._cloud.configured():
             raise AppError("還沒有設定 VoAI API 金鑰，請到「引擎 › 配音」貼上金鑰")
@@ -257,6 +372,8 @@ class VoiceJobs:
     def execute(self, ctl: JobControl) -> dict:
         if ctl.payload.get("prepare"):
             return self._prepare_voice(ctl)
+        if ctl.payload.get("repair"):
+            return self._repair.execute(ctl)
         caption_id = ctl.payload["captionId"]
         # read the caption again: its text or speaker may have changed while the job was queued
         cap, member, text = voice_line(self._store.get(ctl.pid), caption_id)
@@ -269,6 +386,7 @@ class VoiceJobs:
             wav, quota = self._cloud.synthesize(text, member["voice"], member["style"], member["model"], speed)
             source.update(backend=VOAI_BACKEND, style=member["style"], model=member["model"])
         else:
+            self._client.ensure(_ticker(ctl))
             ctl.progress(0.1, f"Audio8Voice 合成中：{member.get('name')}")
             wav = self._client.synthesize(text, member["voice"], speed)
         ctl.check()
@@ -315,6 +433,14 @@ class VoiceJobs:
 
     def _prepare_voice(self, ctl: JobControl) -> dict:
         name = ctl.payload["name"]
+        self._client.ensure(_ticker(ctl))
         ctl.progress(0.1, f"Audio8Voice 轉錄參考音：{name}")
         done = self._client.prepare(ctl.payload["prepare"])
         return {"mediaIds": [], "message": f"聲音已準備好：{name}（{float(done.get('sec') or 0):.0f} 秒）"}
+
+
+def _ticker(ctl: JobControl) -> Callable[[str], None]:
+    def tick(message: str) -> None:
+        ctl.check()
+        ctl.progress(0.05, message)
+    return tick
