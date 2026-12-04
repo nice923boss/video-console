@@ -21,7 +21,7 @@ from typing import IO, Any
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from vc import APP_NAME, BUILD, DEFAULT_PORT, VERSION  # noqa: E402
+from vc import APP_NAME, BUILD, DEFAULT_PORT, VERSION, appwindow  # noqa: E402
 from vc.logsetup import setup_logging  # noqa: E402
 from vc.paths import Paths  # noqa: E402
 from vc.tray import Tray  # noqa: E402
@@ -35,6 +35,7 @@ LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PROCESS = Path(sys.executable).name  # pythonw.exe from source, "Video Console.exe" when packaged
 # the tray icon: the packaged exe carries its own; from source, use the one the build embeds
 ICON = Path(sys.executable) if getattr(sys, "frozen", False) else ROOT.parent / "packaging" / "icon.ico"
+LAUNCH_GRACE = 5.0  # seconds a newly opened window may take to appear before another request opens one more
 
 
 # ---------------------------------------------------------------- the running copy
@@ -142,6 +143,8 @@ def find_browser() -> Path | None:
 
 
 def open_window(url: str, paths: Paths) -> None:
+    global _last_open
+    _last_open = time.monotonic()
     exe = find_browser()
     if exe is None:
         log.info("Neither Chrome nor Edge found; opening the default browser")
@@ -153,6 +156,22 @@ def open_window(url: str, paths: Paths) -> None:
     subprocess.Popen([str(exe), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
                       "--no-default-browser-check", "--start-maximized"])
     log.info("Opened a window with %s", exe.name)
+
+
+_last_open = -LAUNCH_GRACE  # monotonic time of the last window this process opened
+
+
+def show_window(url: str, paths: Paths) -> None:
+    """Bring the open window to the front; open one only when there is none. A window opened moments ago may
+    not be on screen yet (a double click on the tray icon is two clicks), so that does not open a second."""
+    hwnd = appwindow.find(paths.run / "browser-profile-")
+    if hwnd:
+        appwindow.bring_forward(hwnd)
+        return
+    if time.monotonic() - _last_open < LAUNCH_GRACE:
+        log.info("A window was opened %.1f s ago; not opening another", time.monotonic() - _last_open)
+        return
+    open_window(url, paths)
 
 
 # ---------------------------------------------------------------- launching
@@ -204,7 +223,7 @@ def claim_instance(paths: Paths, no_window: bool, wait: float = 10.0) -> IO[byte
         if pong is not None:
             if not no_window:
                 request_tray(info)
-                open_window(f"http://127.0.0.1:{info['port']}/", paths)
+                show_window(f"http://127.0.0.1:{info['port']}/", paths)
             log.info("Already running on port %s", info["port"])
             return 0
         if time.monotonic() >= deadline:
@@ -243,7 +262,7 @@ def serve(paths: Paths, port: int | None, no_window: bool) -> int:
     info: dict[str, Any] = {"port": bound, "pid": os.getpid(), "instance": app.instance, "url": url,
                             "started": app.started}
     paths.pid_file.write_text(json.dumps(info), encoding="utf-8")
-    app.tray = Tray(APP_NAME, ICON, on_open=lambda: open_window(url, paths), on_quit=app.stop,
+    app.tray = Tray(APP_NAME, ICON, on_open=lambda: show_window(url, paths), on_quit=app.stop,
                     can_quit=lambda: confirm_quit(app))
     try:
         if not no_window:

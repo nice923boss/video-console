@@ -143,6 +143,7 @@ export const ACCEPT_ALL = [...EXT.image, ...EXT.video, ...EXT.audio].join(",");
 export const ACCEPT_VISUAL = [...EXT.image, ...EXT.video].join(",");
 export const ACCEPT_IMAGE = EXT.image.join(",");
 export const ACCEPT_AUDIO = EXT.audio.join(",");
+export const ACCEPT_VIDEO = EXT.video.join(",");
 
 export function kindOfName(name) {
   const lower = (name || "").toLowerCase();

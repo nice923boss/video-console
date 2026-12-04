@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from .media import Media, image_size
+from .sequence import clip_bounds, clip_speed, video_take
 from .util import AppError, kind_of, new_id, now
 
 if TYPE_CHECKING:
@@ -205,13 +206,14 @@ RELINK_KEYS = ("file", "thumb", "strip", "wave", "width", "height", "duration", 
 
 
 def relink_ops(project: dict, item: dict, staged: dict) -> list[dict]:
-    """Point a media item, and the takes the library made from the same file, at a newly staged file (LB-09).
+    """Point a media item or a take, and the takes the library made from the same file, at a newly staged file
+    (LB-09, LB-10 for a take).
 
     Facts the new file lacks (a wave, low-res preview and audio copies of the old one) are dropped."""
     patch = {k: staged[k] for k in RELINK_KEYS if staged.get(k) is not None}
     stale = [k for k in (*RELINK_KEYS, "preview2", "preview4", "previewAudio", "previewAudioSpeeds") if k not in patch]
-    targets = [item] + [t for t in project["takes"].values()
-                        if t.get("file") == item.get("file") and (t.get("source") or {}).get("backend") == "import"]
+    targets = [item] + [t for t in project["takes"].values() if t["id"] != item["id"]
+                        and t.get("file") == item.get("file") and (t.get("source") or {}).get("backend") == "import"]
     return [{"op": "item.relink", "id": x["id"], "patch": patch, "unset": [k for k in stale if k in x]} for x in targets]
 
 
@@ -278,6 +280,32 @@ def take_ops(project: dict, takes: list[dict], slot: str | None = None, extra: d
         if patch and take["shot"]:
             ops.append({"op": "shot.update", "id": take["shot"], "patch": patch})
     return ops
+
+
+# ED-31: how a shot's footage is replaced. "keep" holds the shot's length on the timeline, taking the new file from
+# its start; "full" plays the whole new file, so the shot grows or shrinks.
+FITS = ("keep", "full")
+
+
+def replace_fit(project: dict, shot_id: str | None, staged: dict, fit: str | None) -> tuple[dict, str] | None:
+    """The shot patch for a video replacing a shot's footage, and a note for the job; None when nothing applies.
+
+    The length kept is the shot's as it is now (a still or an empty shot: its duration). A file too short to fill it
+    plays whole, and the note says so.
+    """
+    shot = next((s for s in project["shots"] if s["id"] == shot_id), None)
+    if fit not in FITS or shot is None or staged.get("kind") != "video":
+        return None
+    full = float(staged.get("duration") or 0.0)
+    speed = clip_speed(shot, "video")
+    if fit == "full":
+        return {"trimIn": 0.0, "trimOut": None}, f"已整段放入，長度 {full / speed:.2f} 秒"
+    t_in, t_out = clip_bounds(project, shot)
+    length = (t_out - t_in) / clip_speed(shot, "video" if video_take(project, shot) else "image")
+    if length * speed >= full - 1e-3:
+        return ({"trimIn": 0.0, "trimOut": None},
+                f"新素材只有 {full / speed:.2f} 秒，比原本的 {length:.2f} 秒短，已整段放入")
+    return {"trimIn": 0.0, "trimOut": round(length * speed, 3)}, f"已保留原長度 {length:.2f} 秒"
 
 
 def linked(ctl: JobControl) -> bool:

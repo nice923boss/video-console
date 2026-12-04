@@ -199,7 +199,7 @@ def _chroma(v: Any) -> dict:
 
 
 MAX_MASKS = 8
-MASK_MODES = ("blur", "mosaic", "image", "text")
+MASK_MODES = ("blur", "mosaic", "image", "text", "erase")
 MAX_MASK_TEXT = 200
 MASK_DEFAULT = {"x": 0.4, "y": 0.35, "w": 0.2, "h": 0.3, "mode": "blur", "strength": 0.5}
 
@@ -207,7 +207,8 @@ MASK_DEFAULT = {"x": 0.4, "y": 0.35, "w": 0.2, "h": 0.3, "mode": "blur", "streng
 def _masks(v: Any) -> list[dict]:
     """Blur, mosaic, picture or text boxes over a shot's picture (GR-12): x, y, w, h are fractions of the output
     frame, the box kept inside it; strength 0.1..1 scales the blur radius or the mosaic block, or is the opacity
-    of a picture (media) or text (text, font, color) box (export.py _mask_chains)."""
+    of a picture (media) or text (text, font, color) box (export.py _mask_chains). An erase box draws nothing:
+    the "erase" edit command renders a copy of the footage with it taken out (erase.py)."""
     if v is None:
         return []
     if not isinstance(v, list) or len(v) > MAX_MASKS:
@@ -392,6 +393,7 @@ SHOT_FIELDS: dict[str, Callable[[Any], Any]] = {
     "disabled": _bool,  # kept on the timeline but shown as black and silent
     "pictureHidden": _bool,  # picture shown as black (an upper-track clip covers it) while its sound plays
     "speed": _float(0.25, 4),  # playback speed of a video shot; its length on the timeline is (out - in) / speed
+    "smoothSlow": _bool,  # ED-32: below speed 1 the export makes in-between frames by motion interpolation
     "audioDetached": _bool,  # the shot's own sound plays from an audio clip instead (see AUDIO_FIELDS takeId)
     "volume": _float(0, 4),  # gain of the shot's own sound while not detached; 1 = as recorded
     # The shot's own sound while not detached, as on an audio clip (AUDIO_FIELDS): fades in seconds of the timeline,

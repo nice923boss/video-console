@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from . import gyro, p5src
+from . import erase, gyro, p5src
 from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
@@ -21,13 +21,13 @@ from .review_pack import folder_name, music_clips, write_pack
 from .sequence import VOICE_TRACK, build_sequence, overlay_speed
 from .settings import SettingsStore
 from .store import ProjectStore
-from .takes import (IMPORT_DIR, TAKE_DIR, commit_takes, find_item, find_shot, item_path, linked, new_media,
-                    new_take, relink_ops, shot_label, stage_file)
+from .takes import (FITS, IMPORT_DIR, TAKE_DIR, commit_takes, find_item, find_shot, item_path, linked, new_media,
+                    new_take, relink_ops, replace_fit, shot_label, stage_file)
 from .util import AppError, clamp, kind_of, new_id
 
 log = logging.getLogger("vc.localjobs")
 
-LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "ingest", "export", "package")
+LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package")
 UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
 
@@ -374,6 +374,13 @@ class LocalJobs:
             self._store.apply(ctl.pid, ops, origin="job", undoable=False)
         return {"mediaIds": [mid], "message": "防抖完成"}
 
+    # ---------------------------------------------------------------- erase (erase.py)
+    def _prepare_erase(self, project: dict, shot_id: str | None, payload: dict) -> dict:
+        return erase.prepare(project, shot_id, payload)
+
+    def _run_erase(self, ctl: JobControl, work: Path) -> dict:
+        return erase.run(self._store, self._media(), ctl, work)
+
     # ---------------------------------------------------------------- ingest
     def _prepare_ingest(self, project: dict, shot_id: str | None, payload: dict) -> dict:
         rel = str(payload.get("upload") or "")
@@ -390,13 +397,14 @@ class LocalJobs:
             raise AppError("匯入目標不正確")
         out: dict[str, Any] = {"upload": rel, "name": name, "target": target}
         if target == "relink":
-            old = project["media"].get(payload.get("media") or "")
+            old = find_item(project, payload.get("media"))  # a library item, or a take (LB-10)
             if old is None:
                 raise AppError("找不到要重新連結的素材", 404)
+            label = old.get("name") or old.get("label") or "版本"
             if old.get("kind") != kind:
                 names = {"image": "圖片", "video": "影片", "audio": "聲音"}
-                raise AppError(f"請選同類型的檔案：「{old.get('name')}」是{names.get(old.get('kind'), '素材')}")
-            return {"title": f"重新連結：{old.get('name')} ← {name}", "lane": "local:ffmpeg", "shotId": None,
+                raise AppError(f"請選同類型的檔案：「{label}」是{names.get(old.get('kind'), '素材')}")
+            return {"title": f"重新連結：{label} ← {name}", "lane": "local:ffmpeg", "shotId": None,
                     "payload": {**out, "media": old["id"]}}
         if kind == "audio" and payload.get("gain") is not None:
             out["gain"] = round(clamp(number(payload.get("gain"), 1.0), 0.0, 4.0), 4)
@@ -408,6 +416,14 @@ class LocalJobs:
             index, shot = find_shot(project, shot_id)
             shot_key = shot["id"]
             title += f" → {shot_label(index, shot)}"
+            fit = payload.get("fit")
+            if fit is not None:  # ED-31: replaces the shot's footage
+                if fit not in FITS:
+                    raise AppError("取代方式不正確")
+                if kind != "video":
+                    raise AppError("取代片段請選影片檔")
+                out["fit"] = fit
+                title = f"取代片段：{shot_label(index, shot)} ← {name}"
         elif kind == "audio" and payload.get("track"):
             out["track"] = True
             out["start"] = round(clamp(number(payload.get("start"), 0.0), 0.0, 36000.0), 3)
@@ -439,20 +455,25 @@ class LocalJobs:
                                 on_progress=ctl.progress)
             with self._store.locked(ctl.pid):
                 project = self._store.get(ctl.pid)
-                item = project["media"].get(p["media"])
+                item = find_item(project, p["media"])
                 if item is None:
                     raise AppError("素材已被刪除，沒有重新連結", 410)
                 # Undoable: the user asked for this swap, and the old file stays on disk until cleaned up.
                 self._store.apply(ctl.pid, relink_ops(project, item, staged), origin="job", label="重新連結素材")
-            result: dict[str, Any] = {"mediaIds": [item["id"]]}
+            result: dict[str, Any] = {"takeIds" if item["id"] in project["takes"] else "mediaIds": [item["id"]]}
         elif p["target"] == "shot":
             tid = new_id("t")
             staged = stage_file(media, pdir, src, IMPORT_DIR, tid, cancelled=ctl.cancelled, on_progress=ctl.progress)
             take = new_take(ctl.shot_id, staged, take_id=tid, job_id=ctl.id, label=Path(p["name"]).stem[:120],
                             source={"backend": "import", "name": p["name"]})
-            commit_takes(self._store, ctl.pid, [take], "activeImage" if staged["kind"] == "image" else "activeVideo",
-                         link=linked(ctl))
+            slot = "activeImage" if staged["kind"] == "image" else "activeVideo"
+            # The length a replacement keeps is the shot's as the job ends, not as it was queued.
+            with self._store.locked(ctl.pid):
+                fit = replace_fit(self._store.get(ctl.pid), ctl.shot_id, staged, p.get("fit"))
+                commit_takes(self._store, ctl.pid, [take], slot, extra=fit[0] if fit else None, link=linked(ctl))
             result = {"takeIds": [tid]}
+            if fit:
+                result["message"] = fit[1]
         else:
             mid = new_id("m")
             staged = stage_file(media, pdir, src, IMPORT_DIR, mid, cancelled=ctl.cancelled, on_progress=ctl.progress)
@@ -484,7 +505,7 @@ class LocalJobs:
                 self._store.apply(ctl.pid, ops, origin="job", undoable=False)
             result = {"mediaIds": [mid]}
         upload.unlink(missing_ok=True)
-        return {**result, "message": "匯入完成"}
+        return {"message": "匯入完成", **result}
 
     # ---------------------------------------------------------------- export / package
     def _export_root(self) -> Path:

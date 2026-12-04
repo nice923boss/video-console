@@ -14,6 +14,7 @@ import {
   focusSpeed, addKeyframe, toggleFull,
 } from "./tl-commands.js";
 import { openMenu } from "./overlay.js";
+import { replaceClip } from "../lib/jobs-actions.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
@@ -88,6 +89,8 @@ function shotItems(cur, run, at) {
   const detached = !!cur.item.audioDetached;
   return [
     { divider: true },
+    { label: "取代片段…", icon: "swap", onClick: () => replaceClip(cur.item, cur.length),
+      title: "從檔案選一段影片換掉這個鏡頭的畫面，可選保留原長度或使用整段素材" },
     { label: "添加靜幀（5 秒）", icon: "image", hint: keyLabel("edit.freeze"), onClick: run(freezeFrame),
       disabled: !video || !at, title: notVideo || (at ? "在播放頭插入 5 秒靜止畫面，後面的畫面接在靜幀之後" : PLAYHEAD_OFF) },
     { label: detached ? "還原原聲" : "分離原聲", icon: "music", hint: keyLabel("edit.detachAudio"), onClick: run(detachAudio),

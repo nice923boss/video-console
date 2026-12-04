@@ -14,7 +14,7 @@ log = logging.getLogger("vc.tray")
 WM_DESTROY = 0x0002
 WM_CLOSE = 0x0010
 WM_TRAY = 0x0400 + 1  # WM_USER + 1: the icon's mouse events
-WM_LBUTTONDBLCLK = 0x0203
+WM_LBUTTONUP = 0x0202
 WM_RBUTTONUP = 0x0205
 NIM_ADD, NIM_DELETE = 0, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
@@ -84,7 +84,7 @@ def _api() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
 
 
 class Tray:
-    """A tray icon whose double-click or "開啟視窗" calls on_open and whose "結束" calls on_quit once
+    """A tray icon whose click or "開啟視窗" calls on_open and whose "結束" calls on_quit once
     can_quit agrees.
 
     start() may be called from any thread and more than once; the icon lives on a thread of its own."""
@@ -149,7 +149,7 @@ class Tray:
 
         def wndproc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
             if msg == WM_TRAY:
-                if lparam == WM_LBUTTONDBLCLK:
+                if lparam == WM_LBUTTONUP:
                     self._call(self.on_open)
                 elif lparam == WM_RBUTTONUP:
                     self._menu(user32, hwnd)

@@ -4,14 +4,16 @@
 // preview follows, and letting go saves it as one undo step (as GradeEditor does for grades). On a video shot a
 // box can be tracked (masktrack.py): the server follows what it covers from the playhead frame and stores the
 // path on the mask, which the preview and the export then move the box along. A picture box shows a library
-// picture (uploaded here if need be), a text box a word, both drawn by the server (maskstickers.py).
+// picture (uploaded here if need be), a text box a word, both drawn by the server (maskstickers.py). An erase box
+// on a video shot is taken out of every frame by an "erase" job (erase.py), which makes a version labelled 擦除.
 import { html, useEffect, useRef, useState } from "../lib/h.js";
 import { getState, setState, useStore } from "../lib/store.js";
-import { loadProject, updateShot, whenSaved } from "../lib/actions.js";
+import { editCmd, loadProject, updateShot, whenSaved } from "../lib/actions.js";
 import { api } from "../lib/api.js";
 import { clock } from "../lib/clock.js";
-import { DEFAULT_MASK, MAX_MASKS } from "../lib/masks.js";
-import { uploadFiles } from "../lib/jobs-actions.js";
+import { DEFAULT_MASK, MAX_MASKS, eraseBaked, eraseMasks, isErase } from "../lib/masks.js";
+import { videoTake } from "../lib/sequence.js";
+import { showQueued, uploadFiles } from "../lib/jobs-actions.js";
 import { loadFonts } from "../dialogs/caption-style-dialog.js";
 import { toast, toastError } from "./toast.js";
 import { Badge, Button, Field, IconButton, Segmented, Select, Slider, TextInput } from "./ui.js";
@@ -21,7 +23,9 @@ const MODES = [
   { value: "mosaic", label: "馬賽克" },
   { value: "image", label: "圖片" },
   { value: "text", label: "文字" },
+  { value: "erase", label: "擦除" },
 ];
+const STILL_MODES = MODES.filter((o) => o.value !== "erase");
 const STRENGTH = { blur: "模糊強度", mosaic: "格子大小", image: "不透明度", text: "不透明度" };
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif,image/bmp";
 
@@ -53,9 +57,42 @@ async function trackMask(shot, i, t, clear) {
   toast(`遮罩 ${i + 1} 已追蹤 ${res.frames} 格，路徑 ${res.points} 點${lost}`, { level: res.lost ? "warn" : "info", duration: 5000 });
 }
 
+// on true: play a copy with the current erase boxes taken out (rendered in the background if none fits); false: back.
+function eraseShot(shot, on) {
+  editCmd({ cmd: "erase", id: shot.id, on }).then((res) => {
+    if (!res) return;
+    if (res.job) showQueued(res.job);
+    else toast(res.label, { id: "erase", duration: 2000 });
+  });
+}
+
+// The erase state of a video shot under its boxes: a job under way, the copy it plays, and the buttons.
+function EraseBar({ project, shot, vid, jobs, draft }) {
+  const job = jobs.find((j) => j.pid === project.id && j.kind === "erase" && j.shotId === shot.id
+    && (j.status === "queued" || j.status === "running"));
+  const has = eraseMasks(shot.masks).length > 0;
+  const copy = isErase(vid);
+  const baked = eraseBaked(project, shot, vid);
+  const status = job ? (job.status === "running" ? `擦除中 ${Math.round((job.progress || 0) * 100)}%` : "擦除排隊中")
+    : baked ? "" : copy ? "擦除框改過了，重新擦除後才會套用新的框" : "預覽的虛線框還沒擦除；按「擦除」逐格補上框內畫面";
+  return html`<div class="mask-card">
+    <div class="mask-track">
+      <span class="mask-name">擦除</span>
+      ${baked && html`<${Badge} tone="blue" title="鏡頭正在播放擦除後的版本">已擦除<//>`}
+      ${!baked && html`<${Button} size="sm" icon="sparkles" busy=${!!job} disabled=${!!job || !has || !!draft}
+        title="用 AI 逐格補上擦除框裡的畫面，產生一個「擦除」版本（剪輯範圍前後各多留 0.5 秒）"
+        onClick=${() => eraseShot(shot, true)}>${copy ? "重新擦除" : "擦除"}<//>`}
+      ${copy && html`<${Button} size="sm" kind="ghost" disabled=${!!job} title="換回擦除前的原始影片"
+        onClick=${() => eraseShot(shot, false)}>取消擦除<//>`}
+    </div>
+    ${status && html`<p class="insp-hint"><span>${status}</span></p>`}
+  </div>`;
+}
+
 export function MaskEditor({ shot, clip }) {
   const draft = useStore((s) => s.maskDraft);
-  const media = useStore((s) => (s.project && s.project.media) || {});
+  const project = useStore((s) => s.project);
+  const media = (project && project.media) || {};
   const jobs = useStore((s) => s.jobs);
   const fonts = useFontList();
   const [busy, setBusy] = useState(-1);
@@ -115,6 +152,9 @@ export function MaskEditor({ shot, clip }) {
     if (job) setWaiting({ job: job.id, index: uploadFor.current });
   };
   const canTrack = !!clip && clip.source === "video";
+  // Erasing works on the shot's video take, whether or not it is in the sequence.
+  const vid = project && videoTake(project, shot);
+  const modes = (m) => (vid || m.mode === "erase" ? MODES : STILL_MODES);
   // From the playhead frame while it is on this clip, else the clip's middle.
   const track = async (i, clear = false) => {
     const t = clock.time - clip.start;
@@ -140,7 +180,7 @@ export function MaskEditor({ shot, clip }) {
         <${IconButton} icon="trash" size=${14} title="刪除這個遮罩"
           onClick=${() => commit(masks.filter((_, j) => j !== i), "刪除遮罩")} />
       </div>
-      <${Segmented} size="sm" value=${m.mode} options=${MODES}
+      <${Segmented} size="sm" value=${m.mode} options=${modes(m)}
         onChange=${(mode) => commit(masks.map((x, j) => (j === i ? { ...x, mode } : x)))} />
       ${m.mode === "image" && html`<${Field} label="圖片">
         <div class="mask-pick">
@@ -163,7 +203,7 @@ export function MaskEditor({ shot, clip }) {
       </div>`}
       <div class="row-2">${slider(i, "x", "水平位置", 0, 1 - m.w)}${slider(i, "y", "垂直位置", 0, 1 - m.h)}</div>
       <div class="row-2">${slider(i, "w", "寬度", 0.02, 1)}${slider(i, "h", "高度", 0.02, 1)}</div>
-      ${slider(i, "strength", STRENGTH[m.mode] || "模糊強度", 0.1, 1)}
+      ${m.mode !== "erase" && slider(i, "strength", STRENGTH[m.mode] || "模糊強度", 0.1, 1)}
       ${canTrack && html`<div class="mask-track">
         <${Button} size="sm" icon="crosshair" disabled=${busy >= 0 || !!draft}
           title="把框對準要遮的東西，從播放頭這一格（不在這個鏡頭上時用中間那格）開始，讓框跟著它移動"
@@ -172,6 +212,8 @@ export function MaskEditor({ shot, clip }) {
           <${Button} size="sm" kind="ghost" disabled=${busy >= 0} onClick=${() => track(i, true)}>清除追蹤<//>`}
       </div>`}
     </div>`)}
+    ${vid && (eraseMasks(saved).length > 0 || isErase(vid))
+      && html`<${EraseBar} project=${project} shot=${shot} vid=${vid} jobs=${jobs} draft=${draft && draft.id === shot.id} />`}
     <${Button} size="sm" icon="plus" disabled=${masks.length >= MAX_MASKS}
       title=${masks.length >= MAX_MASKS ? `每個鏡頭最多 ${MAX_MASKS} 個遮罩` : "在畫面中央加一個模糊框"}
       onClick=${() => commit([...masks, DEFAULT_MASK], "新增遮罩")}>新增遮罩<//>

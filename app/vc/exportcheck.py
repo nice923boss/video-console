@@ -11,6 +11,7 @@ from typing import Callable
 
 from . import twins
 from .cover import covered_shots
+from .erase import needs_render
 from .export import prepare_clips
 from .glossary import caption_hits
 from .sequence import VOICE_TRACK, audio_media, audio_track, total_duration
@@ -53,6 +54,10 @@ def export_check(project: dict, project_dir: Path, glossary: str | None = None) 
         "empty": shot_numbers(lambda c: c["source"] == "empty" and c["shot"]["id"] not in unseen),
         "missing": shot_numbers(lambda c: c["source"] == "missing" and c["shot"]["id"] not in unseen),
         "disabled": shot_numbers(lambda c: bool(c["shot"].get("disabled"))),
+        # Erase boxes the shot's picture has not had taken out (never rendered, or changed since): they export as
+        # nothing, so what they cover shows.
+        "eraseStale": shot_numbers(lambda c: not c["shot"].get("disabled") and c["shot"]["id"] not in unseen
+                                   and needs_render(project, c["shot"])),
         "missingAudio": missing_audio,
         "missingOverlays": missing_overlays,
         "audioPastEnd": audio_past,

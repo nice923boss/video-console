@@ -24,6 +24,8 @@ export function exportWarnings(c) {
   if (c.empty.length) out.push(`${c.empty.length} 個鏡頭還沒有畫面（${shots(c.empty)}），會以文字卡代替`);
   if (c.missing.length) out.push(`${c.missing.length} 個鏡頭的畫面檔案遺失（${shots(c.missing)}），會以文字卡代替`);
   if (c.disabled.length) out.push(`${c.disabled.length} 個鏡頭已停用（${shots(c.disabled)}），輸出時是黑畫面且沒有聲音`);
+  const stale = c.eraseStale || []; // a server from before erase.py has no such list
+  if (stale.length) out.push(`${stale.length} 個鏡頭的擦除框還沒擦除（${shots(stale)}），輸出時不會擦除；在鏡頭的「遮罩」按「擦除」或「重新擦除」`);
   if (c.missingAudio.length) out.push(`音軌檔案遺失：${files(c.missingAudio)}，輸出會少這些聲音`);
   if (c.missingOverlays.length) out.push(`子母畫面檔案遺失：${files(c.missingOverlays)}，輸出時略過`);
   if (c.audioPastEnd) out.push(`${c.audioPastEnd} 段音軌超過影片結尾，超出的部分會被裁掉`);

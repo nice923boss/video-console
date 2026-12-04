@@ -81,6 +81,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `review` | 客戶審稿意見陣列 `{by, at, text}`（SB-13）：留言者（60 字內）、留言時間（ISO 字串）、意見（2000 字內）；最多 200 則，沒有文字的略過。由 `POST /review` 加入，用 `shot.update` 的 `patch.review` 整組取代 |
 | `duration` | 只有圖片或空白鏡頭時使用的長度 |
 | `speed` | 影片播放速度 0.25~4（預設 1），聲音一起變速；時間軸上的長度是 `(trimOut - trimIn) / speed` |
+| `smoothSlow` | `true` 時（ED-32），`speed` 低於 1 的影片鏡頭輸出時用動態補幀（ffmpeg `minterpolate`，mci）做出中間畫面，不重複同一格；預覽不套用，輸出較慢，快速晃動或交錯的物體可能有殘影。速度 1 以上、圖片、停用或 `pictureHidden` 的鏡頭不作用 |
 | `disabled` | `true` 時保留位置，預覽與輸出都是黑畫面加靜音 |
 | `pictureHidden` | `true` 時畫面在預覽與輸出都是黑色（空白鏡頭也不顯示文字卡），原聲照常播放與輸出，不分離、不移動；給整段被滿版上層片段蓋住的鏡頭，或不露臉的講者用（之後改回 `false` 就露臉，聲音一直在原位），見 3 節回應的 `covered` |
 | `audioDetached` | `true` 時鏡頭本身無聲，原聲改由音訊軌上 `shotId` 指向它的片段播放（見 3.7 的 `detach`） |
@@ -88,7 +89,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `comp` | 鏡頭原聲的壓縮器，格式與輸出方式同音訊片段的 `comp`；`audioDetached` 時不作用，`detach` 時帶到分離出的音訊片段 |
 | `parked` | 鏡頭移出序列時收起的項目 `{"captions", "audio", "overlays", "adjustments"}`，時間從鏡頭開頭算；放回序列時由連動放回（見 3.2） |
 | `grade` | 只套在這個鏡頭畫面的調色，格式同下方調整圖層的 `grade`，調整圖層再疊在上面；只對影片、圖片鏡頭有效 |
-| `masks` | 遮罩框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur`、`mosaic`、`image` 或 `text`。`blur`、`mosaic` 的 `strength` 0.1~1 控制模糊程度或格子大小；`image`、`text` 的 `strength` 是不透明度。`image` 另有 `media`（媒體庫圖片 id，等比例縮進框裡置中，找不到時不顯示）；`text` 另有 `text`（最多 200 字，可換行）、`font`（字型名稱，空字串用微軟正黑體）、`color`（`#rrggbb`，預設白色），字自動縮放到框裡放得下的最大。圖片與文字先畫成框大小的透明 PNG（`media/cache/sticker-*.png`），預覽與輸出疊同一張。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
+| `masks` | 遮罩框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur`、`mosaic`、`image`、`text` 或 `erase`。`blur`、`mosaic` 的 `strength` 0.1~1 控制模糊程度或格子大小；`image`、`text` 的 `strength` 是不透明度。`image` 另有 `media`（媒體庫圖片 id，等比例縮進框裡置中，找不到時不顯示）；`text` 另有 `text`（最多 200 字，可換行）、`font`（字型名稱，空字串用微軟正黑體）、`color`（`#rrggbb`，預設白色），字自動縮放到框裡放得下的最大。圖片與文字先畫成框大小的透明 PNG（`media/cache/sticker-*.png`），預覽與輸出疊同一張。`erase` 是擦除框（只用在影片鏡頭，`strength` 不影響）：不即時畫，由剪輯指令 `erase`（3.7 節）把框裡的東西逐格擦掉、補上周圍畫面，做成擦除版本；鏡頭播放的擦除版本是用目前這些擦除框、目前的輸出尺寸與縮放方式做的（已擦除）時，預覽與輸出略過這些框，否則預覽畫虛線框標「待擦除」，輸出不處理。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
 | `transform` | 鏡頭畫面的不透明度、位置、縮放、旋轉、裁剪與變形（ED-30）：`{opacity, x, y, rotation, scale, scaleX, scaleY, anchorX, anchorY, crop: {l, r, t, b}, distort: {tl, tr, br, bl}}`，缺的欄位用預設值。`opacity` 0~1；`x`、`y`、`anchorX`、`anchorY` 是佔畫面寬、高的比例（-4~4，原點在畫面中央，Y 往上為正）；`rotation` 度（-3600~3600，逆時針為正）；`scale`、`scaleX`、`scaleY` 0.01~10，實際寬、高比例是 `scale × scaleX`、`scale × scaleY`；`crop` 各邊 0~0.98（左加右、上加下合計不超過 0.98），修掉的邊變黑色；`distort` 每個角 `[x, y]`（-4~4，佔畫面比例，Y 往上）。套用順序：遮罩、修剪、變形、繞錨點縮放與旋轉、移動。不改變畫面時存成 `null`。只對影片、圖片鏡頭有效 |
 | `chroma`、`backdrop` | 主軌鏡頭的綠幕去背，格式同上層畫面的 `chroma`（`{on, color, similarity, blend}`）。開啟時在放進畫框、遮罩之後去背（`contain` 的邊條補成去背顏色），再套 `transform`（透明處維持透明，`opacity` 改透明度），最後疊在 `backdrop` 上。`backdrop` 是媒體庫圖片的 id，以 `cover` 方式填滿畫面且不跟著 `transform` 移動；`null` 或找不到時是黑底。只對影片、圖片鏡頭有效 |
 
@@ -280,6 +281,7 @@ POST /api/projects/{pid}/edit
 | `reverse` | `id` 或 `t` | 第一次送出 `reverse` 工作產生倒放影片（不改專案，回傳 `job`）；已有倒放版本時在正放、倒放之間切換，修剪範圍跟著鏡像 | |
 | `stabilize` | `id` 或 `t`，可選 `type`（`shot` 或 `overlay`）、`on`、`settings` | 換成防抖版本或換回原始影片。`on` 不給時切換，`true` 確保已防抖，`false` 換回原始影片。`settings` 是防抖設定（見 3.7.1）：已用同一組設定做過、範圍又蓋得到的版本直接換上，否則送 `stabilize` 工作從原始影片重做（回傳 `job`，期間播原始影片，做完自動換上）；已用別組設定防抖的片段先換回原始影片再重做。不給 `settings` 時沿用任何現成的防抖版本，沒有才用預設值做。已是這組設定時不變（`changed: false`） | |
 | `stabilizeShots` | `ids`（鏡頭 id 陣列），可選 `on`（預設 `true`）、`settings` | 多選鏡頭一次防抖：`on` 為 `true` 時處理還沒防抖的影片鏡頭（給 `settings` 時也處理用別組設定防抖的），已有合適防抖版本的直接換上，沒有的各送一個 `stabilize` 工作（回傳 `jobs` 陣列）；`false` 時把已防抖的換回原始影片。沒有影片的鏡頭略過，換版本的部分是一個復原步驟 | |
+| `erase` | `id` 或 `t`，可選 `on` | 只用在影片鏡頭（`type` 不是 `shot` 時回 400）。把鏡頭換成擦除版本（擦除框裡的東西逐格擦掉、補上周圍畫面）或換回原始影片。`on` 不給時切換：已擦除就換回原始影片，否則擦除；`true` 確保用目前的擦除框擦過；`false` 換回原始影片。已有用同一組擦除框、同一個輸出尺寸做過，範圍又蓋得到修剪的版本直接換上；否則送 `erase` 工作（回傳 `job`，範圍是修剪範圍前後各多 0.5 秒，夾在影片長度內，期間播原始影片，做完自動換上）；正在播用別組框做的擦除版本時先換回原始影片再重做。已擦除時 `on: true` 不變。換版本時修剪換算成新版本的秒數，擦除框與其他遮罩的追蹤路徑一起平移，框在畫面上的位置不變。沒有擦除框、`on: false` 但沒有擦除版本時回 400 | |
 | `declip` | `id`，可選 `type`（`shot` 預設或 `audio`） | 壓低爆音：`audio` 把壓低量乘進音訊片段的音量關鍵幀；`shot` 依鏡頭音量重算影片版本的 `volumeKeys`（原始檔秒數），已無爆音時清掉舊的。回應多一個 `spans`（爆音段數） | |
 | `lift` | `id`，可選 `layer`（畫面軌 id 或 `new`，預設新軌）、`start` | 鏡頭移到上層軌，畫面軌留下空白鏡頭；指定既有軌時放進 `start` 附近夠長的空檔。變速、已分離原聲的鏡頭不行 | 新的上方片段 |
 | `drop` | `id`（上方片段）、`index`（0 到鏡頭數） | 上方片段移回畫面軌成為新鏡頭，保留同一段檔案 | 新鏡頭 |
@@ -464,7 +466,8 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 | `name` | 必填，副檔名決定類型 |
 | `target` | `library`（素材庫，預設）、`shot`（成為該鏡頭使用中的版本）或 `relink`（重新連結） |
 | `shot` | `target=shot` 時指定鏡頭 |
-| `media` | `target=relink` 時指定要換檔的素材。新檔要和原素材同類（圖片、影片、聲音），不同類回 400；素材代號不變，從同一個檔匯入的鏡頭版本一起換，可以復原，舊檔留在專案資料夾 |
+| `fit` | `target=shot` 時取代鏡頭的影片（ED-31）：`keep` 保留鏡頭在時間軸上的長度，新檔從 0 秒取同樣長度（新檔不夠長時整段放入）；`full` 整段放入，鏡頭長度變成新檔長度除以 `speed`。只接受影片，圖片或聲音回 400「取代片段請選影片檔」，其他值回 400「取代方式不正確」。工作完成時的 `message` 說明結果（例如「已保留原長度 2.00 秒」），舊版本留在鏡頭的版本裡。不給時照一般 `target=shot` 處理 |
+| `media` | `target=relink` 時指定要換檔的素材，或鏡頭的版本（`t_...`，LB-10）。新檔要和原素材同類（圖片、影片、聲音），不同類回 400；代號不變，從同一個檔匯入的鏡頭版本一起換，鏡頭的修剪不動，可以復原，舊檔留在專案資料夾。工作結果是 `{"mediaIds": [...]}`，換的是版本時是 `{"takeIds": [...]}` |
 | `track`、`start`、`layer` | 放到時間軸的音軌或上層軌，`start` 為序列秒數 |
 | `audioTrack` | 聲音檔放到時間軸時指定音軌：`voice`（配音軌）或某條音軌的代號（該軌片段的 `track`）。那段時間該軌已有聲音就改成自成一條音軌；代號格式不對回 400「音軌代號不正確」 |
 
@@ -475,6 +478,8 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 新專案會有一個空白鏡頭，把第一支影片 `target=shot` 上傳到它即可；多支影片時先 `shot.add` 新鏡頭再上傳。
 
 `GET /api/projects/{pid}/missing` 回 `{"media": [素材 id, ...]}`：檔案已經不在專案資料夾裡的素材，可以用 `target=relink` 換檔。
+
+Windows 上也可以用系統選檔視窗匯入（AU-09）：`POST /api/projects/{pid}/pick-files` 本文 `{"audio": true}` 只列聲音（視窗標題「加入音訊」）、`{"video": true}` 只列影片（「取代片段」，ED-31），都不給時列影片、圖片、聲音；回 `{"token", "folder", "files": [{"name"}], "skipped": 不符類型的數量}`，取消或沒有符合的檔案時回 `{"files": [], "skipped"}`。再用 `POST /api/projects/{pid}/import-picked?token=<token>&index=<序號>&<同 upload 的參數>` 逐一匯入（複製一份到專案）。token 只保留最近 8 次，過期回 410，檔案被移走回 404，非 Windows 回 501。
 
 ### 4.1 p5 動畫的文字
 
@@ -521,6 +526,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `kenburns` | 圖片推拉 | |
 | `lastframe` | 擷取一格畫面成圖片 | `{"source", "target", "targetShot", "at"}`：`at` 是原始影片秒數（不給時取最後一格）；`target` 是 `next`（下一個鏡頭，預設）、`self`（本鏡頭）或 `shot`（`targetShot` 指定的鏡頭，定格用）。上方影片定格用 `{"overlay", "source", "t", "at"}`：`overlay` 是片段 id，`source` 是素材 id，`at` 是素材秒數，`t` 是時間軸秒數；完成時才套用定格，片段在這期間被刪掉、移走或後面沒有空位時工作失敗，專案不變 |
 | `reverse` | 產生倒放影片，完成後換上並鏡像修剪範圍 | `{"source": 版本 id}`，不給時用鏡頭使用中的影片 |
+| `erase` | 擦除框逐格擦除（LaMa），完成後換上「擦除」版本 | `{"source": 版本 id, "from", "to"}`：原始影片的秒數範圍（夾在影片長度內，至少 0.1 秒），`source` 不給時用鏡頭使用中的影片，鏡頭要正在播這段影片；送出當下的擦除框與輸出尺寸記進工作。通常由剪輯指令 `erase` 送出。逐格擦除在另一個裝好 simple-lama-inpainting 與 CUDA 版 torch 的 Python 裡跑（`erase_worker.py`）：環境變數 `VC_LAMA_PYTHON` 指定，否則依序試 APP 自己的 Python、`py -0p` 列出的、PATH 上的 `python`，找到後記住；都不行時工作失敗，訊息列出試過哪些。做好的版本 `parent` 是原始影片，`source` 是 `{"backend": "local", "tool": "erase", "from", "start", "end", "boxes", "frame"}`：`start`、`end` 是在原始影片的範圍，`boxes` 是做的時候的擦除框（追蹤路徑換成版本的秒數），`frame` 是當時的 `[寬, 高, 縮放方式]`。工作期間鏡頭換了版本、修剪超出範圍、改了擦除框或輸出尺寸時，做好的只加進版本，不換上 |
 | `p5render` | 用改過的文字重算 p5 動畫，完成後換上（4.1 節） | `{"media", "texts": [{"at", "text"}]}`，不需要 `shotId` |
 
 同時執行數量：ComfyUI 與語音轉字幕共用 1 個、雲端服務 2 個、ffmpeg 類 2 個、輸出 1 個。
@@ -647,7 +653,7 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 首頁的「批次輸出」就是對每個勾選的專案各送一個 `export` 工作（`POST /api/jobs/batch`），輸出通道一次跑一個。
 
-輸出前可先 `GET /api/projects/{pid}/export-check`，回傳 `{"duration", "empty", "missing", "disabled", "missingAudio", "missingOverlays", "audioPastEnd", "captionsPastEnd", "videoHidden", "glossary"}`：`empty`、`missing`、`disabled` 是鏡頭清單的編號（沒有畫面、檔案不見、停用；隱藏畫面或整段被滿版上層片段蓋住的鏡頭看不到文字卡，不列入 `empty`、`missing`），`missingAudio`、`missingOverlays` 是不見的檔名，`...PastEnd` 是超出影片結尾、會被切掉的數量。`glossary` 是字幕疑似錯字 `[{caption, term, fix}]`（顯示中的字幕，依設定的字幕用語表；沒有詞庫時是空陣列）。只列出問題，不會擋下輸出。
+輸出前可先 `GET /api/projects/{pid}/export-check`，回傳 `{"duration", "empty", "missing", "disabled", "missingAudio", "missingOverlays", "audioPastEnd", "captionsPastEnd", "videoHidden", "eraseStale", "glossary"}`：`empty`、`missing`、`disabled` 是鏡頭清單的編號（沒有畫面、檔案不見、停用；隱藏畫面或整段被滿版上層片段蓋住的鏡頭看不到文字卡，不列入 `empty`、`missing`），`missingAudio`、`missingOverlays` 是不見的檔名，`...PastEnd` 是超出影片結尾、會被切掉的數量。`glossary` 是字幕疑似錯字 `[{caption, term, fix}]`（顯示中的字幕，依設定的字幕用語表；沒有詞庫時是空陣列）。`eraseStale` 是擦除框還沒擦除（沒按過「擦除」，或擦除後改過框、輸出尺寸）的鏡頭編號，停用與看不到的鏡頭不列；輸出時這些擦除框不處理。只列出問題，不會擋下輸出。
 
 分段快取：分段輸出的每一段存在專案的 `media/cache/segments/<key>.ts`。`key` 是 `vc.BUILD`、ffmpeg 版本、該段的影格範圍、濾鏡圖（這次輸出的字幕檔與 LUT 檔名換成內容的 SHA-1）、編碼參數、每個輸入檔的路徑、大小與修改時間的 SHA-1 前 24 碼；同一個 key 已有檔案就直接沿用（更新修改時間），不重新輸出。每段燒的字幕只含該段前後 1 秒內的事件，所以改一句字幕只影響顯示它的段。混好的聲音存成同一資料夾的 `<key>.wav`（pcm_f32le、48 kHz 雙聲道，每分鐘約 23 MB；有響度時是套完第二階段的結果），響度量測報告存成同名 `.json`（沒有響度時是 `null`）；這個 `key` 用同樣的算法，但濾鏡圖換成純聲音的 `plan_audio_export`（影格範圍為 `null`），編碼參數換成 `["sound", 響度設定, 序列秒數]`，所以只要聲音片段、音量、響度、聲音素材檔都沒變就不重新混音。輸出結束時保留這次用到的段與聲音，其他 `.ts`、`.wav` 依修改時間從新到舊保留到總大小等於這次用到的，其餘刪除（刪 `.wav` 時一併刪同名 `.json`）。`GET /api/projects/{pid}/usage` 與 `POST .../purge` 不含這個資料夾。app.log 記「分段快取：N 段沿用上次輸出、M 段重新輸出」與「混音快取：沿用上次輸出」或「混音快取：重新混音」。
 
@@ -709,6 +715,8 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/projects/{pid}/history` | 版本紀錄 |
 | POST | `/api/projects/{pid}/history/{rev}/restore` | 還原版本 |
 | POST | `/api/projects/{pid}/upload` | 上傳檔案（第 4 節） |
+| POST | `/api/projects/{pid}/pick-files` | 系統選檔視窗（第 4 節，只限 Windows） |
+| POST | `/api/projects/{pid}/import-picked` | 匯入選檔視窗選到的檔案（第 4 節） |
 | POST | `/api/projects/{pid}/preview-files` | 製作低解析度預覽檔 `{"scale": 2}`（2 或 4）：在背景轉檔還沒有預覽檔的影片，回 `{"pending": 還要製作的數量}`；每完成一支就寫進版本或素材的 `preview2`／`preview4`（專案變更事件） |
 | POST | `/api/projects/{pid}/audio-files` | 製作預覽聲音檔：在背景把預覽會播放、還沒有聲音檔的影片與音訊轉成 WAV，回 `{"pending": 還要製作的數量}`；每完成一個就寫進版本或素材的 `previewAudio`（專案變更事件）。變速播放的片段另做該速度的檔，寫進 `previewAudioSpeeds`，同時移除已沒有片段使用的速度 |
 | GET | `/api/projects/{pid}/media/{mid}/p5` | p5 動畫的文字與連結（4.1 節） |
@@ -819,7 +827,7 @@ print(out["reply"])
 | `timeline` | 鏡頭與其他軌道的片段、標記（可用 `from`、`to` 限定範圍） |
 | `list_captions` | 字幕（可指定軌道、範圍，一次最多 200 則，用 `offset` 翻頁） |
 | `apply_ops` | 送一批 ops（第 3 節），一個復原步驟，標籤自動加上「AI 助理：」。含 `shot.*` 時整批包成 `linked`，字幕與聲音跟著畫面移動。對影片鏡頭改 `duration` 會回錯誤（影片鏡頭長度由修剪範圍決定，請改用 `edit` 的 `trim`） |
-| `edit` | 一個剪輯指令（3.7 節），含 `stabilize` 的 `on`、`settings`、`stabilizeShots`，以及 `declip`、`lift`、`drop`、`rippleDelete`、`title`、`glossaryFix`、`place`、`moveShots` |
+| `edit` | 一個剪輯指令（3.7 節），含 `stabilize` 的 `on`、`settings`、`stabilizeShots`，以及 `declip`、`lift`、`drop`、`rippleDelete`、`title`、`glossaryFix`、`place`、`moveShots`、`erase` |
 | `analyze_picture` | 量一格畫面（3.8 節），回亮度、過曝、平均色的一行說明、測光方式（`metered`：以人物或整體畫面）與建議的白平衡 |
 | `auto_color` | 自動白平衡與曝光（3.8 節），一個復原步驟，標籤「AI 助理：自動調色」。`wb` 是 `auto`（預設，自動判斷）、`on`（一律校正）、`off`；不給 `target` 時用 `"auto"`；`subject` 同 3.8 節；每個鏡頭回 `metered` 一行說明測光方式 |
 | `auto_stabilize` | 量晃動，自動防抖（3.7.2 節），一個復原步驟，標籤「AI 助理：自動防抖」，回每個鏡頭的 `decision`、`jitter`、`reason` 與工作 id |

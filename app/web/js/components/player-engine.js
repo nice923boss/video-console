@@ -12,7 +12,7 @@ import { litCount, fillCaption, ktvMarks, fillKtv, paintKtv } from "../lib/karao
 import { releaseFocus } from "../lib/keys.js";
 import { filterMarkup, isNeutral } from "../lib/grade.js";
 import { chromaMarkup } from "../lib/chroma.js";
-import { maskMarkup, masksAt } from "../lib/masks.js";
+import { eraseBaked, maskMarkup, masksAt } from "../lib/masks.js";
 import { placeCss } from "../lib/transform.js";
 import { personLayer, retreatsAt, personFade } from "../lib/person-layer.js";
 import { routeGain, unroute, setMonitor } from "../lib/audio-mix.js";
@@ -361,7 +361,10 @@ export function createEngine(host, hooks = {}) {
   function maskSlot(slot) {
     const shot = slot.clip && slot.clip.shot;
     const shown = shot && (slot.mode === "video" || slot.mode === "image");
-    const own = !shown ? [] : maskDraft && maskDraft.id === shot.id ? maskDraft.masks : shot.masks || [];
+    const boxes = !shown ? [] : maskDraft && maskDraft.id === shot.id ? maskDraft.masks : shot.masks || [];
+    // Erase boxes the playing copy already has taken out draw nothing (erase.py); the others show as 待擦除.
+    const baked = slot.mode === "video" && eraseBaked(project, { ...shot, masks: boxes }, slot.clip.take);
+    const own = baked ? boxes.filter((m) => m.mode !== "erase") : boxes;
     // Tracked boxes (masktrack.py) follow their path at the frame the slot's video shows, in take seconds.
     const list = slot.mode === "video" ? masksAt(own, slot.maskTime ?? slot.video.currentTime) : own;
     const { width, height } = project.settings;

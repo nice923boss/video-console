@@ -3,10 +3,46 @@
 // blur radius and mosaic block are worked out in frame pixels by the same formulas. The preview blurs with a
 // gaussian of the same spread as ffmpeg's two box passes, and its mosaic shows one pixel of each block where
 // ffmpeg averages the block, so colours inside the blocks can differ slightly from the export.
+// An erase box (erase.py) is rendered into a copy of the footage instead: once the shot plays a copy made with
+// its current erase boxes they are drawn as nothing, until then as a dashed outline marked 待擦除.
 
 export const MAX_MASKS = 8;
 export const DEFAULT_MASK = { x: 0.4, y: 0.35, w: 0.2, h: 0.3, mode: "blur", strength: 0.5 };
 export const STICKER_MODES = ["image", "text"];
+
+// ---------------------------------------------------------------- erase boxes (erase.py)
+export const isErase = (take) => !!(take && take.source && take.source.tool === "erase");
+export const eraseMasks = (masks) => (masks || []).filter((m) => m.mode === "erase");
+
+// What a render takes from the masks (erase.py snapshot).
+const snapshot = (masks) => eraseMasks(masks).map((m) => ({ x: m.x, y: m.y, w: m.w, h: m.h, track: m.track || [] }));
+const near = (a, b, tol) => Math.abs(Number(a) - Number(b)) <= tol;
+
+// Whether two snapshots are the same boxes, within rounding (erase.py same_boxes).
+export function sameErase(a, b) {
+  if (a.length !== b.length) return false;
+  return a.every((p, i) => {
+    const q = b[i];
+    if (!["x", "y", "w", "h"].every((k) => near(p[k], q[k], 1e-4))) return false;
+    const tp = p.track || [], tq = q.track || [];
+    return tp.length === tq.length && tp.every((r, j) => r.every((u, k) => near(u, tq[j][k], 2e-3)));
+  });
+}
+
+// The output size and fit the boxes are read in (erase.py frame_of).
+function frameOf(project) {
+  const s = project.settings || {};
+  return [Math.trunc(Number(s.width) || 1920), Math.trunc(Number(s.height) || 1080),
+    s.fit === "cover" ? "cover" : "contain"];
+}
+
+// Whether the shot plays an erased copy (take: its video take) made with exactly its current erase boxes.
+export function eraseBaked(project, shot, take) {
+  const src = (isErase(take) && take.source) || null;
+  if (!src || !Array.isArray(src.frame)) return false;
+  const frame = frameOf(project);
+  return frame.every((v, i) => v === src.frame[i]) && sameErase(snapshot(shot.masks), src.boxes || []);
+}
 
 // The query of GET /api/projects/{pid}/mask-sticker for a picture or text mask cw x ch frame pixels; "" when it
 // has nothing to show.
@@ -75,6 +111,7 @@ export function maskMarkup(masks, width, height, px, nextId, stickerUrl = null) 
   const boxes = masks.map((m) => {
     const b = maskBox(m, width, height);
     const place = `left:${pct(b.cx, width)};top:${pct(b.cy, height)};width:${pct(b.cw, width)};height:${pct(b.ch, height)}`;
+    if (m.mode === "erase") return `<div class="pl-mask pl-mask-erase" style="${place}"><span>待擦除</span></div>`;
     if (STICKER_MODES.includes(m.mode)) {
       const q = stickerUrl ? stickerQuery(m, b.cw, b.ch) : "";
       return q ? `<img class="pl-mask pl-mask-sticker" alt="" src="${stickerUrl(q).replace(/&/g, "&amp;")}" style="${place};opacity:${m.strength}">` : "";

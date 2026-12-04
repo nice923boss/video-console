@@ -2,12 +2,13 @@
 // upsert here only makes the new job visible before that event arrives.
 import { api, upload } from "./api.js";
 import { getState, setState } from "./store.js";
-import { KIND_LABEL, kindOfName } from "./format.js";
+import { ACCEPT_IMAGE, ACCEPT_VIDEO, KIND_LABEL, kindOfName } from "./format.js";
 import { toast, updateToast, dismissToast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/overlay.js";
 import { importProjectZip, ops, LINK_PREF } from "./actions.js";
 import { readPref } from "./prefs.js";
 import { pickImportGain, dbToGain } from "../dialogs/import-gain.js";
+import { pickReplaceFit } from "../dialogs/replace-fit.js";
 import { watchPick } from "../dialogs/pick-take.js";
 
 const enc = encodeURIComponent;
@@ -179,7 +180,8 @@ export async function cancelAll(pid = null) {
 // soundtrack at `start` seconds, on `audioTrack` ("voice" or a music track) when given and free there.
 // Sound files first ask for their volume (+6 / 0 / -10 dB); canceling that skips only the sound files.
 // `folder` (files picked in the system dialog, see importFiles) lets that ask use a volume remembered for it.
-export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null } = {}) {
+// fit ("keep" / "full", with target "shot"): the video replaces the shot's footage, see replaceClip.
+export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null, fit = null } = {}) {
   const { pid } = getState();
   if (!pid) return [];
   const isSound = (f) => kindOfName(f.name) === "audio";
@@ -207,6 +209,7 @@ export async function uploadFiles(files, { target = "library", shot = null, trac
     if (audio && gain != null) params.set("gain", String(gain));
     if (shot && !audio) params.set("shot", shot);
     if (shot && !audio && linkOff()) params.set("link", "0");
+    if (shot && !audio && fit) params.set("fit", fit);
     if (layer && !audio) params.set("layer", layer);
     if (track || audio) params.set("track", track ? "1" : "0");
     if (track && audio && audioTrack) params.set("audioTrack", audioTrack);
@@ -258,11 +261,12 @@ export async function importFiles(input, opts = {}, audio = false) {
 }
 
 // Relink (LB-09): `file` replaces a library item's file under the same id, so everything using it follows.
-export async function relinkFile(media, file) {
+// A take (LB-10) works the same way; `name` is how the message calls it.
+export async function relinkFile(media, file, name = media.name) {
   const { pid } = getState();
   if (!pid) return null;
   if (kindOfName(file.name) !== media.kind) {
-    toast(`請選同類型的檔案：「${media.name}」是${{ image: "圖片", video: "影片", audio: "聲音" }[media.kind]}`, { level: "warn" });
+    toast(`請選同類型的檔案：「${name}」是${{ image: "圖片", video: "影片", audio: "聲音" }[media.kind]}`, { level: "warn" });
     return null;
   }
   const id = toast(`正在上傳 ${file.name}`, { duration: 0, progress: 0 });
@@ -270,13 +274,65 @@ export async function relinkFile(media, file) {
   try {
     const res = await upload(`/api/projects/${enc(pid)}/upload?${params}`, file, (p) => updateToast(id, { progress: p }));
     upsertJobs([res.job]);
-    updateToast(id, { message: `已上傳，正在把「${media.name}」連到 ${file.name}`, level: "success", progress: null, duration: 3000 });
+    updateToast(id, { message: `已上傳，正在把「${name}」連到 ${file.name}`, level: "success", progress: null, duration: 3000 });
     return res.job;
   } catch (err) {
     dismissToast(id);
     toastError(err, "重新連結失敗");
     return null;
   }
+}
+
+// The browser's own file input, for one file; resolves to it, or null when canceled.
+function browserPick(accept) {
+  return new Promise((resolve) => {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept });
+    input.onchange = () => resolve(input.files[0] || null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+// One video for replaceClip: the system dialog on the user's own machine (videos only), else the browser's.
+async function pickVideo(pid) {
+  if (ownDesktop()) {
+    try {
+      const res = await api.post(`/api/projects/${enc(pid)}/pick-files`, { video: true });
+      if (res.skipped) toast(`略過 ${res.skipped} 個不是影片的檔案`, { level: "warn" });
+      if (!res.files.length) return null;
+      if (res.files.length > 1) toast(`取代片段一次用一個檔案，已用「${res.files[0].name}」`, { level: "warn" });
+      const base = `/api/projects/${enc(pid)}/import-picked?token=${enc(res.token)}&index=0`;
+      return { file: { name: res.files[0].name, send: (params) => api.post(`${base}&${params}`) }, folder: res.folder };
+    } catch (err) {
+      const open = err.status === 409;  // that dialog is already open
+      toastError(err, open ? "" : "無法開啟選擇檔案視窗，改用瀏覽器選檔");
+      if (open) return null;
+    }
+  }
+  const file = await browserPick(ACCEPT_VIDEO);
+  return file && { file, folder: null };
+}
+
+// Replace a shot's footage (ED-31): pick a video, then keep the shot's length (`length`, seconds on the timeline)
+// or put the whole video in. The new video becomes the shot's take in use; the old one stays among its takes.
+export async function replaceClip(shot, length) {
+  const { pid } = getState();
+  if (!pid) return [];
+  const picked = await pickVideo(pid);
+  if (!picked) return [];
+  if (kindOfName(picked.file.name) !== "video") {
+    toast("取代片段請選影片檔", { level: "warn" });
+    return [];
+  }
+  const fit = await pickReplaceFit(picked.file.name, length);
+  if (!fit) return [];
+  return uploadFiles([picked.file], { target: "shot", shot: shot.id, fit, folder: picked.folder });
+}
+
+// Relink a take (LB-10): the same take, its file swapped for another of the same kind.
+export async function relinkTake(take, name) {
+  const file = await browserPick(take.kind === "image" ? ACCEPT_IMAGE : ACCEPT_VIDEO);
+  return file ? relinkFile(take, file, name) : null;
 }
 
 export function activeJobsFor(jobs, pid, shotId) {

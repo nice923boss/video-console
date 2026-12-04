@@ -749,6 +749,14 @@ def plan(project: dict, data: dict) -> dict:
             raise AppError("stabilizeShots 要給 ids（鏡頭 id 陣列）")
         return stabilize_shots(project, [str(x) for x in ids], data.get("on", True) is not False,
                                data.get("settings"))
+    if cmd == "erase":
+        on = data.get("on")
+        if on is not None and not isinstance(on, bool):
+            raise AppError("erase 的 on 要是 true、false 或不給（切換）")
+        if kind != "shot":
+            raise AppError("擦除只能用在鏡頭")
+        from .erase import command as erase  # it builds on this module
+        return erase(project, _id(data), _num(data, "t", False), on)
     if cmd == "volume":
         if not _id(data):
             raise AppError("volume 要給片段 id")
@@ -779,4 +787,4 @@ def plan(project: dict, data: dict) -> dict:
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
     raise AppError("不支援的剪輯指令，可用：split、splitAll、closeSlideGap、trim、freeze、detach、restore、reverse、stabilize、"
-                   "stabilizeShots、volume、mute、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))
+                   "stabilizeShots、erase、volume、mute、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))

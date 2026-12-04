@@ -535,8 +535,10 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         lut = f"lut3d=file={shot_luts[i]}:interp=tetrahedral," if shot_luts and i in shot_luts else ""
         if clip["source"] == "video":
             lut = f"{AS_709},{lut}"
-        # Masks sit on the fitted frame, so a box drawn over the preview lands on the same pixels.
-        masks = (clip["shot"].get("masks") or []) if clip["source"] in ("video", "image") and not (disabled or hidden) else []
+        # Masks sit on the fitted frame, so a box drawn over the preview lands on the same pixels. Erase boxes draw
+        # nothing: the shot plays a copy with them taken out (erase.py), or they wait for one (exportcheck eraseStale).
+        masks = ([m for m in clip["shot"].get("masks") or [] if m.get("mode") != "erase"]
+                 if clip["source"] in ("video", "image") and not (disabled or hidden) else [])
 
         def sticker(m: dict, cw: int, ch: int, length: float = length) -> int | None:
             rel = maskstickers.sticker(project_dir, m, all_media, cw, ch)
@@ -556,8 +558,12 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         keyed = visible and bool(chroma.get("on"))
         tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=keyed) if visible else ""
         n = frames[i][1] - frames[i][0]
+        # ED-32: a slowed shot set to 補幀 gets in-between frames by motion interpolation instead of repeated ones,
+        # made on the fitted frame (output size, whatever the file's).
+        smooth = (f"minterpolate=fps={frame_rate(fps)}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+                  if visible and clip["source"] == "video" and speed < 1 and clip["shot"].get("smoothSlow") else "")
         base = (f"[{idx}:v]setpts={pts},{lut}{_fit_filter(opts['fit'], w, h, '0x' + chroma['color'][1:] if keyed else 'black')},"
-                f"{black}setsar=1,fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
+                f"{black}setsar=1,{smooth}fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
         if keyed:
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
             graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed, sticker))

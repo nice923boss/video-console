@@ -168,6 +168,9 @@ function SpeedSection({ project, shot, vid, clips, busy }) {
           onClick=${() => reverseClip(project, clips, sel)}>${rendering ? "產生中" : reversed ? "取消倒放" : "倒放"}<//>
       <//>
     </div>
+    ${speed < 1 && html`<${Toggle} checked=${!!shot.smoothSlow} label="慢動作補幀"
+      hint="匯出時用動態補幀做出中間畫面，慢動作不會一格一格頓；預覽看不到效果，匯出會變慢，快速晃動或交錯的物體可能拉出殘影"
+      onChange=${(on) => updateShot(shot.id, { smoothSlow: on }, { label: on ? "開啟慢動作補幀" : "關閉慢動作補幀" })} />`}
     ${vid.hasAudio && !detached && html`<${Field} label="原聲音量" hint="100% 是原始音量，最高 400%；預覽播放最高只到 100%">
       <${Slider} value=${Number(shot.volume ?? 1)} min=${0} max=${4} step=${0.05} format=${(v) => `${Math.round(v * 100)}%`}
         onCommit=${(v) => updateShot(shot.id, { volume: round(v, 2) }, { label: "原聲音量" })} />
@@ -330,10 +333,10 @@ function GradeSection({ shot, clip }) {
 
 function MaskSection({ shot, clip }) {
   const count = (shot.masks || []).length;
-  return html`<${Section} title="遮罩（模糊／馬賽克／圖片／文字）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
+  return html`<${Section} title="遮罩（模糊／馬賽克／圖片／文字／擦除）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
       actions=${count > 0 && html`<${Badge} tone="blue">${count} 個<//>`}>
     <${MaskEditor} shot=${shot} clip=${clip} />
-    <${Hint}>遮住人臉或商標。框預設固定在畫面上；影片鏡頭按「追蹤移動」，框會跟著它遮的東西走（手持晃動、慢慢平移）。不蓋到子母畫面與字幕。<//>
+    <${Hint}>遮住人臉或商標。框預設固定在畫面上；影片鏡頭按「追蹤移動」，框會跟著它遮的東西走（手持晃動、慢慢平移）。不蓋到子母畫面與字幕。影片鏡頭的「擦除」框不模糊，而是逐格把框裡的文字或雜物去掉、補上周圍的畫面。<//>
   <//>`;
 }
 

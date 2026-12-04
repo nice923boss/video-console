@@ -125,6 +125,10 @@
 .pl-masks { position: absolute; inset: 0; pointer-events: none; } /* blur and mosaic boxes (lib/masks.js) */
 .pl-mask { position: absolute; }
 .pl-mask-sticker { display: block; } /* picture and text boxes: the PNG maskstickers.py draws, box-sized */
+/* an erase box (erase.py) the playing picture does not have taken out yet */
+.pl-mask-erase { outline: 2px dashed rgba(255, 255, 255, 0.9); outline-offset: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  display: flex; align-items: flex-start; justify-content: flex-start; overflow: hidden; }
+.pl-mask-erase span { font-size: 11px; line-height: 1; padding: 2px 4px; color: #fff; background: rgba(0, 0, 0, 0.6); white-space: nowrap; }
 
 .pl-slot.is-slate > .pl-slate,
 .pl-slot.is-error > .pl-slate { display: flex; }

@@ -5,7 +5,7 @@ import { html, useState, useMemo, useRef } from "../lib/h.js";
 import { setState, useStore, selectProject } from "../lib/store.js";
 import { useDialogKeys, confirmKeyText } from "../lib/keymap.js";
 import { updateShot, ops, undo, revealInFolder } from "../lib/actions.js";
-import { generate, cancelJob } from "../lib/jobs-actions.js";
+import { generate, cancelJob, relinkTake } from "../lib/jobs-actions.js";
 import { fmtDuration, fmtRelTime, fileUrl, KIND_LABEL } from "../lib/format.js";
 import { Icon } from "./icons.js";
 import { Segmented, Button, IconButton, Empty, Spinner, Progress, Select } from "./ui.js";
@@ -183,6 +183,8 @@ function takeMenu(e, { shot, take, name, active, isLast, takes }) {
     },
     { divider: true },
     { label: "在檔案總管中顯示", icon: "folder-open", onClick: () => revealInFolder(take.file) },
+    { label: "重新連結檔案…", icon: "link", onClick: () => relinkTake(take, name),
+      title: "換成同類型的另一個檔案，版本與用到它的地方不變" },
     { label: "刪除版本", icon: "trash", danger: true, onClick: () => removeTake(take, name) },
   ]);
 }

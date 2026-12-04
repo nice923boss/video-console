@@ -22,6 +22,7 @@ export function sourceLabel(source) {
     if (source.tool === "lastframe") return "擷取影片畫面";
     if (source.tool === "reverse") return "倒放";
     if (source.tool === "stabilize") return "防抖";
+    if (source.tool === "erase") return "擦除";
   }
   return "";
 }
