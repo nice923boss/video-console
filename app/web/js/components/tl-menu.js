@@ -149,7 +149,7 @@ function clipItems(data, sel, cur) {
     { header: NAMES[sel.type] },
     { label: "複製", icon: "copy", hint: keyLabel("edit.copy"), onClick: run(copyItem) },
     { label: "在播放頭貼上", icon: "clipboard", hint: keyLabel("edit.paste"), onClick: () => pasteItem(data().project, data().clips) },
-    ...(sel.type === "shot" || sel.type === "audio" ? [
+    ...(sel.type === "shot" || sel.type === "audio" || sel.type === "overlay" ? [
       { label: "複製屬性", icon: "copy", hint: keyLabel("edit.copyAttrs"), onClick: run(copyAttrs) },
       { label: `貼上屬性${count}`, icon: "clipboard", hint: keyLabel("edit.pasteAttrs"), onClick: run(pasteAttrs) },
     ] : []),
