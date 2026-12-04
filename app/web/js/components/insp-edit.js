@@ -350,11 +350,12 @@ function KeySection({ project, shot }) {
   return html`<${Section} title="綠幕去背" icon="layers" collapsible defaultOpen=${false} id="shot-key"
       actions=${on && html`<${Badge} tone="blue">已開啟<//>`}>
     <${ChromaField} chroma=${shot.chroma} update=${update} />
-    ${on && html`<${Field} label="背景圖片" hint="去掉的部分露出這張圖（填滿畫面）；從媒體庫匯入圖片後可以選">
-      <${Select} value=${shot.backdrop || null} options=${options} title="去背後的背景"
+    <${Field} label="背景圖片" hint=${on ? "去掉的部分露出這張圖（填滿畫面）；從媒體庫匯入圖片後可以選"
+        : "沒開去背時，鏡頭裁剪、縮小或移開後空出的地方露出這張圖（例如舊影片只留講師方框）"}>
+      <${Select} value=${shot.backdrop || null} options=${options} title="去背或裁剪後的背景"
         onChange=${(backdrop) => update({ backdrop }, "去背背景")} />
-    <//>`}
-    <${Hint}>位置、縮放等變換只移動去背後的人物，背景圖片固定不動。<//>
+    <//>
+    <${Hint}>位置、縮放、裁剪等變換只移動鏡頭畫面（去背後的人物），背景圖片固定不動。<//>
   <//>`;
 }
 

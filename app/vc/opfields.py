@@ -408,7 +408,7 @@ SHOT_FIELDS: dict[str, Callable[[Any], Any]] = {
     "masks": _masks,  # blur or mosaic boxes over the shot's picture, to hide a face or a logo (GR-12)
     "transform": clean_transform,  # opacity, move, scale, rotate, trim and distort of its picture (ED-30)
     "chroma": _chroma,  # green-screen key of its picture, as on upper-track clips; open parts show "backdrop"
-    "backdrop": _opt_id,  # media id of the picture behind a keyed shot; None: black
+    "backdrop": _opt_id,  # media id of the picture behind a keyed shot, or where a transform uncovers an unkeyed one; None: black
     "notes": _str(4000),
     "review": _review,  # comments a client wrote on the review page (review.py)
     "color": _opt_str(20),

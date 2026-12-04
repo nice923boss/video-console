@@ -834,7 +834,9 @@ function CaptionBatchPanel({ project, items }) {
     closePanel();
     ops(items.map((c) => ({ op: "caption.delete", id: c.id })), { label: `刪除 ${items.length} 句字幕` });
   };
-  const keys = [batchKeys(), "在時間軸拖曳其中一句會一起移動時間"].filter(Boolean).join("，");
+  const extendKey = keyLabel("edit.extendCaption");
+  const keys = [batchKeys(), extendKey && `${extendKey} 一起接到下一句的開頭`, "在時間軸拖曳其中一句會一起移動時間"]
+    .filter(Boolean).join("，");
   return html`<div class="insp-shot">
     <${Head} icon="captions" title=${`已選 ${items.length} 句字幕`} sub="Ctrl+點擊逐一加選或取消，Shift+點擊選取同一列中間的字幕" />
     <div class="insp-scroll">

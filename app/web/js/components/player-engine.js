@@ -385,9 +385,11 @@ export function createEngine(host, hooks = {}) {
     const t = !shown ? null : transformDraft && transformDraft.id === shot.id ? transformDraft.transform : shot.transform;
     const { width, height } = project.settings;
     const css = t ? placeCss(t, Number(width), Number(height), slot.root.clientWidth, slot.root.clientHeight) : null;
-    // A keyed shot shows its backdrop picture (covering the frame, as export.py fits it) where the key opens it.
+    // A keyed shot shows its backdrop picture (covering the frame, as export.py fits it) where the key opens it; an
+    // unkeyed one with a backdrop shows it where its transform crops, shrinks or moves the picture away.
     const keyed = shown && shot.chroma && shot.chroma.on;
-    const back = keyed ? (project.media || {})[shot.backdrop || ""] : null;
+    const backed = keyed || (shown && !!shot.backdrop && !!css);
+    const back = backed ? (project.media || {})[shot.backdrop || ""] : null;
     const backCss = back && back.kind === "image" ? `#000 url("${fileUrl(project.id, back.file)}") center / cover no-repeat` : keyed ? "#000" : "";
     const key = `${css ? `${css.transform}|${css.clipPath}|${css.opacity}` : ""}|${backCss}`;
     if (key === slot.placeKey) return;

@@ -1,6 +1,6 @@
 // 延長到下一句: a caption's new end is the start of the next caption on its row (the main 字幕 row, or its caption
 // track), so the gap between the two lines closes, or an overlap goes. E does it for the selected caption
-// (extendTarget), the row header button does every caption on one row at once (extendAllTargets). Shift+F1 and Shift+F3 trim the caption
+// (extendTarget), or for every caption selected together (extendManyTargets), the row header button does every caption on one row at once (extendAllTargets). Shift+F1 and Shift+F3 trim the caption
 // under the playhead and bring the neighbour on that side up to the cut (trimJoinTarget). Shift+↑ and Shift+↓ step the
 // playhead through caption starts and ends (captionEdgeJump). Pure, so tests run it in node.
 import { round } from "./format.js";
@@ -87,15 +87,26 @@ export function captionEdgeJump(project, id, t, dir, max = Infinity) {
   return { t: at, id: cap.id };
 }
 
-// Every caption on row track ("main" or a caption track id) that E would change, in start order, as [{id, end}]
-// (shortened: true on one that overlapped the next). Captions already touching the next, and the last, stay out.
-export function extendAllTargets(project, track) {
-  const row = rowOf(project);
-  return (project.captions || []).filter((c) => row(c) === track)
-    .sort((a, b) => num(a.start) - num(b.start))
+// The captions among list that E would change, in start order, as [{id, end}] (shortened: true on one that
+// overlapped the next). Captions already touching the next, and the last on their row, stay out.
+function extendEach(project, list) {
+  return [...list].sort((a, b) => num(a.start) - num(b.start))
     .flatMap((c) => {
       const to = extendTarget(project, c.id);
       if (to.error) return [];
       return [to.shortened ? { id: c.id, end: to.end, shortened: true } : { id: c.id, end: to.end }];
     });
+}
+
+// Every caption on row track ("main" or a caption track id) that E would change.
+export function extendAllTargets(project, track) {
+  const row = rowOf(project);
+  return extendEach(project, (project.captions || []).filter((c) => row(c) === track));
+}
+
+// E with several captions selected together: each of ids runs on to the next caption on its row (only ends
+// change, so every next start stays put). Returns [{id, end, shortened?}], empty when none needs it.
+export function extendManyTargets(project, ids) {
+  const want = new Set(ids);
+  return extendEach(project, (project.captions || []).filter((c) => want.has(c.id)));
 }

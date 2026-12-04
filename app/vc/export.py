@@ -556,7 +556,12 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         # (or black). The transform then moves the keyed person alone, over a backdrop that stays put.
         chroma = clip["shot"].get("chroma") or {}
         keyed = visible and bool(chroma.get("on"))
-        tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=keyed) if visible else ""
+        # An unkeyed shot with a backdrop that its transform crops, shrinks or moves goes the same way, unkeyed:
+        # what the transform leaves uncovered shows the backdrop instead of black (a boxed lecturer cut out of an
+        # old recording, set beside new slides on the course backdrop).
+        backed = keyed or (visible and bool(clip["shot"].get("backdrop"))
+                           and bool(transform_filter(clip["shot"].get("transform"), w, h)))
+        tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=backed) if visible else ""
         n = frames[i][1] - frames[i][0]
         # ED-32: a slowed shot set to 補幀 gets in-between frames by motion interpolation instead of repeated ones,
         # made on the fitted frame (output size, whatever the file's).
@@ -564,10 +569,11 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
                   if visible and clip["source"] == "video" and speed < 1 and clip["shot"].get("smoothSlow") else "")
         base = (f"[{idx}:v]setpts={pts},{lut}{_fit_filter(opts['fit'], w, h, '0x' + chroma['color'][1:] if keyed else 'black')},"
                 f"{black}setsar=1,{smooth}fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
-        if keyed:
+        if backed:
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
             graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed, sticker))
-            graph.append(f"[v{i}p]{chroma_key(chroma)},format=yuva420p{f',{tf}' if tf else ''}[v{i}k]")
+            key = f"{chroma_key(chroma)}," if keyed else ""
+            graph.append(f"[v{i}p]{key}format=yuva420p{f',{tf}' if tf else ''}[v{i}k]")
             back = all_media.get(clip["shot"].get("backdrop") or "")
             if back and back.get("kind") == "image" and (project_dir / back["file"]).is_file():
                 inputs.append(["-loop", "1", "-framerate", frame_rate(fps), "-t", f"{length:.3f}", "-i", back["file"]])
@@ -577,7 +583,8 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
                 fit_back = ""
             back_chain = (f"[{len(inputs) - 1}:v]{fit_back}setsar=1,fps={frame_rate(fps)},{TO_709},"
                           f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
-            above, behind = split_frames(*frames[i], retreats) if lift else ([], [])
+            # only a keyed person lifts over the upper tracks (personlayer.py); a boxed unkeyed shot stays put
+            above, behind = split_frames(*frames[i], retreats) if lift and keyed else ([], [])
             if not above:
                 graph.append(f"{back_chain}[v{i}b]")
                 graph.append(f"[v{i}b][v{i}k]overlay=0:0,{TO_709}[v{i}]")

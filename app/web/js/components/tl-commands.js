@@ -12,7 +12,7 @@ import { slipRange } from "../lib/roll.js";
 import { showQueued, submitJob, upsertJobs } from "../lib/jobs-actions.js";
 import { keyHint, undoKeyText } from "../lib/keymap.js";
 import { readPref } from "../lib/prefs.js";
-import { extendTarget, extendAllTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
+import { extendTarget, extendAllTargets, extendManyTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
 import { mergeSelTarget } from "../lib/caption-split.js";
 import { toast } from "./toast.js";
 import { multiAudio } from "./tl-audio-sel.js";
@@ -87,12 +87,26 @@ export function toggleFull(project, clips, sel) {
 }
 
 // The selected caption runs on to where the next caption on its row starts; one that overlaps it is cut back there.
+// With several captions selected together, each of them does, as one undo step.
 export async function extendCaption(project, clips, sel) {
+  const many = sel && sel.type === "caption" && multiClip(getState());
+  if (many && many.includes(sel.id)) return extendMany(project, many);
   const to = extendTarget(project, sel && sel.type === "caption" ? sel.id : null);
   if (to.error) return warn(to.error);
   const res = await ops([{ op: "caption.update", id: sel.id, patch: { end: to.end } }],
     { label: to.shortened ? "字幕結尾縮到下一句" : "延長字幕到下一句" });
   if (res && to.shortened) toast("這句和下一句重疊，已把結尾縮到下一句的開頭", { id: "tl-extend" });
+}
+
+async function extendMany(project, ids) {
+  const list = extendManyTargets(project, ids);
+  if (!list.length) return warn("選取的字幕都已經接到下一句，或後面沒有字幕");
+  const res = await ops(list.map(({ id, end }) => ({ op: "caption.update", id, patch: { end } })),
+    { label: `選取的字幕接到下一句（${list.length} 句）` });
+  const cut = list.filter((x) => x.shortened).length;
+  const what = [list.length - cut && `延長 ${list.length - cut} 句`, cut && `縮短 ${cut} 句重疊的`].filter(Boolean).join("、");
+  const skip = ids.length - list.length;
+  if (res) toast(`已把選取的字幕接到下一句的開頭（${what}${skip ? `，${skip} 句不用改` : ""}），${undoKeyText()}一次還原`, { level: "success" });
 }
 
 // Every caption on one row ends where the next one starts (gaps close, overlaps are cut back), as one undo step: the row header button
