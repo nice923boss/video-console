@@ -698,14 +698,19 @@ export function SourceAudioTrack({ project, clips, ctx, editSel, picked }) {
     const name = shotLabel(c.shot, c.index);
     const sel = (!editSel || editSel.type === "shot") && picked.includes(c.shot.id);
     const pct = Math.round(Number(c.shot.volume ?? 1) * 100);
-    return html`<div key=${c.shot.id} class=${`tl-audio tl-source${sel ? " is-selected" : ""}`} data-sel=${`shot:${c.shot.id}`}
+    // a disabled shot plays silent whatever its volume: grey it out like its picture clip; 0% just dims
+    const off = !!c.shot.disabled;
+    const cls = ["tl-audio tl-source", sel && "is-selected", off ? "is-off" : pct <= 0 && "is-muted"].filter(Boolean).join(" ");
+    const state = off ? "已停用（不出聲）" : `音量 ${pct}%`;
+    return html`<div key=${c.shot.id} class=${cls} data-sel=${`shot:${c.shot.id}`}
       style=${`left:${c.start * pps}px;width:${width}px`}
-      title=${`${name} 的原聲，音量 ${pct}%\n${fmtSeconds(c.start, 2)} 開始，長 ${fmtSeconds(c.length, 2)}，雙擊跳到開頭\nCtrl + 點擊逐一加選或取消，Shift + 點擊選取中間所有片段，一起調原聲音量`}
+      title=${`${name} 的原聲，${state}\n${fmtSeconds(c.start, 2)} 開始，長 ${fmtSeconds(c.length, 2)}，雙擊跳到開頭\nCtrl + 點擊逐一加選或取消，Shift + 點擊選取中間所有片段，一起調原聲音量`}
       onPointerDown=${(e) => e.stopPropagation()} onDblClick=${() => setTime(c.start)}
       onClick=${(e) => clickShot(e, c.shot.id, sounding, "edit")}>
       <${Wave} pid=${project.id} media=${c.take} tIn=${c.in} len=${c.length} speed=${c.speed} width=${width} item=${c.shot}
         start=${c.start} win=${ctx.win} keys=${takeKeys(c.take)} />
-      <div class="tl-audio-label"><${Icon} name="volume" size=${12} /><span>${name}${pct !== 100 ? ` ${pct}%` : ""}</span></div>
+      <div class="tl-audio-label"><${Icon} name=${off || pct <= 0 ? "volume-x" : "volume"} size=${12} />
+        <span>${name}${off ? " 已停用" : pct !== 100 ? ` ${pct}%` : ""}</span></div>
       <${KeyMarks} item=${{ keyframes: (c.take.gainKeys || []).map((k) => ({ t: (k.t - c.in) / c.speed })) }} pps=${pps}
         drag=${null} length=${c.length} />
       <${SourceVolumeLine} clip=${c} pps=${pps} active=${sel} />

@@ -143,6 +143,12 @@ async function declipShot(project, shot, clip) {
   toast(found.spans.length ? `已壓低 ${found.spans.length} 段爆音` : "目前的音量不會爆音，已移除先前的壓低");
 }
 
+// The lecturer's sound level a 修正語音 muted on this shot (voicefix.py repair.level), or null when no repair did.
+function repairLevel(project, shotId) {
+  const media = Object.values(project.media || {}).find((m) => ((m.source || {}).repair || {}).shot === shotId);
+  return media ? round(Math.min(4, Number(media.source.repair.level) || 1), 2) : null;
+}
+
 // Speed, reverse, the shot's own sound volume and fades, and detached sound. The same commands sit on edit.speed,
 // edit.reverseClip and edit.detachAudio (tl-commands.js); edit.speed focuses the select here.
 function SpeedSection({ project, shot, vid, clips, busy }) {
@@ -171,7 +177,16 @@ function SpeedSection({ project, shot, vid, clips, busy }) {
     ${speed < 1 && html`<${Toggle} checked=${!!shot.smoothSlow} label="慢動作補幀"
       hint="匯出時用動態補幀做出中間畫面，慢動作不會一格一格頓；預覽看不到效果，匯出會變慢，快速晃動或交錯的物體可能拉出殘影"
       onChange=${(on) => updateShot(shot.id, { smoothSlow: on }, { label: on ? "開啟慢動作補幀" : "關閉慢動作補幀" })} />`}
-    ${vid.hasAudio && !detached && html`<${Field} label="原聲音量" hint="100% 是原始音量，最高 400%；預覽播放最高只到 100%">
+    ${vid.hasAudio && shot.disabled && html`<${Hint} icon="volume-x" tone="warn-text">
+      這個鏡頭已停用${keyHint("edit.toggleEnabled")}：畫面變黑、原聲不出聲，調原聲音量也聽不到。
+      <${Button} size="sm" icon="eye" onClick=${() => updateShot(shot.id, { disabled: false }, { label: "啟用鏡頭" })}>啟用鏡頭<//>
+    <//>`}
+    ${vid.hasAudio && !detached && html`<${Toggle} checked=${Number(shot.volume ?? 1) <= 0} label="原聲靜音"
+      hint=${repairLevel(project, shot.id) != null ? "用講師原聲修正時靜音了這段原聲；關掉就恢復成修正前的音量，配音軌上的 AI 配音要另外靜音或移除"
+        : "預覽與匯出都不播放這個鏡頭的原聲；關掉恢復成 100%"}
+      onChange=${(on) => updateShot(shot.id, { volume: on ? 0 : repairLevel(project, shot.id) ?? 1 },
+        { label: on ? "原聲靜音" : "取消原聲靜音" })} />
+    <${Field} label="原聲音量" hint="100% 是原始音量，最高 400%；預覽播放最高只到 100%">
       <${Slider} value=${Number(shot.volume ?? 1)} min=${0} max=${4} step=${0.05} format=${(v) => `${Math.round(v * 100)}%`}
         onCommit=${(v) => updateShot(shot.id, { volume: round(v, 2) }, { label: "原聲音量" })} />
     <//>
