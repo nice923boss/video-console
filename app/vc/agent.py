@@ -125,6 +125,7 @@ TOOLS = [
            "label": STR}, ("ops", "label")),
     _tool("edit", "One timeline edit, for cutting and timing only: a caption's new wording or position is one "
           "apply_ops caption.update, never a split. split {t, type?, id?};splitAll {t}; closeSlideGap {t, layer?} (cut a course video's pause from t to the slide track's next edit on every track, captions joined); trim {t, side: start|end, type?, id?}; "
+          "cutRange {mode: clips|picture, in, out, type?, ids?} (clips: the listed clips cut at in and out and the part between deleted, leaving a gap, a shot's own sound silenced there; picture: every track cut at in and out and the shots between deleted, the rest closing up); "
           "freeze {t, type?, id?, length?} (shot, or an overlay video: the still goes in when its grab job is done; "
           "length: seconds of a shot's still, default 5); detach {id|t}; restore {id}; reverse {id|t}; stabilize {type?, id|t, on?, settings?} (shot or overlay; on omitted toggles, "
           "true makes sure it is stabilized, false switches back; settings: shakiness 1-10, smoothing 0-300 frames, "

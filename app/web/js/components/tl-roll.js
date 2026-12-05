@@ -18,7 +18,7 @@ const TOOLS = [
   ["select", "pointer", "選擇模式", "edit.toolSelect"],
   ["trim", "trim", "修剪模式：拖曳剪接點滾動，拖曳片段滑動內容，按住 Shift 拖曳滑移鏡頭；只動畫面，上方片段與原聲留在原位", "edit.toolTrim"],
   ["blade", "blade", "分割模式：點片段就在點的位置切開", "edit.toolBlade"],
-  ["range", "range", "範圍選取：在軌道上拖曳一次選出區域與片段，選完回到原本的模式；再按 S 把區域靜音", "edit.toolRange"],
+  ["range", "range", "範圍選取：在軌道上拖曳一次選出區域與片段，選完回到原本的模式；再按 S 把區域靜音，Backspace 刪掉選取片段在區域內那段，Delete 剪掉區域畫面", "edit.toolRange"],
 ];
 
 export function ToolButtons({ tool }) {

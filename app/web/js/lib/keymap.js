@@ -133,6 +133,9 @@ const BUILT_IN = [
   cmd("edit", "edit.copyAttrs", "複製屬性：鏡頭的畫面（隱藏畫面、變換、裁剪、調色、遮罩、去背、背景圖等）與聲音，音訊片段的聲音，上方畫面的位置、滿版縮小與底色等", ["mod+shift+c"]),
   cmd("edit", "edit.pasteAttrs", "把複製的屬性貼到選取的鏡頭、音訊片段或上方畫面", ["mod+shift+v"]),
   cmd("edit", "edit.resetAttrs", "重設屬性：列出選取片段調整過的屬性，勾選的恢復成預設值", ["mod+alt+x"], ["mod+shift+x"]),
+  // On an R range these two cut it out; without one they do the plain delete ("fallback": sharing its keys is no clash).
+  { ...cmd("edit", "edit.rangeCutClips", "區域刪除：選取的片段在 R 區域入點與出點切開，刪掉區域內那段（留空白；鏡頭原聲改成靜音），沒有區域時同刪除", ["backspace"]), fallback: "edit.delete" },
+  { ...cmd("edit", "edit.rangeCutAll", "區域剪掉畫面：所有軌道在 R 區域入點與出點分割（同分割所有軌道），再刪掉區域內的鏡頭，沒有區域時同刪除", ["delete"]), fallback: "edit.delete" },
   cmd("edit", "edit.delete", "刪除選取的片段", ["delete", "backspace", "f2"], ["delete", "backspace"]),
   cmd("edit", "edit.rippleDelete", "漣漪刪除（後面的片段往前補位）", ["shift+delete", "shift+backspace"]),
   cmd("edit", "edit.deselect", "取消選取片段", ["escape"]),
@@ -247,8 +250,9 @@ const overlaps = (a, b) => a === b || (a !== "dialog" && b !== "dialog" && (a ==
 
 // Other commands on the same key that can be active at the same time.
 export function conflictsOf(id, combo, km) {
-  const scope = registry.get(id).scope;
-  return allCommands().filter((o) => o.id !== id && overlaps(scope, o.scope) && keysOf(o.id, km).includes(combo));
+  const self = registry.get(id);
+  return allCommands().filter((o) => o.id !== id && overlaps(self.scope, o.scope) && keysOf(o.id, km).includes(combo)
+    && o.fallback !== id && self.fallback !== o.id);
 }
 
 // When several commands on screen share a key, a page's own command beats an app-wide one, and

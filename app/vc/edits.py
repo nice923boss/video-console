@@ -771,6 +771,13 @@ def plan(project: dict, data: dict) -> dict:
             raise AppError("mute 要給片段 id（id 或 ids）")
         from .mute import mute  # it builds on this module
         return mute(project, kind, targets, _num(data, "in"), _num(data, "out"))
+    if cmd == "cutRange":
+        ids = data.get("ids")
+        if ids is not None and not isinstance(ids, list):
+            raise AppError("ids 要是片段 id 陣列")
+        from .rangecut import cut_range  # it builds on this module
+        return cut_range(project, str(data.get("mode") or ""), _num(data, "in"), _num(data, "out"), kind,
+                         [str(x) for x in ids or []], data.get("link", True) is not False)
     if cmd == "keyframe":
         values = data.get("values")
         if values is not None and not isinstance(values, dict):
@@ -787,4 +794,4 @@ def plan(project: dict, data: dict) -> dict:
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
     raise AppError("不支援的剪輯指令，可用：split、splitAll、closeSlideGap、trim、freeze、detach、restore、reverse、stabilize、"
-                   "stabilizeShots、erase、volume、mute、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))
+                   "stabilizeShots、erase、volume、mute、cutRange、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))

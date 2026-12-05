@@ -3,7 +3,7 @@
 // Each acts on the selected item, or with nothing selected on the picture clip under the playhead. The
 // server works out the volume, freeze, detach, reverse and keyframe edits (POST /edit, vc/edits.py), the same
 // ones Claude's edits get; it also refuses what cannot be done there (an image has no sound...).
-import { ops, editCmd, focusShot, updateShot } from "../lib/actions.js";
+import { ops, editCmd, focusShot, updateShot, LINK_PREF } from "../lib/actions.js";
 import { getState, setState } from "../lib/store.js";
 import { clock, setTime, setPlaying, onClock } from "../lib/clock.js";
 import { newId, round, clamp, fmtTime } from "../lib/format.js";
@@ -15,6 +15,7 @@ import { readPref } from "../lib/prefs.js";
 import { extendTarget, extendAllTargets, extendManyTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
 import { mergeSelTarget } from "../lib/caption-split.js";
 import { toast } from "./toast.js";
+import { confirmDialog } from "./overlay.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip, CLIP_SEL_TYPES } from "./tl-clip-sel.js";
 
@@ -167,21 +168,68 @@ export async function muteRange(project, clips, sel, range) {
   const cur = sel ? current(project, clips, sel) : null;
   if (sel && !cur) return warn("先選取要靜音的片段");
   const type = cur ? cur.type : "shot";
-  const where = (x) => {
-    if (type !== "shot") return [Number(x.start || 0), type === "audio" ? audioLength(x, audioMedia(project, x)) : Number(x.length || 0)];
-    const c = clips.find((k) => k.shot.id === x.id);
-    return c ? [c.start, c.length] : [0, 0];
-  };
   const items = cur ? together(project, sel, cur.item) : clips.map((c) => c.shot);
-  const ids = items.filter((x) => {
-    const [a, len] = where(x);
-    return Math.min(range.out, a + len) - Math.max(range.in, a) > 0.01;
-  }).map((x) => x.id);
+  const ids = inRange(project, clips, type, items, range);
   if (!ids.length) return warn(cur ? "區域沒有蓋到選取的片段" : "區域裡沒有鏡頭");
   const res = await editCmd({ cmd: "mute", type, ids, in: range.in, out: range.out });
   if (!res) return;
   setState({ editRange: null }); // one-shot: the range is used up, the next mute starts from a new R drag
   toast(`已把區域靜音${res.count > 1 ? `（${res.count} 個片段）` : ""}，${undoKeyText()}一次還原`, { level: "success" });
+}
+
+// The ids of the items of one type that overlap the range.
+function inRange(project, clips, type, items, range) {
+  const where = (x) => {
+    if (type !== "shot") return [Number(x.start || 0), type === "audio" ? audioLength(x, audioMedia(project, x)) : Number(x.length || 0)];
+    const c = clips.find((k) => k.shot.id === x.id);
+    return c ? [c.start, c.length] : [0, 0];
+  };
+  return items.filter((x) => {
+    const [a, len] = where(x);
+    return Math.min(range.out, a + len) - Math.max(range.in, a) > 0.01;
+  }).map((x) => x.id);
+}
+
+// Backspace or Delete after an R range (vc/rangecut.py). "clips": the selected clips (and those picked with them)
+// are cut at both ends and the part inside deleted, leaving a gap; a shot's own sound is silenced there instead,
+// and with nothing selected that applies to the shots under the range. "picture": every track is cut at both ends,
+// as Shift+Alt+B at each, and the shots inside are deleted. Returns false when there is no range, or the selection
+// lies outside it (a range left over from earlier), so the key does its plain delete.
+export function cutRange(project, clips, sel, range, mode) {
+  if (!range) return false;
+  const cur = sel ? current(project, clips, sel) : null;
+  if (sel && !cur) return false;
+  const type = cur ? cur.type : "shot";
+  const ids = inRange(project, clips, type, cur ? together(project, sel, cur.item) : clips.map((c) => c.shot), range);
+  if (cur && !ids.length) return false;
+  if (mode === "clips" && !ids.length) {
+    warn("區域裡沒有鏡頭");
+    return true;
+  }
+  runCutRange(mode, type, ids, range);
+  return true;
+}
+
+async function runCutRange(mode, type, ids, range) {
+  if (mode === "picture" && (getState().settings.ui || {}).confirmDelete !== false) {
+    const ok = await confirmDialog({
+      title: `剪掉 ${fmtTime(range.in)} 到 ${fmtTime(range.out)} 的畫面？`,
+      message: `所有軌道在區域入點與出點分割，再刪掉區域內的鏡頭；${readPref(LINK_PREF, true, (v) => typeof v === "boolean")
+        ? "鏡頭上方的字幕、音訊與上層畫面跟著刪除，後面往前補，" : ""}${undoKeyText()}可以一次復原。`,
+      confirmLabel: "剪掉",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  const data = mode === "picture" ? { cmd: "cutRange", mode, in: range.in, out: range.out }
+    : { cmd: "cutRange", mode, type, ids, in: range.in, out: range.out };
+  const res = await editCmd(data);
+  if (!res) return;
+  setState({ editRange: null, editSel: null });
+  if (mode === "picture") setTime(range.in);
+  const what = mode === "picture" ? `已剪掉區域畫面（${res.count} 個鏡頭）`
+    : type === "shot" ? "已把區域內的原聲切開並靜音" : `已刪除區域內的片段${res.count > 1 ? `（${res.count} 個）` : ""}`;
+  toast(`${what}，${undoKeyText()}一次還原`, { level: "success" });
 }
 
 // ---------------------------------------------------------------- I/O range

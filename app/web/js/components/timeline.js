@@ -31,7 +31,7 @@ import { toast, toastError } from "./toast.js";
 import { splitAtPlayhead, splitAllAtPlayhead, closeSlideGap, trimAtPlayhead } from "./tl-edit.js";
 import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
-  markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange,
+  markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange, cutRange,
   stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull, captionJump,
   mergeCaption,
 } from "./tl-commands.js";
@@ -438,6 +438,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
   };
   const keys = {
     "edit.delete": () => deleteSelection(dataRef.current.project, selRef.current),
+    "edit.rangeCutClips": on((p, c, sel) => cutRange(p, c, sel, getState().editRange, "clips") || deleteSelection(p, sel)),
+    "edit.rangeCutAll": on((p, c, sel) => cutRange(p, c, sel, getState().editRange, "picture") || deleteSelection(p, sel)),
     "edit.rippleDelete": () => rippleDelete(dataRef.current.project, selRef.current),
     "edit.deselect": () => (getState().editTool === "range" ? toggleRangeTool() : selRef.current ? setState({ editSel: null }) : false),
     "edit.pickCaption": on((p, c, s) => pickTrack(p, c, s, "caption")),
