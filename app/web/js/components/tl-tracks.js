@@ -673,7 +673,7 @@ export function AudioClip({ project, item, ctx, selected }) {
       <i class=${`tl-fade-dot is-out${fading === "fadeOut" ? " is-active" : ""}`}
         style=${`right:${Math.max(fo, 12)}px`} title="拖曳調整淡出" onPointerDown=${(e) => beginFade(e, "fadeOut")}></i>`}
     <div class="tl-audio-label"><${Icon} name=${item.muted ? "volume-x" : "music"} size=${12} />
-      <span>${media ? name : "找不到音訊檔"}</span></div>
+      <span>${media ? `${sp !== 1 ? `${sp}x · ` : ""}${name}` : "找不到音訊檔"}</span></div>
     <${KeyMarks} item=${item} pps=${pps} drag=${drag} base=${base} length=${len} />
     ${!drag && html`<${AudioVolumeLine} item=${item} length=${len} pps=${pps} active=${selected} start=${cur.start} />`}
     <${Handles} onDown=${begin} />

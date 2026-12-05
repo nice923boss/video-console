@@ -1210,3 +1210,6 @@
 .tl-mini-clip { position: absolute; top: 0; bottom: 0; border-right: 1px solid var(--surface-1); background: var(--surface-2) left center / auto 100% repeat-x; }
 .tl-mini-box { position: absolute; top: 0; bottom: 0; border: 1.5px solid var(--border-strong); border-radius: var(--r-sm); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); pointer-events: none; }
 .tl-mini-head { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--accent-line); pointer-events: none; }
+
+/* Audio clip speed: a number box beside the preset buttons */
+.audio-speed-num { width: 96px; flex: none; }

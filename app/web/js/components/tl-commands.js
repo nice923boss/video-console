@@ -373,8 +373,8 @@ export function stabilizeSet(project, clips, sel, on) {
   }
 }
 
-// Opens the speed setting in the inspector: a shot's (SpeedSection in insp-edit.js), or a selected upper-track
-// video clip's (OverlayPanel in edit-props.js), or the one speed of a set of them picked together.
+// Opens the speed setting in the inspector: a shot's (SpeedSection in insp-edit.js), a selected audio clip's or
+// upper-track video clip's (AudioPanel / OverlayPanel in edit-props.js), or the one speed of a set of them picked together.
 // The "隱藏分鏡畫面" key: the selected shot, else the shot under the playhead, shows black while its sound
 // plays (for a full-frame upper-track clip over it), or shows its picture again.
 export function togglePictureHidden(project, clips, sel) {
@@ -399,7 +399,10 @@ export function transcribeShot(project, clips, sel) {
 }
 
 export function focusSpeed(project, clips, sel) {
-  if (sel && sel.type === "overlay") {
+  if (sel && sel.type === "audio") {
+    if (!(project.audio || []).some((a) => a.id === sel.id)) return;
+    setState({ editSel: { type: "audio", id: sel.id }, audioSel: null });
+  } else if (sel && sel.type === "overlay") {
     const cur = current(project, clips, sel);
     if (!cur) return;
     const many = multiClip(getState());
@@ -414,7 +417,7 @@ export function focusSpeed(project, clips, sel) {
     focusShot(cur.item.id, { tab: "edit" });
   }
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const el = document.querySelector(".insp-speed select");
+    const el = document.querySelector(".insp-speed select, .insp-speed input");
     if (el) el.focus();
   }));
 }

@@ -162,6 +162,8 @@ function clipItems(data, sel, cur) {
       title: "從播放頭剪到下一張投影片開頭，所有軌道往前補，字幕接齊（播放頭先放在停頓裡）" }] : []),
     ...(sel.type === "shot" ? shotItems(cur, run, at) : []),
     ...(sel.type === "overlay" ? overlayItems(project, sel, cur, run, at) : []),
+    ...(sel.type === "audio" ? [{ label: "變速…", icon: "gauge", hint: keyLabel("edit.speed"), onClick: run(focusSpeed),
+      title: "播快或播慢，音調不變" }] : []),
     ...(detachedSound ? [{ label: "還原原聲", icon: "music", hint: keyLabel("edit.detachAudio"), onClick: run(detachAudio) }] : []),
     ...(KEYABLE.includes(sel.type) ? [{ label: "添加關鍵幀", icon: "diamond", hint: keyLabel("edit.keyframeAdd"),
       onClick: run(addKeyframe), disabled: !at, title: at ? undefined : PLAYHEAD_OFF }] : []),

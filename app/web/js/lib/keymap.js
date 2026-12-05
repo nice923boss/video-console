@@ -111,7 +111,7 @@ const BUILT_IN = [
   cmd("edit", "edit.autoWb", "自動白平衡：選取鏡頭或播放頭所在鏡頭", []),
   cmd("edit", "edit.autoExposure", "自動曝光：選取鏡頭或播放頭所在鏡頭", []),
   cmd("edit", "edit.pictureHidden", "隱藏或顯示鏡頭的分鏡畫面（原聲保留）", []),
-  cmd("edit", "edit.speed", "變速：設定選取鏡頭或上方軌影片片段的速度", ["mod+r"]),
+  cmd("edit", "edit.speed", "變速：設定選取鏡頭、上方軌影片片段或音訊片段的速度", ["mod+r"]),
   cmd("edit", "edit.speedCurve", "曲線變速", ["shift+b"], []),
   cmd("edit", "edit.keyframePanel", "顯示或隱藏關鍵幀面板", ["mod+k"], []),
   cmd("edit", "edit.keyframeAdd", "在播放頭添加關鍵幀", ["k"], ["alt+k"]),

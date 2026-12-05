@@ -8,6 +8,7 @@ import { clamp, fmtSeconds, newId, round, shotLabel } from "../lib/format.js";
 import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, fullFit, buildSequence, clipIndexAt, clipSpeed } from "../lib/sequence.js";
 import { SHRINK_FIT, canPickScreen, mediaBackdrop, pickScreenColor } from "../lib/backdrop-color.js";
 import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
+import { AUDIO_SPEEDS, MIN_SPEED, MAX_SPEED, audioSpeedPatch } from "../lib/audio-speed.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { hasKeys, valueAt } from "../lib/keyframes.js";
 import { CROP_MAX, SIDES } from "../lib/transform.js";
@@ -101,6 +102,14 @@ function AudioPanel({ project, item }) {
     if (!(await updateAudio(item.id, { keyframes: withDips(item, found.keys, len) }, "壓低爆音"))) return;
     toast(`已壓低 ${found.spans.length} 段爆音`);
   };
+  // Same piece of the file at another speed, pitch kept; the length on the timeline follows.
+  const speed = audioSpeed(item);
+  const changeSpeed = async (v) => {
+    if (v == null || Math.abs(v - speed) < 1e-4) return;
+    const { patch, cut } = audioSpeedPatch(project, item, v);
+    if (!(await updateAudio(item.id, patch, "音軌變速")) || !cut) return;
+    toast("放慢後會蓋到同一軌的下一段音訊，出點往前收，後段聲音沒有放進來", { level: "warn", duration: 4000 });
+  };
   // Ducking (AU-02): the role is the whole row's, the 人聲 switch this clip's alone.
   const tracks = project.tracks || {};
   const row = audioTrack(item);
@@ -135,6 +144,15 @@ function AudioPanel({ project, item }) {
             onCommit=${(v) => updateAudio(item.id, { out: v != null && full > 0 && v >= full - 1e-3 ? null : v }, "修改音軌出點")} />
         <//>
       </div>
+      <${Field} label=${`速度${keyHint("edit.speed")}`} hint=${`播快或播慢，音調不變；長度跟著改，入點出點不動。${MIN_SPEED} 到 ${MAX_SPEED} 倍${
+        item.shotId ? "。這是分離出的原聲，改速度後會跟畫面對不上" : ""}`}>
+        <div class="row insp-speed">
+          <${NumberInput} class="audio-speed-num" value=${speed} min=${MIN_SPEED} max=${MAX_SPEED} step=${0.05} digits=${2}
+            suffix="x" onCommit=${changeSpeed} />
+          ${AUDIO_SPEEDS.map((v) => html`<${Button} size="sm" kind=${Math.abs(v - speed) < 1e-4 ? "primary" : "ghost"}
+            onClick=${() => changeSpeed(v)}>${v}x<//>`)}
+        </div>
+      <//>
       <${Field} label="音量" hint=${hasKeys(item, "volume") ? "音量有關鍵幀：這裡顯示並改寫播放頭位置的音量"
         : "100% 是原始音量，最高 400%；預覽播放最高只到 100%"}>
         <${Slider} value=${Number(valueAt(item, "volume", local, 1))} min=${0} max=${4} step=${0.05} format=${pct}
