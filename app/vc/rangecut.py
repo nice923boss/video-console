@@ -5,12 +5,13 @@ mode "clips" (Backspace): the selected clips are cut at both ends of the range a
 a gap. A shot's own sound (the 原聲 lane) cannot leave a gap without one in the picture, so its part inside is cut
 the same way and silenced (volume 0).
 mode "picture" (Delete): every track is cut at both ends, as splitAll (Shift+Alt+B) at each, and the shots inside
-are deleted; with the link toggle on the other tracks follow as a shot delete does (linked.py)."""
+are deleted; with the link toggle on the other tracks follow as a shot delete does (linked.py). A caption the
+cuts split whose pieces meet again afterwards (the one line spoken across the range) is joined back into one."""
 from __future__ import annotations
 
 import copy
 
-from .edits import LISTS, _clips, _span, _target, split_all, split_ops
+from .edits import LISTS, _clips, _span, _target, r3, split_all, split_ops
 from .ops import apply_ops
 from .util import AppError
 
@@ -18,6 +19,57 @@ from .util import AppError
 def _inside(start: float, length: float, t_in: float, t_out: float) -> bool:
     """A piece lies in the range when most of it does (a clip too near an end to cut there still counts by its bulk)."""
     return length > 0 and min(t_out, start + length) - max(t_in, start) >= length / 2
+
+
+EPS = 1e-3
+
+
+def _split_from(ops: list[dict]) -> dict[str, str]:
+    """caption piece id -> the caption it was cut off (split_ops: the update of the head, then the add of the tail)."""
+    origin: dict[str, str] = {}
+    for step in ops:
+        inner = step.get("ops") or [step]
+        for head, tail in zip(inner, inner[1:]):
+            if head["op"] == "caption.update" and tail["op"] == "caption.add":
+                origin[tail["item"]["id"]] = head["id"]
+    return origin
+
+
+def _join_captions(before: dict, work: dict, ops: list[dict]) -> list[dict]:
+    """Ops that join back the pieces of a caption the cuts split that now meet on their row (the part over the
+    range went with the shots and the tail closed up to the head; with the link toggle off all of them stayed)."""
+    origin = _split_from(ops)
+
+    def root(cid: str) -> str:
+        while cid in origin:
+            cid = origin[cid]
+        return cid
+
+    orig = {c["id"]: c for c in before.get("captions") or []}
+    pieces: dict[str, list[dict]] = {}
+    for c in work.get("captions") or []:
+        pieces.setdefault(root(c["id"]), []).append(c)
+    out = []
+    for cid, group in pieces.items():
+        group.sort(key=lambda c: float(c.get("start") or 0.0))
+        if len(group) < 2 or group[0]["id"] != cid or cid not in orig:
+            continue
+        head, end, gone = group[0], float(group[0]["end"]), []
+        for c in group[1:]:
+            if abs(float(c["start"]) - end) > EPS or c.get("track") != head.get("track") or c.get("text") != head.get("text"):
+                break
+            end, gone = float(c["end"]), [*gone, c["id"]]
+        if not gone:
+            continue
+        patch: dict = {"end": r3(end)}
+        src = orig[cid]
+        if isinstance(src.get("kt"), list):  # marks over the cut-out part go to where it was cut
+            s0 = float(src["start"])
+            cut = (float(src["end"]) - s0) - (end - float(head["start"]))
+            at = float(head["end"]) - float(head["start"])
+            patch["kt"] = [r3(k if k <= at else at if k <= at + cut else k - cut) for k in map(float, src["kt"])]
+        out += [*({"op": "caption.delete", "id": g} for g in gone), {"op": "caption.update", "id": cid, "patch": patch}]
+    return out
 
 
 def _wrap(ops: list[dict], link: bool, parked: bool) -> dict:
@@ -71,6 +123,8 @@ def _cut_picture(project: dict, t_in: float, t_out: float, link: bool) -> dict:
     if not gone:
         raise AppError("區域裡沒有鏡頭")
     ops.append(_wrap([{"op": "shot.delete", "id": i} for i in gone], link, parked))
+    apply_ops(work, [ops[-1]], {})
+    ops += _join_captions(project, work, ops)
     return {"ops": ops, "label": "區域剪掉畫面", "count": len(gone)}
 
 
