@@ -9,12 +9,20 @@ import { newId, round } from "../lib/format.js";
 import { liftOps, dropOps } from "../lib/lift.js";
 import { layerSpans } from "../lib/track-fit.js";
 import { takeFromMedia } from "../lib/media-actions.js";
+import { sequenceDuration } from "../lib/sequence.js";
 import { current } from "./tl-commands.js";
 import { toast } from "./toast.js";
 
 const EPS = 1e-3;
 const MIN_GAP = 0.2; // the shortest shot (opfields duration)
 const warn = (text) => toast(text, { level: "warn" });
+
+// Where a shot dropped at time t goes: before the clip whose middle is past t (an index into project.shots).
+export function shotIndexAt(project, clips, t) {
+  const k = clips.filter((c) => c.start + c.length / 2 < t).length;
+  if (k < clips.length) return { index: clips[k].index, at: clips[k].start };
+  return { index: clips.length ? clips[clips.length - 1].index + 1 : project.shots.length, at: sequenceDuration(clips) };
+}
 
 export function liftShot(project, clip, { target, start }) {
   const res = liftOps(project, clip, target, start);
@@ -90,7 +98,7 @@ function fillOps(project, gap, item, media) {
 // Ctrl+Alt+Down: the selected upper clip (else the one under the playhead on the lowest track) goes down to the
 // picture lane. Over a 空白 gap that holds it, it takes the gap's place and transition; elsewhere it goes in at
 // the nearest cut and the shots after it move back, the same as the drag. insertAt(t): {index} for that cut.
-export function dropSelected(project, clips, sel, insertAt) {
+export function dropSelected(project, clips, sel, insertAt = (t) => shotIndexAt(project, clips, t)) {
   if (sel && sel.type === "shot") return warn("這個鏡頭已經在畫面軌");
   if (sel && sel.type !== "overlay") return warn("先選取上層軌的片段");
   const item = sel ? (project.overlays || []).find((o) => o.id === sel.id) : upperAtPlayhead(project);

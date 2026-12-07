@@ -20,6 +20,7 @@ from .localjobs import LOCAL_KINDS, LocalJobs, number
 from .lyrics import LyricsJobs
 from .media import Media
 from .opfields import MAX_REFS, MAX_SEED, snap16
+from .namecard_job import NameCardJobs
 from .p5render import P5Jobs
 from .providers import catalog
 from .providers.base import duration_seconds, pick_duration
@@ -118,6 +119,7 @@ class Runners:
         self._align = AlignJobs(store, SttClient(settings), media)
         self._lyrics = LyricsJobs(store, SttClient(settings), media)
         self._p5 = P5Jobs(store, media)
+        self._namecard = NameCardJobs(store, media)
         self._llm = LLMClient(settings, secrets)
 
     # ---------------------------------------------------------------- executor protocol
@@ -135,6 +137,8 @@ class Runners:
             return self._lyrics.prepare(project, payload)
         if kind == "p5render":
             return self._p5.prepare(project, payload)
+        if kind == "namecard":
+            return self._namecard.prepare(project, payload)
         if kind == "upscale":
             return self._prepare_upscale(project, shot_id, payload)
         if kind == "upscalevideo":
@@ -161,6 +165,8 @@ class Runners:
             return self._lyrics.execute(ctl)
         if ctl.kind == "p5render":
             return self._p5.execute(ctl)
+        if ctl.kind == "namecard":
+            return self._namecard.execute(ctl)
         work =self._store.project_dir(ctl.pid) / "media" / "cache" / f"job-{ctl.id}"
         work.mkdir(parents=True, exist_ok=True)
         try:
@@ -173,7 +179,7 @@ class Runners:
             shutil.rmtree(work, ignore_errors=True)
 
     def after_restart(self, job: dict) -> str:
-        if job.get("kind") in (*LOCAL_KINDS, "voice", "transcribe", "align", "lyrics", "p5render"):
+        if job.get("kind") in (*LOCAL_KINDS, "voice", "transcribe", "align", "lyrics", "p5render", "namecard"):
             return "restart"
         remote = job.get("remote") or {}
         if remote.get("type") == "comfy":

@@ -252,8 +252,9 @@ def _failure(prefix: str, errors: list[str]) -> AppError:
 
 def render(page: Path, segment: str, subs: dict[str, str], out: Path, work: Path, *, ffmpeg: str,
            fps: float, fallback_seconds: float, progress: Callable[[float, str], None],
-           cancelled: Callable[[], bool]) -> dict:
-    """Draw every frame of the segment and encode them to out (VP9 WebM with alpha)."""
+           cancelled: Callable[[], bool], query: str = "") -> dict:
+    """Draw every frame of the segment and encode them to out (VP9 WebM with alpha). query: more URL parameters
+    for the page (already encoded, without the leading &)."""
     browser = find_browser()
     if not browser:
         raise AppError("找不到 Microsoft Edge 或 Google Chrome：重算 p5 動畫要用瀏覽器畫圖", 503)
@@ -290,7 +291,7 @@ def render(page: Path, segment: str, subs: dict[str, str], out: Path, work: Path
         for method in ("Runtime.enable", "Page.enable", "Log.enable"):
             cdp.call(method, timeout=FRAME_TIMEOUT)
         progress(0.03, "載入 p5 頁面")
-        url = f"http://127.0.0.1:{srv.server_address[1]}/{quote(page.name)}?id={quote(segment)}&t=0"
+        url = f"http://127.0.0.1:{srv.server_address[1]}/{quote(page.name)}?id={quote(segment)}&t=0{'&' + query if query else ''}"
         cdp.call("Page.navigate", timeout=FRAME_TIMEOUT, url=url)
         deadline = time.monotonic() + READY_TIMEOUT
         while not cdp.eval("window.READY !== undefined && typeof window.renderAt === 'function'"):

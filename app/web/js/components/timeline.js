@@ -36,7 +36,7 @@ import {
   mergeCaption,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
-import { liftSelected, dropSelected } from "./tl-lift.js";
+import { liftSelected, dropSelected, shotIndexAt } from "./tl-lift.js";
 import { openMenu, openModal, Modal, promptDialog } from "./overlay.js";
 import { Button, IconButton, Field, Select, Segmented, Toggle } from "./ui.js";
 import { Icon } from "./icons.js";
@@ -94,13 +94,6 @@ const addLayer = () => ops([{ op: "layer.add", layer: { id: newId("l") } }], { l
 async function removeLayer(layers, layer, count) {
   const res = await ops([{ op: "layer.delete", id: layer.id }], { label: "刪除畫面軌" });
   if (res) toast(`已刪除${layerName(layers, layer)}${count ? `與上面的 ${count} 段` : ""}`, { action: { label: "復原", fn: undo } });
-}
-
-// Where a shot dropped at time t goes: before the clip whose middle is past t (an index into project.shots).
-function shotIndexAt(project, clips, t) {
-  const k = clips.filter((c) => c.start + c.length / 2 < t).length;
-  if (k < clips.length) return { index: clips[k].index, at: clips[k].start };
-  return { index: clips.length ? clips[clips.length - 1].index + 1 : project.shots.length, at: sequenceDuration(clips) };
 }
 
 // Each picture or clip becomes a new shot at `index`; the file is imported straight into it.
@@ -468,7 +461,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.slipBack": on((p, c, sel) => slipFrame(p, c, sel, -1)),
     "edit.slipForward": on((p, c, sel) => slipFrame(p, c, sel, 1)),
     "edit.liftUp": on(liftSelected),
-    "edit.dropDown": on((p, c, sel) => dropSelected(p, c, sel, (t) => shotIndexAt(p, c, t))),
+    "edit.dropDown": on(dropSelected),
     "edit.toggleEnabled": on(toggleEnabled),
     "edit.overlayFull": on(toggleFull),
     "edit.addCaption": () => addCaption(),

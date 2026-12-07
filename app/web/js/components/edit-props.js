@@ -32,6 +32,8 @@ import { extendTarget } from "../lib/caption-extend.js";
 import { mergeTextTarget, moveHeadTarget, moveTailTarget, splitTextTarget } from "../lib/caption-split.js";
 import { StabilizeSettings } from "./stab-panel.js";
 import { P5TextField } from "./p5-panel.js";
+import { NameCardField } from "../dialogs/namecard-dialog.js";
+import { dropSelected } from "./tl-lift.js";
 import { clipKeysHint, isTextKey, keyHint, keyLabel, undoKeyText } from "../lib/keymap.js";
 import { releaseFocus } from "../lib/keys.js";
 import { multiAudio } from "./tl-audio-sel.js";
@@ -320,7 +322,8 @@ function OverlayPanel({ project, item }) {
       <${ShapeFields} crop=${item.crop} deg=${at("rotation", 0)} set=${set} update=${update} />
       <${ChromaField} chroma=${item.chroma} update=${update} />
       ${video && html`<${StabilizeField} item=${item} media=${media} />`}
-      ${video && (media.alphaCodec || media.p5) && html`<${P5TextField} key=${media.id} media=${media} />`}
+      ${video && media.namecard && html`<${NameCardField} media=${media} />`}
+      ${video && !media.namecard && (media.alphaCodec || media.p5) && html`<${P5TextField} key=${media.id} media=${media} />`}
       ${video && media.hasAudio && html`<${Field} label="音量" hint="100% 是原始音量，最高 400%；預覽播放最高只到 100%">
         <${Slider} value=${at("volume", 1)} min=${0} max=${4} step=${0.05} format=${pct}
           onCommit=${(v) => set({ volume: round(v, 2) }, "片段音量")} />
@@ -335,6 +338,8 @@ function OverlayPanel({ project, item }) {
         <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(start)}>跳到開頭<//>
         <${Button} size="sm" icon="arrow-right" onClick=${() => update({ start: round(clock.time, 3) }, "移動片段")}
           title="把這個片段的開頭對齊目前播放頭">移到播放頭<//>
+        <${Button} size="sm" icon="arrow-down" onClick=${() => dropSelected(project, buildSequence(project), { type: "overlay", id: item.id })}
+          title=${`移回畫面軌${keyHint("edit.dropDown")}：下方是蓋得住它的「空白」鏡頭就補回原位，否則插在最近的鏡頭交界`}>移回畫面軌<//>
       </div>
     </div>
     <div class="insp-foot">

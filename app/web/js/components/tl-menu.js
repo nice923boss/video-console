@@ -18,6 +18,7 @@ import { replaceClip } from "../lib/jobs-actions.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
+import { liftSelected, dropSelected } from "./tl-lift.js";
 import { labelColors } from "./insp-content.js";
 
 const LISTS = { caption: "captions", audio: "audio", overlay: "overlays", adjust: "adjustments" };
@@ -81,7 +82,7 @@ export function rippleDelete(project, sel) {
   return true;
 }
 
-// The picture commands that only a video shot takes: still frame, its sound, reverse, speed.
+// The picture commands of a shot: still frame, its sound, reverse and speed (video only), and the lift to an upper track.
 function shotItems(cur, run, at) {
   const clip = cur.clip;
   const video = !!clip && clip.source === "video";
@@ -98,6 +99,8 @@ function shotItems(cur, run, at) {
     { label: "倒放", checked: video && isReverse(clip.take), hint: keyLabel("edit.reverseClip"), onClick: run(reverseClip),
       disabled: !video, title: notVideo },
     { label: "變速…", icon: "gauge", hint: keyLabel("edit.speed"), onClick: run(focusSpeed), disabled: !video, title: notVideo },
+    { label: "移到上層軌", icon: "arrow-up", hint: keyLabel("edit.liftUp"), onClick: run(liftSelected), disabled: !(clip && clip.take),
+      title: clip && clip.take ? "時間不變，原位留同長度的「空白」鏡頭，後面的鏡頭不動" : "這個鏡頭還沒有畫面" },
   ];
 }
 
@@ -112,6 +115,8 @@ function overlayItems(project, sel, cur, run, at) {
       title: !video ? "只有影片片段可以用（圖片本來就是靜止畫面）" : at ? "在播放頭插入 5 秒靜止畫面，同一軌片段後面要有 5 秒空位" : PLAYHEAD_OFF },
     { label: "變速…", icon: "gauge", hint: keyLabel("edit.speed"), onClick: run(focusSpeed), disabled: !video,
       title: video ? undefined : "只有影片片段可以變速（圖片沒有速度）" },
+    { label: "移回畫面軌", icon: "arrow-down", hint: keyLabel("edit.dropDown"), onClick: run(dropSelected),
+      title: "下方是蓋得住它的「空白」鏡頭就補回那個位置，後面的鏡頭不動；否則插在最近的鏡頭交界，後面的鏡頭往後退" },
   ];
 }
 

@@ -17,6 +17,7 @@ import { openScriptImport } from "./dialogs/script-import.js";
 import { openCastDialog } from "./dialogs/cast-dialog.js";
 import { openCaptionCondense } from "./dialogs/caption-condense.js";
 import { openTitleDialog } from "./dialogs/title-dialog.js";
+import { openNameCardDialog } from "./dialogs/namecard-dialog.js";
 import { openRevisions } from "./dialogs/revisions-dialog.js";
 import { openRevisionReport } from "./dialogs/revision-report.js";
 import { downloadReviewPage, pickReviewFile } from "./lib/review.js";
@@ -152,6 +153,8 @@ function appCommands(s, commands) {
       keywords: "字幕 濃縮 太長 每秒 閱讀 ai llm", run: () => openCaptionCondense() },
     s.project && { id: "captions:title", group: "字幕", label: "加入標題字卡…", icon: "type",
       keywords: "標題 字卡 片頭 下標 章節 lower third title 範本", run: () => openTitleDialog() },
+    s.project && { id: "captions:namecard", group: "字幕", label: "加入人名字卡（動畫）…", icon: "type",
+      keywords: "人名 名牌 字卡 職稱 單位 下標 lower third name card", run: () => openNameCardDialog() },
     { id: "queue:pause", group: "佇列", label: paused ? "繼續佇列" : "暫停佇列", icon: paused ? "play" : "pause",
       run: () => pauseQueue(!paused) },
     { id: "theme:flip", group: "外觀", label: dark ? "切換成淺色主題" : "切換成深色主題", icon: dark ? "sun" : "moon",

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>人名字卡</title>
+<style>html, body { margin: 0; background: transparent; } canvas { display: block; }</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// The render page of an animated name card (vc/namecard.py drives it with vc/p5render.py's renderer):
+// ?card=<JSON>&w=&h= ; SEG.dur is the clip length, window.renderAt(t) returns a PNG data URL with alpha.
+import { drawNameCard, NAMECARD_DEFAULTS } from "./js/lib/namecard.js";
+
+const q = new URLSearchParams(location.search);
+const card = { ...NAMECARD_DEFAULTS, ...JSON.parse(q.get("card") || "{}") };
+const canvas = document.getElementById("c");
+canvas.width = Number(q.get("w")) || 1920;
+canvas.height = Number(q.get("h")) || 1080;
+const ctx = canvas.getContext("2d");
+window.SEG = { dur: Number(card.len) || NAMECARD_DEFAULTS.len };
+window.renderAt = (t) => {
+  drawNameCard(ctx, card, t, window.SEG.dur);
+  return canvas.toDataURL("image/png");
+};
+const font = '"Microsoft JhengHei"';
+window.READY = Promise.all(["700", "400"].map((w) => document.fonts.load(`${w} 40px ${font}`, card.name || "測試")))
+  .then(() => { drawNameCard(ctx, card, 2, window.SEG.dur); return true; });
+</script>
+</body>
+</html>

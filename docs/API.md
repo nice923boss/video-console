@@ -530,6 +530,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `reverse` | 產生倒放影片，完成後換上並鏡像修剪範圍 | `{"source": 版本 id}`，不給時用鏡頭使用中的影片 |
 | `erase` | 擦除框逐格擦除（LaMa），完成後換上「擦除」版本 | `{"source": 版本 id, "from", "to"}`：原始影片的秒數範圍（夾在影片長度內，至少 0.1 秒），`source` 不給時用鏡頭使用中的影片，鏡頭要正在播這段影片；送出當下的擦除框與輸出尺寸記進工作。通常由剪輯指令 `erase` 送出。逐格擦除在另一個裝好 simple-lama-inpainting 與 CUDA 版 torch 的 Python 裡跑（`erase_worker.py`）：環境變數 `VC_LAMA_PYTHON` 指定，否則依序試 APP 自己的 Python、`py -0p` 列出的、PATH 上的 `python`，找到後記住；都不行時工作失敗，訊息列出試過哪些。做好的版本 `parent` 是原始影片，`source` 是 `{"backend": "local", "tool": "erase", "from", "start", "end", "boxes", "frame"}`：`start`、`end` 是在原始影片的範圍，`boxes` 是做的時候的擦除框（追蹤路徑換成版本的秒數），`frame` 是當時的 `[寬, 高, 縮放方式]`。工作期間鏡頭換了版本、修剪超出範圍、改了擦除框或輸出尺寸時，做好的只加進版本，不換上 |
 | `p5render` | 用改過的文字重算 p5 動畫，完成後換上（4.1 節） | `{"media", "texts": [{"at", "text"}]}`，不需要 `shotId` |
+| `namecard` | 人名字卡：用 Edge 或 Chrome 無頭模式開 `web/namecard.html?card=<JSON>&w=&h=` 畫成透明 WebM（VP9 alpha，專案尺寸與影格率），放進素材庫 | `{"card", "start"}` 加新字卡：放在 `start` 秒、最上層畫面軌（那段有片段時先 `layer.add` 一條新軌），一個復原步驟「加入人名字卡」。`{"card", "media"}` 重畫：素材要有 `namecard`，重新連結檔案並更新 `namecard` 與名稱，`in` 為 0 且長度等於舊長度的片段改成新長度，一個復原步驟「修改人名字卡」。`card` 是 `{"unit", "name", "title", "unitFill", "unitInk", "nameFill", "nameInk", "strip", "len"}`：文字上限 60、30、30 字，`name` 必填，顏色 `#RRGGBB`，`len` 1 到 30 秒；格式不對 400，重畫的素材不存在 404，找不到瀏覽器或 ffmpeg 沒有 libvpx-vp9 時 503。素材的 `namecard` 也能用 `media.update` 改（同樣檢查），但只改資料不重畫 |
 
 同時執行數量：ComfyUI 與語音轉字幕共用 1 個、雲端服務 2 個、ffmpeg 類 2 個、輸出 1 個。
 

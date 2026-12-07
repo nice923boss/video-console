@@ -10,6 +10,7 @@ import { TEMPLATES, lookOf, startValues, titleOps } from "../lib/title-templates
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, TextInput, NumberInput } from "../components/ui.js";
 import { toast } from "../components/toast.js";
+import { openNameCardDialog } from "./namecard-dialog.js";
 
 const cx = (...parts) => parts.filter(Boolean).join(" ");
 
@@ -72,7 +73,10 @@ function TitleDialog({ close }) {
         <div class="cs-side-head">範本</div>
         <ul class="cs-list">${TEMPLATES.map((t) => html`<li key=${t.id}>
           <button type="button" class=${cx("cs-item", t.id === tpl.id && "active")} title=${t.hint} onClick=${() => pick(t)}>
-            <span class="cs-item-name">${t.name}</span></button></li>`)}</ul>
+            <span class="cs-item-name">${t.name}</span></button></li>`)}
+          <li><button type="button" class="cs-item" title="上下兩框左右對齊、同寬的動畫人名字卡，畫成透明影片放在畫面軌"
+            onClick=${() => { close(false); openNameCardDialog(); }}>
+            <span class="cs-item-name">人名字卡（動畫）…</span></button></li></ul>
         <p class="field-hint">${tpl.hint}。字卡是有自己樣式的字幕，會燒進匯出的影片，但不會寫進 SRT 字幕檔。</p>
       </div>
       <div class="cs-editor">
