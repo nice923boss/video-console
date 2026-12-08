@@ -12,12 +12,10 @@ Repairing the same caption again re-fits that clip to the new line, from its ori
 """
 from __future__ import annotations
 
-import array
 import logging
 import math
 import re
 import shutil
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -40,7 +38,6 @@ REF_MAX = 12.0  # Audio8Voice clones best from about 5 to 15 seconds of speech
 REF_WANT = 6.0
 REF_MIN = 3.0
 REF_PAD = 0.1  # seconds of the footage kept around the run's captions
-FRAME = 320  # 20 ms at 16 kHz, for the loudness of the speech
 
 
 @dataclass(frozen=True)
@@ -369,23 +366,6 @@ def reference_span(project: dict, cap: dict, file: str | None) -> tuple[float, f
     return r3(clip["in"] + (s - clip["start"]) * clip["speed"]), r3((e - s) * clip["speed"])
 
 
-def loudness(media: Media, path: Path) -> float:
-    """RMS of the speech in a file (20 ms frames louder than a tenth of the loud ones), as 16-bit samples."""
-    samples = array.array("h", media.pcm16(path, 16000))
-    if sys.byteorder == "big":
-        samples.byteswap()
-    frames = [math.sqrt(sum(x * x for x in samples[i:i + FRAME]) / FRAME)
-              for i in range(0, len(samples) - FRAME + 1, FRAME)]
-    if not frames:
-        raise AppError(f"{path.name} 沒有聲音")
-    ranked = sorted(frames)
-    floor = max(0.1 * ranked[int(0.95 * (len(ranked) - 1))], 30.0)
-    loud = [f for f in frames if f >= floor]
-    if not loud:
-        raise AppError(f"{path.name} 幾乎沒有聲音")
-    return math.sqrt(sum(f * f for f in loud) / len(loud))
-
-
 def _short(text: str) -> str:
     return text if len(text) <= 16 else text[:15] + "…"
 
@@ -452,13 +432,12 @@ class VoiceRepair:
             ctl.progress(0.8, "剪開畫面、加入音軌")
             out = work / "voice.wav"
             out.write_bytes(wav)
-            volume = min(4.0, max(0.05, level * loudness(media, ref) / loudness(media, out)))
             mid = new_id("m")
             staged = stage_file(media, pdir, out, IMPORT_DIR, mid)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         try:
-            return self._place(ctl, caption_id, text, voice, staged, mid, volume, comp, level, take,
+            return self._place(ctl, caption_id, text, voice, staged, mid, comp, level, take,
                                BACKEND, replace_ops, voice_char_times)
         except AppError:
             for key in ("file", "thumb", "strip", "wave"):
@@ -467,7 +446,7 @@ class VoiceRepair:
             raise
 
     def _place(self, ctl: JobControl, caption_id: str, text: str, voice: dict, staged: dict, mid: str,
-               volume: float, comp: dict | None, level: float, take: dict, backend: str, replace_ops, char_times_of
+               comp: dict | None, level: float, take: dict, backend: str, replace_ops, char_times_of
                ) -> dict:
         pdir = self._store.project_dir(ctl.pid)
         project = self._store.get(ctl.pid)  # as it is now: it may have changed during the synthesis
@@ -493,7 +472,7 @@ class VoiceRepair:
         times = char_times_of(self._media(), pdir / staged["file"], text)
         if times is not None:
             item["charTimes"] = times
-        clip = {"id": new_id("a"), "mediaId": mid, "name": label, "start": plan.start, "volume": round(volume, 4),
+        clip = {"id": new_id("a"), "mediaId": mid, "name": label, "start": plan.start, "volume": round(level, 4),
                 "captionId": caption_id, **({"comp": comp} if comp else {})}
         ops = [*replace_ops(project, caption_id), *cast_ops, *plan.ops, {"op": "media.add", "media": item},
                {"op": "audio.add", "item": clip}]

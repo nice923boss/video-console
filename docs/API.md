@@ -522,7 +522,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `lyrics` | 歌詞對齊（KTV，6.3 節） | `{"text": 歌詞, "language"}`，不需要 `shotId` |
 | `export` | 輸出影片 | 見第 7 節 |
 | `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改匯出資料夾設定，相對路徑 400），省略時存到匯出資料夾 |
-| `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字放到配音軌；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
+| `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字放到配音軌（片段 `volume` 等於這段原聲修正前的音量，壓縮器設定一併沿用，不做響度比對）；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
 | `image`、`video` | ComfyUI 或雲端生成 | 依工作流程設定。`image` 可帶 `chainVideo: true`（完成後接著生影片）與 `chainUpscale: true`（先用 ComfyUI 放大範本放大，放大後的圖片成為鏡頭圖片再生影片，只在 `chainVideo` 時有效） |
 | `upscale`、`upscalevideo` | 放大 | 需要 video2x |
 | `kenburns` | 圖片推拉 | |
