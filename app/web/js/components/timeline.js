@@ -74,6 +74,9 @@ const TRACK_SCALES = [0.75, 1, 1.25, 1.5, 2];
 const isBool = (v) => typeof v === "boolean";
 const validPps = (v) => typeof v === "number" && v >= PPS_MIN && v <= PPS_MAX;
 const validScale = (v) => TRACK_SCALES.includes(v);
+// Where the lanes were scrolled to, per project ({time at the left edge, top}), so going to another page and back
+// (分鏡, 素材) opens the timeline where it was left instead of at 0.
+const lastView = new Map();
 
 function addCaption() {
   const start = round(clock.time, 3);
@@ -327,6 +330,37 @@ export function Timeline({ project, clips, hotkeys = true }) {
     ro.observe(sc);
     return () => ro.disconnect();
   }, []);
+
+  // Back on the page: the lanes where they were left; a project not seen yet this session shows the playhead.
+  // Waits for the width, as the lanes are only as long as the sequence until then and would cut a scroll near the end.
+  const restoreRef = useRef(lastView.get(project.id) || "head");
+  useLayoutEffect(() => {
+    const sc = scrollRef.current;
+    const v = restoreRef.current;
+    if (!viewW || !v) return;
+    restoreRef.current = null;
+    if (v === "head") {
+      reveal(clock.time, sc);
+    } else {
+      sc.scrollLeft = v.time * ppsRef.current;
+      sc.scrollTop = v.top;
+    }
+    placeHead();
+  }, [viewW]);
+  // Saved on every scroll and once more on leaving the page, as a hidden window may not have sent the last scroll event yet.
+  const saveView = (sc) => {
+    if (sc && sc.isConnected && !restoreRef.current) {
+      lastView.set(dataRef.current.project.id, { time: sc.scrollLeft / ppsRef.current, top: sc.scrollTop });
+    }
+  };
+  useLayoutEffect(() => {
+    const sc = scrollRef.current;
+    return () => saveView(sc);
+  }, []);
+  const onScroll = () => {
+    saveView(scrollRef.current);
+    placeHead();
+  };
 
   useLayoutEffect(() => {
     const sc = scrollRef.current;
@@ -748,7 +782,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
       <${IconButton} icon="zoom-in" size=${16} title=${`放大${keyHint("edit.zoomIn")}`} disabled=${pps >= PPS_MAX} onClick=${() => zoomTo(pps * ZOOM_STEP)} />
       <${IconButton} icon="expand" size=${16} title=${`符合視窗寬度${keyHint("edit.zoomFit")}`} onClick=${fit} />
     </div>
-    <div class="tl-scroll" ref=${scrollRef} onWheel=${onWheel} onScroll=${placeHead}>
+    <div class="tl-scroll" ref=${scrollRef} onWheel=${onWheel} onScroll=${onScroll}>
       <div class="tl-canvas" style=${`width:${LABEL_W + contentW}px;--label-w:${LABEL_W}px`} onPointerDownCapture=${watch ? watchDown : onCanvasDown}
         onClickCapture=${watch ? watchBlock : null} onContextMenuCapture=${watch ? watchBlock : null}
         onContextMenu=${watch ? null : (e) => shyCtl.labelMenu(e) || timelineMenu(e, () => dataRef.current)}>
