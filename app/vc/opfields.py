@@ -314,7 +314,8 @@ def _pip(v: Any) -> dict | None:
 
 def _parked(v: Any) -> dict:
     """Items a shot took along when it left the sequence (linked.py), timed from the shot's start."""
-    lists = {"captions": CAPTION_FIELDS, "audio": AUDIO_FIELDS, "overlays": OVERLAY_FIELDS, "adjustments": ADJUST_FIELDS}
+    lists = {"captions": CAPTION_FIELDS, "audio": AUDIO_FIELDS, "overlays": OVERLAY_FIELDS, "adjustments": ADJUST_FIELDS,
+             "markers": MARKER_FIELDS}
     if not isinstance(v, dict) or any(k not in lists for k in v):
         raise AppError("收起的項目格式不正確")
     out: dict[str, list] = {}

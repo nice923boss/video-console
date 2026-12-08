@@ -768,7 +768,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
       <${IconButton} icon="magnet" size=${16} active=${snapOn}
         title=${`${snapOn ? "磁吸對齊：開，拖曳時按住 Alt 暫停" : "磁吸對齊：關"}${keyHint("edit.snap")}`} onClick=${() => setSnapOn(!snapOn)} />
       <${IconButton} icon="link" size=${16} active=${linkOn}
-        title=${`${linkOn ? "連動上下軌：開，鏡頭移動或改長度時，字幕、上層畫面、音樂、音效跟著移動" : "連動上下軌：關"}${keyHint("edit.link")}`}
+        title=${`${linkOn ? "連動上下軌：開，鏡頭移動或改長度時，字幕、上層畫面、音樂、音效、標記跟著移動" : "連動上下軌：關"}${keyHint("edit.link")}`}
         onClick=${() => setLinkOn(!linkOn)} />
       <${IconButton} icon="range-x" size=${16} title=${`清除區域（入點、出點）${keyHint("edit.clearRange")}`}
         disabled=${!editRange} onClick=${clearRange} />`}

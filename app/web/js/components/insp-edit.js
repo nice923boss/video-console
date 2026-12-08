@@ -63,7 +63,7 @@ function SequenceSection({ shot, clip, position, total }) {
   return html`<${Section} title="輸出序列" icon="rows">
     <${Toggle} checked=${inSeq} label="放入輸出序列" hint="關掉後預覽與匯出都會跳過這個鏡頭，生成結果仍會保留"
       onChange=${(v) => updateShot(shot.id, { inSequence: v }, { label: v ? "放入序列" : "移出序列" })} />
-    ${held > 0 && html`<${Hint}>${held} 個字幕、音訊與畫面隨鏡頭收起，放回序列時回到鏡頭上的原位。<//>`}
+    ${held > 0 && html`<${Hint}>${held} 個字幕、音訊、畫面與標記隨鏡頭收起，放回序列時回到鏡頭上的原位。<//>`}
     ${clip && html`<div class="seq-pos">
       <div class="seq-pos-text">
         <span class="dim">第 ${position} 段，共 ${total} 段</span>

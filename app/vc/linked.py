@@ -10,7 +10,7 @@ them, any other stays whole. Their keyframes follow the picture, so a dip under 
 over cut picture (a deleted shot, a trimmed-off part) drop out and the rest close up, keys after added picture
 (a longer shot, an inserted one) move back while the added stretch holds the value where it went in. When the
 shots change order the keyframes stay put. Items the batch itself changed, and soundtrack clips fixed to the
-timeline, are left alone.
+timeline, are left alone. Timeline markers follow the clip under them too, and one on a deleted shot goes.
 
 A shot taken out of the sequence takes the items lying wholly on it along: they leave the project's
 lists and wait in the shot's "parked" field, timed from the shot's start, until it comes back.
@@ -324,6 +324,8 @@ def _restore_ops(project: dict, clips: list[dict]) -> list[dict]:
                 if key == "captions" and item.get("track") and item["track"] not in caption_tracks:
                     item = {**item, "track": None}  # its row was deleted meanwhile: back on the main row
                 ops.append({"op": f"{name}.add", "item": _moved(item, clip["start"])})
+        for item in parked.get("markers") or []:
+            ops.append({"op": "marker.add", "item": _moved(item, clip["start"])})
         ops.append({"op": "shot.update", "id": clip["shot"]["id"], "patch": {}, "unset": ["parked"]})
     return ops
 
@@ -465,6 +467,22 @@ def follow_ops(before: dict, after: dict, shift: bool = True) -> list[dict]:
                     patch["keyframes"] = keys
             if patch:
                 ops.append({"op": f"{name}.update", "id": item["id"], "patch": patch})
+    old_marks = {m["id"]: float(m.get("start") or 0.0) for m in before.get("markers") or []}
+    for mark in after.get("markers") or []:
+        start = float(mark.get("start") or 0.0)
+        if old_marks.get(mark["id"]) != start:
+            continue
+        # A marker belongs to the clip under it (one on a cut, to the clip starting there), as _clip_at counts.
+        if any(a <= start + 1e-6 and start < b - 1e-6 for a, b in gone):
+            ops.append({"op": "marker.delete", "id": mark["id"]})
+            continue
+        clip = _owner(old_clips, taken_out, start, start) if taken_out else None
+        if clip:
+            park(clip, "markers", "marker", mark)
+            continue
+        d = _shift(old_clips, new_clips, start)
+        if abs(d) > EPS:
+            ops.append({"op": "marker.update", "id": mark["id"], "patch": {"start": round(max(0.0, start + d), 3)}})
     for sid, lists in parked.items():
         ops.append({"op": "shot.update", "id": sid, "patch": {"parked": lists}})
     return ops

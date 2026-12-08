@@ -215,7 +215,7 @@ async function runCutRange(mode, type, ids, range) {
     const ok = await confirmDialog({
       title: `剪掉 ${fmtTime(range.in)} 到 ${fmtTime(range.out)} 的畫面？`,
       message: `所有軌道在區域入點與出點分割，再刪掉區域內的鏡頭；${readPref(LINK_PREF, true, (v) => typeof v === "boolean")
-        ? "鏡頭上方的字幕、音訊與上層畫面跟著刪除，後面往前補，" : ""}${undoKeyText()}可以一次復原。`,
+        ? "鏡頭上方的字幕、音訊、上層畫面與標記跟著刪除，後面往前補，" : ""}${undoKeyText()}可以一次復原。`,
       confirmLabel: "剪掉",
       danger: true,
     });
