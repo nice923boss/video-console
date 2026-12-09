@@ -77,6 +77,45 @@ VC 也會自動找系統 PATH、imageio-ffmpeg 套件、WinGet 與 Scoop 安裝�
 
 4. 再跑一次步驟 2 的 `status`，語音轉字幕要顯示「就緒」（cuda 與 model 都 OK；mfa 沒裝時顯示 NG 不影響使用）。
 
+## 步驟 4B：AI 配音（選用，字幕配音與「用講師原聲修正」需要）
+
+本機 AI 配音用的是另一個開源專案 **Audio8Voice**：https://github.com/nice923boss/Audio8Voice
+
+需求：NVIDIA 顯示卡（只跑 CUDA，沒有 CPU 模式）、Python 3.12、ffmpeg 在 PATH 裡。VC「一鍵安裝」的 ffmpeg 放在 VC 的 `data/tools/`，Audio8Voice 找不到；PATH 沒有 ffmpeg 時，經使用者同意後執行 `winget install Gyan.FFmpeg`，裝完重開終端機。
+
+1. 在 VC 資料夾的**上一層**下載，讓兩個資料夾在同一層，例如 `D:\Tools\Video Console` 與 `D:\Tools\Audio8Voice`：
+
+   ```bash
+   git clone https://github.com/nice923boss/Audio8Voice.git
+   ```
+
+   沒有 git 時，請使用者在 GitHub 頁面按 Code › Download ZIP，解壓縮後把資料夾改名成 `Audio8Voice`。放別處時 VC 不會自動啟動它，使用者每次要先自己執行它的 `start.bat`。
+2. 在 Audio8Voice 資料夾安裝 PyTorch（CUDA 版）與相依套件，再下載模型（約 2.4 GB）。套件裝在 Python 3.12 本身，不用虛擬環境：
+
+   ```bash
+   py -3.12 -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+   ```
+
+   ```bash
+   py -3.12 -m pip install -r requirements.txt
+   ```
+
+   ```bash
+   py -3.12 download_model.py
+   ```
+
+   Whisper large-v3（約 3 GB）會在第一次轉錄參考音時自動下載。
+3. 執行 Audio8Voice 資料夾裡的 `start.bat` 一次：第一次會建立啟動器 `pythonw_audio8voice.exe`，VC 要有它才能自動啟動 Audio8Voice。等視窗的狀態顯示「就緒」。
+4. 確認 VC 連得到：
+
+   ```python
+   import sys; sys.path.insert(0, r"<VC 資料夾>\tools")
+   from vc_client import VC
+   print(VC().get("/api/voice/status"))
+   ```
+
+   Audio8Voice 開著時要有 `"online": True` 與 `"ready": True`；關著時 `"launchable": True` 代表 VC 需要配音時會自動啟動它。
+
 ## 步驟 5：讓 Claude 記得 VC 在哪裡
 
 1. 設定使用者環境變數 `VC_ROOT`，SKILL 腳本與 `vc_client.py` 會用它找 VC：

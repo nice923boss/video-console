@@ -241,7 +241,7 @@
 | 125 | 執行檔沒有數位簽章 | 沒有程式碼簽章憑證 | 第一次開啟會被 SmartScreen 攔下；部分防毒軟體可能誤判 PyInstaller 執行檔 | 有憑證時在 `packaging/build_exe.py` 加簽章步驟 | 黃政文決定 |
 | 126 | ~~依賴下載沒有斷點續傳與替代來源~~（已解決） | 2026-10-25 下載中斷時保留已下載的部分，下次從斷點接著下載；每個元件有多個來源，一個失敗換下一個（IN-03） | 限制見 #350 | 不處理 | 不適用 |
 | 127 | ~~依賴版本寫死~~（已解決） | 2026-10-25 版本清單改放 `app/vc/deps.json`，設定頁「檢查新版本」讀 GitHub 儲存庫上的同名檔案，較新就提供更新（IN-05） | 限制見 #351 | 不處理 | 不適用 |
-| 128 | AI 配音要另外的 Audio8Voice | Audio8Voice 是作者另外的本機語音合成程式，不在這個儲存庫，目前沒有公開下載 | 其他使用者無法使用配音，其餘功能不受影響 | Audio8Voice 公開或改接其他語音合成服務時 | 黃政文決定 |
+| 128 | ~~AI 配音要另外的 Audio8Voice，目前沒有公開下載~~（已解決） | 2026-12-09 Audio8Voice 以 Apache-2.0 授權開源於 https://github.com/nice923boss/Audio8Voice ，README「搭配工具」與 docs/CLAUDE_SETUP.md 步驟 4B 加上 git clone 安裝 | 仍需要 NVIDIA 顯示卡（只走 CUDA），沒有 NVIDIA 顯示卡的電腦無法用 Audio8Voice 配音，可改用 VoAI 雲端聲音；其餘功能不受影響 | 不處理 | 不適用 |
 
 ## 原聲音軌與語音轉字幕（Speech-to-subtitle）
 

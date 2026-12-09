@@ -86,6 +86,31 @@
 
 ![語音轉字幕設定](docs/images/engines-stt.png)
 
+## 搭配工具：Audio8Voice AI 配音
+
+[**Audio8Voice**](https://github.com/nice923boss/Audio8Voice) 是作者另一個開源專案（Apache-2.0），Windows 本機的繁體中文仿聲（零樣本聲音克隆）桌面工具。Video Console 字幕配音的本機引擎就是它，字幕屬性的「用講師原聲修正」也是呼叫它合成；它也可以單獨開視窗，貼上文字合成後試聽或另存 WAV。
+
+- 用 Edge0 的 Audio8 TTS Preview 0.6B 模型（Apache-2.0），給一段參考音就用那個聲音朗讀。Audio8Voice 不是 Edge0 的官方專案。
+- 參考音可以匯入音檔、影片或直接錄音，由 Whisper large-v3 自動轉錄逐字稿，可以修改。
+- 在 Audio8Voice 存的角色預設（聲音加語速），可以在 Video Console 人物表按「從角色預設新增」直接套用。
+- 本機 API 只接受 `127.0.0.1:18301` 的連線。Video Console 替每句字幕指定聲音與語速；「用講師原聲修正」會把影片裡講師的原聲匯入成一個新聲音。
+- 需要 NVIDIA 顯示卡（只走 CUDA，沒有 CPU 模式）、Python 3.12 與 ffmpeg。ffmpeg 要在 PATH 裡：Video Console「一鍵安裝」的 ffmpeg 放在它自己的 `data/tools`，Audio8Voice 用不到。模型約 2.4 GB，由它的 `download_model.py` 下載；Whisper large-v3（約 3 GB）在第一次轉錄時自動下載。
+- 只克隆自己的聲音，或已經取得本人同意的聲音。
+
+搭配 Video Console 的設定方式：
+
+1. 把 Audio8Voice 下載到和 Video Console 同一層的資料夾，例如 `D:\Tools\Video Console` 旁邊的 `D:\Tools\Audio8Voice`：
+
+   ```bash
+   git clone https://github.com/nice923boss/Audio8Voice.git
+   ```
+
+   不用 git 的話，在 GitHub 頁面按 **Code › Download ZIP** 解壓縮，資料夾名稱改成 `Audio8Voice`。
+2. 照 Audio8Voice 的 README 安裝 PyTorch、相依套件並下載模型，再執行一次 `start.bat`，確認視窗能開、模型載入完成。第一次執行會建立啟動器 `pythonw_audio8voice.exe`，Video Console 要有它才能自動啟動 Audio8Voice。
+3. 回到 Video Console「引擎」頁「配音」分頁，服務位址維持預設 `http://127.0.0.1:18301`，按「測試連線」。
+
+之後 Audio8Voice 沒開著時，開人物表或生成配音會自動從同一層的資料夾啟動它，等模型載入完再開始。放在其他位置時不會自動啟動，要先自己執行它的 `start.bat`。
+
 ## 需求
 
 | 項目 | 說明 |
@@ -97,6 +122,7 @@
 | Video2X（選用） | 把 ComfyUI 生的 480P 影片放大到 1080P。在 APP 內安裝 6.4 版可攜版（約 197 MB），或沿用裝在 `C:\Program Files\Video2X Qt6` 的版本 |
 | Gyroflow（選用） | 用相機原始檔的陀螺儀資料防抖（Sony FX6 MXF 實測過）。在 APP 內安裝 1.6.3 版可攜版（約 47 MB），或沿用裝在 `C:\Program Files\Gyroflow` 的版本；GPL-3.0，APP 只呼叫它的命令列 |
 | Speech-to-subtitle（選用） | 影片原聲轉字幕，需要 NVIDIA 顯示卡。另一個開源專案，安裝方式見上方「搭配工具」 |
+| Audio8Voice（選用） | 字幕 AI 配音與用講師原聲修正，需要 NVIDIA 顯示卡。另一個開源專案，安裝方式見上方「搭配工具」 |
 | Python（只有從原始碼執行才需要） | 3.10 以上（安裝時勾選 Add python.exe to PATH）；降噪、去回音另需 numpy，自動曝光偵測人物另需 opencv-python-headless，AI 助理讀 PDF 另需 pymupdf，`安裝相依套件.bat` 會裝 |
 
 ## 安裝與啟動
@@ -180,7 +206,7 @@ Google 在 2026-10-22 停用 Gemini API 上的所有 Veo 模型，原本的「Go
 
 ### AI 配音（選用）
 
-字幕的配音由 Audio8Voice 產生：這是作者另外寫的本機語音合成程式，不在這個儲存庫裡，要另外安裝並先開著。沒有 Audio8Voice 時，配音以外的功能照常可用。
+字幕的配音由 [Audio8Voice](https://github.com/nice923boss/Audio8Voice) 產生：這是作者另外寫的本機語音合成程式（仿聲，需要 NVIDIA 顯示卡），已開源，下載與安裝見上方「搭配工具」。放在和 Video Console 同一層的資料夾時，需要配音會自動啟動它。沒有 Audio8Voice 時，配音以外的功能照常可用。
 
 1. 「引擎」頁「配音」分頁填服務位址（預設 `http://127.0.0.1:18301`），按「測試連線」。
 2. 剪輯頁時間軸工具列按「人物表」，新增旁白或角色，替每個人物挑一個 Audio8Voice 聲音，調語速與音量。按「從角色預設新增」或聲音欄旁的星光圖示，可以直接套用 Audio8Voice 的角色預設（聲音加語速）；角色預設要先在 Audio8Voice 視窗按「存成預設…」建立。
