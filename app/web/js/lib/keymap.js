@@ -32,13 +32,13 @@ const BUILT_IN = [
   cmd("edit", "edit.reverse", "倒著播放", ["j"], ["j", "shift+space"]),
   cmd("edit", "edit.stop", "停止", [], ["k"]),
   cmd("edit", "edit.forward", "往前播放", ["l"]),
-  // D F G H in a row on the home row: back 10, back 1, forward 1, forward 10 frames.
-  cmd("edit", "edit.prevFrame", "前一格", ["arrowleft", "f"]),
-  cmd("edit", "edit.nextFrame", "後一格", ["arrowright", "g"]),
+  // Ctrl with the four arrows steps frames: left and right one, up and down ten (up is back, like the edit points).
+  cmd("edit", "edit.prevFrame", "前一格", ["arrowleft", "mod+arrowleft"]),
+  cmd("edit", "edit.nextFrame", "後一格", ["arrowright", "mod+arrowright"]),
   cmd("edit", "edit.back1s", "倒退 1 秒", ["shift+arrowleft"], []),
   cmd("edit", "edit.fwd1s", "前進 1 秒", ["shift+arrowright"], []),
-  cmd("edit", "edit.back10f", "倒退 10 格", ["d"], ["shift+arrowleft", "d"]),
-  cmd("edit", "edit.fwd10f", "前進 10 格", ["h"], ["shift+arrowright", "h"]),
+  cmd("edit", "edit.back10f", "倒退 10 格", ["mod+arrowup"], ["shift+arrowleft", "mod+arrowup"]),
+  cmd("edit", "edit.fwd10f", "前進 10 格", ["mod+arrowdown"], ["shift+arrowright", "mod+arrowdown"]),
   cmd("edit", "edit.prevEdit", "上一個剪接點（有選取片段時在它的軌道，沒有時在畫面軌）", ["arrowup"], ["arrowup", ";"]),
   cmd("edit", "edit.nextEdit", "下一個剪接點（有選取片段時在它的軌道，沒有時在畫面軌）", ["arrowdown"], ["arrowdown", "'"]),
   cmd("edit", "edit.prevCaption", "跳到上一個字幕邊緣（字幕的開頭或結尾）", ["shift+arrowup"]),
