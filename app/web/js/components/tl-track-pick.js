@@ -1,11 +1,12 @@
 // The keys that select by track at the playhead (lib/keymap.js "edit.pick*" and "edit.trackUp/Down"): 1 字幕,
 // 2 上層軌, 3 畫面, 4 聲音, pressed again for the next row of that kind; Alt+↑ and Alt+↓ the clip under the playhead
-// on the nearest row above or below. The rows and the picking are lib/track-select.js. A caption picked by 1 hands the
-// keys to its text box on the right, where Esc hands them back (views/edit.js).
+// on the nearest row above or below, Alt+↓ from the top row with nothing selected. The rows and the picking are
+// lib/track-select.js. A caption picked by 1 hands the keys to its text box on the right, where Esc hands them back
+// (views/edit.js).
 import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { focusShot } from "../lib/actions.js";
-import { trackRows, selRow, pickGroup, stepRow } from "../lib/track-select.js";
+import { trackRows, selRow, pickGroup, stepRow, stepFrom } from "../lib/track-select.js";
 import { readPref } from "../lib/prefs.js";
 import { SHY_PREF, validShyPrefs, shyOf, unfoldedRows } from "../lib/shy.js";
 import { toast } from "./toast.js";
@@ -77,9 +78,9 @@ export function selectedRow(project, clips, sel) {
   return rows[selRow(rows, sel, lastRow)] || null;
 }
 
-// dir: -1 the row above, 1 the row below.
+// dir: -1 the row above, 1 the row below. The text cursor stays where it is, unlike 1 on a caption.
 export function stepTrack(project, clips, sel, dir) {
   const rows = rowsInSight(project, clips);
-  const hit = stepRow(rows, selRow(rows, sel, lastRow), dir, clock.time);
+  const hit = stepRow(rows, stepFrom(rows, sel, dir, lastRow), dir, clock.time);
   return hit ? select(hit) : warn(`${dir < 0 ? "上方" : "下方"}的軌道在播放頭位置都沒有片段`);
 }

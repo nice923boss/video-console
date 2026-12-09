@@ -102,6 +102,10 @@ export function selRow(rows, sel, last = null) {
   return rows.findIndex(has);
 }
 
+// The row Alt+↑ (dir -1) / Alt+↓ (dir 1) step from: the selection's. With nothing selected ↓ starts at the top row
+// (-1) and ↑ above the picture row, whose shot the timeline still shows as selected.
+export const stepFrom = (rows, sel, dir, last = null) => (sel || dir < 0 ? selRow(rows, sel, last) : -1);
+
 // 1 to 4: the first row of `group` with a clip under t, starting after row `from` when that row is in the group
 // (so pressing the key again goes on to the group's next row, round to the first). {row, item} or null.
 export function pickGroup(rows, group, t, from) {

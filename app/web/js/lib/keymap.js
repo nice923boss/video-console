@@ -145,7 +145,7 @@ const BUILT_IN = [
   cmd("edit", "edit.pickVideo", "選取播放頭位置的鏡頭（畫面軌）", ["3"]),
   cmd("edit", "edit.pickAudio", "選取播放頭位置的聲音片段（原聲、配音、音訊；再按換下一條）", ["4"]),
   cmd("edit", "edit.trackUp", "改選上方軌道在播放頭位置的片段", ["alt+arrowup"]),
-  cmd("edit", "edit.trackDown", "改選下方軌道在播放頭位置的片段", ["alt+arrowdown"]),
+  cmd("edit", "edit.trackDown", "改選下方軌道在播放頭位置的片段（沒有選取時從最上面一條開始）", ["alt+arrowdown"]),
 
   cmd("board", "board.add", "新增鏡頭", ["n"]),
   cmd("board", "board.image", "選取的鏡頭生圖", ["g"]),
