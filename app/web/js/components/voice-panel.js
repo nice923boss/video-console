@@ -9,6 +9,7 @@ import { clock } from "../lib/clock.js";
 import { clamp, fmtSeconds, round } from "../lib/format.js";
 import { audioLength, audioSpeed } from "../lib/sequence.js";
 import { DEFAULT_DENOISE, DEFAULT_DEREVERB, MAX_SAMPLE, passParams } from "../lib/voice-mix.js";
+import { playsLast, showsBusy } from "../lib/voice-stems.js";
 import { Field, Slider, Segmented, Toggle, Section, Button, Spinner } from "./ui.js";
 import { Icon } from "./icons.js";
 import { CompSection } from "./comp-panel.js";
@@ -38,6 +39,27 @@ function noiseSample(item, media, range) {
   return { at: round(src(clock.time), 3) };
 }
 
+// What the preview plays of the clip, under the first control of its pass (取樣雜訊, else 去回音, else 聲道): how far
+// the pass got while it runs and what plays meanwhile, then that the processed sound plays (or what 預覽試聽 picked).
+function StemsStatus({ entry, mode }) {
+  if (!entry || !entry.what) return null;
+  const meanwhile = playsLast(entry) ? "上次處理好的聲音" : "原音";
+  if (showsBusy(entry)) {
+    const done = entry.progress == null ? "" : ` ${pct(entry.progress)}`;
+    return html`<div class="insp-hint voice-status" role="status"><${Spinner} size=${14} />
+      <span>${entry.what}處理中${done}，現在聽到的是${meanwhile}</span></div>`;
+  }
+  if (!entry.busy && entry.error) {
+    return html`<div class="insp-hint warn-text" role="status"><${Icon} name="alert" size=${14} />
+      <span>${entry.what}處理失敗：${entry.error}。現在聽到的是${meanwhile}</span></div>`;
+  }
+  if (!entry.stems) return null;
+  const now = mode === "dry" ? "原音（預覽試聽選了原音）"
+    : mode === "delta" ? "被移除的聲音（預覽試聽選了只聽被移除的）" : "處理後的聲音";
+  return html`<div class="insp-hint voice-status is-done" role="status"><${Icon} name="check" size=${14} />
+    <span>已套用${entry.what}，現在聽到的是${now}</span></div>`;
+}
+
 function channelLabel(streams, stream, index) {
   if (streams.length > 1) return `音軌 ${stream.stream + 1}・聲道 ${index + 1}`;
   if (stream.channels.length === 2) return `聲道 ${index + 1}（${index ? "右" : "左"}）`;
@@ -58,7 +80,7 @@ function ChannelRow({ label, on, onPick, children }) {
 }
 
 // Every channel of the clip's file with its level over the clip; picking one plays only that channel.
-function ChannelSection({ pid, item, media, op }) {
+function ChannelSection({ pid, item, media, op, status }) {
   const key = JSON.stringify([pid, item.id, media.file, item.in ?? 0, item.out ?? null]);
   const [got, setGot] = useState({ key: "", streams: null, error: "" });
   useEffect(() => {
@@ -103,11 +125,12 @@ function ChannelSection({ pid, item, media, op }) {
   }
   return html`<${Section} title="聲道" icon="rows" collapsible id="voice-channel">
     ${body}
+    ${status}
     <div class="insp-hint">只選一個聲道時，其他聲道不播放也不匯出，降噪與去回音只處理這個聲道；選的聲道放在左右正中央。</div>
   <//>`;
 }
 
-function DenoiseSection({ pid, item, media, op }) {
+function DenoiseSection({ pid, item, media, op, status }) {
   const dn = { ...DEFAULT_DENOISE, ...(item.denoise || {}), on: !!(item.denoise && item.denoise.on) };
   const set = (patch, label) => update(op, item.id, { denoise: { ...dn, ...patch } }, label);
   const [taking, setTaking] = useState(false);
@@ -140,6 +163,7 @@ function DenoiseSection({ pid, item, media, op }) {
         title="從播放頭往後找最近的空檔當雜訊樣本（最長 1 秒，碰到人聲就停；往後 10 秒內沒有就往前找）；時間軸上有 I、O 標記且落在這段音訊上時，改用標記的範圍">${s ? "重新取樣雜訊" : "取樣雜訊"}<//>
       ${s && html`<span class="dim mono">檔案內 ${fmtSeconds(s.from, 2)}～${fmtSeconds(s.to, 2)}</span>`}
     </div>
+    ${status}
     <div class="insp-hint">把播放頭停在要取樣的附近再按：從播放頭往後找最近一段 0.25 秒以上、只有雜音的空檔（10 秒內找不到就往前找），取最長 1 秒，碰到人聲前就停；無聲（數位靜音）的地方不取。也可以先用 I、O 在時間軸標出一段雜音（0.25 到 10 秒）。</div>
     <${Field} label="強度（Strength）" hint="最多壓低雜音 30 dB">
       <${Slider} value=${dn.strength} min=${0} max=${1} step=${0.01} format=${pct} disabled=${off}
@@ -154,7 +178,7 @@ function DenoiseSection({ pid, item, media, op }) {
   <//>`;
 }
 
-function EchoSection({ item, op }) {
+function EchoSection({ item, op, status }) {
   const dr = { ...DEFAULT_DEREVERB, ...(item.dereverb || {}), on: !!(item.dereverb && item.dereverb.on) };
   const set = (patch, label) => update(op, item.id, { dereverb: { ...dr, ...patch } }, label);
   const off = !dr.on;
@@ -165,6 +189,7 @@ function EchoSection({ item, op }) {
   return html`<${Section} title="去回音" icon="activity" collapsible id="voice-dereverb">
     <${Toggle} checked=${dr.on} label="開啟去回音" hint="不需要取樣，從聲音本身估計房間的殘響"
       onChange=${(on) => set({ on }, on ? "開啟去回音" : "關閉去回音")} />
+    ${status}
     ${slider("strength", "強度（Strength）", pct)}
     ${slider("dryness", "乾度（Dryness）", pct)}
     ${slider("release", "釋放（Release）", (v) => `${Math.round(10 * 40 ** v)} ms`)}
@@ -180,17 +205,17 @@ export function VoicePanel({ project, item, media, op = "audio.update" }) {
   const mode = useStore((s) => (s.voiceMonitor && s.voiceMonitor.id === item.id ? s.voiceMonitor.mode : "fx"));
   useEffect(() => () => setState((s) => (s.voiceMonitor && s.voiceMonitor.id === item.id ? { voiceMonitor: null } : null)),
     [item.id]);
-  const active = !!passParams(item);
+  const p = passParams(item);
+  const active = !!p;
+  const at = !p ? "" : p.sample ? "denoise" : p.echo ? "echo" : "channel";
+  const status = html`<${StemsStatus} entry=${entry} mode=${mode} />`;
   return html`
-    <${ChannelSection} pid=${project.id} item=${item} media=${media} op=${op} />
-    <${DenoiseSection} pid=${project.id} item=${item} media=${media} op=${op} />
-    <${EchoSection} item=${item} op=${op} />
+    <${ChannelSection} pid=${project.id} item=${item} media=${media} op=${op} status=${at === "channel" && status} />
+    <${DenoiseSection} pid=${project.id} item=${item} media=${media} op=${op} status=${at === "denoise" && status} />
+    <${EchoSection} item=${item} op=${op} status=${at === "echo" && status} />
     <${CompSection} item=${item} op=${op} />
     ${active && html`<${Field} label="預覽試聽" hint="原音是處理前的聲音，沒有補償音量差；只聽被移除的，用來檢查有沒有削到人聲">
       <${Segmented} size="sm" value=${mode} options=${MODES} onChange=${(m) => setState({ voiceMonitor: { id: item.id, mode: m } })} />
     <//>`}
-    ${active && entry && entry.busy && html`<div class="insp-hint"><${Spinner} size=${14} />正在處理降噪／去回音，完成前預覽播放原本的聲音。</div>`}
-    ${active && entry && !entry.busy && entry.error && html`<div class="insp-hint warn-text">
-      <${Icon} name="alert" size=${14} />處理失敗：${entry.error}</div>`}
   `;
 }

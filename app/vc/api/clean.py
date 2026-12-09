@@ -34,10 +34,17 @@ def register(router: Router, app: App) -> None:
     def voice_clean(req: Request) -> dict:
         """{id}: the stems of the noise reduction / echo remover of an audio clip (or of a shot's own sound, by
         the shot's id), running the pass when none cover it as it is now: {"stems": {file, from, to} or None}.
-        A newer request for the same id stops this one (499)."""
+        While the pass runs, "voice-clean" events {pid, id, progress (0 to 1)} tell how far it got. A newer
+        request for the same id stops this one (499)."""
         pid = req.params["pid"]
         project, item = audio_item(pid, req)
-        stems = ensure_stems(app.media(), project, store.project_dir(pid), item, claim(f"{pid}/{item['id']}"))
+        stale = claim(f"{pid}/{item['id']}")
+
+        def progress(frac: float) -> None:
+            if not stale():
+                app.bus.publish("voice-clean", {"pid": pid, "id": item["id"], "progress": round(frac, 3)})
+
+        stems = ensure_stems(app.media(), project, store.project_dir(pid), item, stale, progress)
         return {"stems": stems}
 
     @router.route("POST", "/api/projects/{pid}/voice-channels")

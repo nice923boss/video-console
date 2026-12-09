@@ -4,6 +4,7 @@ import { getState, setState } from "./store.js";
 import { applyTheme } from "./theme.js";
 import { handleNotify } from "./notify.js";
 import { bootstrap, pruneSelection } from "./actions.js";
+import { stemsProgress } from "./voice-stems.js";
 import { toast } from "../components/toast.js";
 
 let source = null;
@@ -64,6 +65,7 @@ const HANDLERS = {
   system: (data) => data && setState({ system: data }),
   costs: (data) => data && setState({ costs: data }),
   chat: (data) => data && window.dispatchEvent(new CustomEvent("vc-chat", { detail: data })), // components/chat-panel.js
+  "voice-clean": (data) => data && stemsProgress(data), // a pass's progress, lib/voice-stems.js
 };
 
 function onMessage(e) {

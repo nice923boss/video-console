@@ -11,7 +11,7 @@ import { sequenceDuration, clipIndexAt } from "../lib/sequence.js";
 import { ops, saveSettings, updateProject } from "../lib/actions.js";
 import { api } from "../lib/api.js";
 import { legacySize, resolveStyle, usesStyle, dragScope, moveOps } from "../lib/caption-style.js";
-import { requestStems } from "../lib/voice-stems.js";
+import { busyNote, requestStems } from "../lib/voice-stems.js";
 import { wakeMix } from "../lib/audio-mix.js";
 import { speedKey, speedCopy } from "../lib/audio-sched.js";
 import { editPointFrom } from "../lib/track-select.js";
@@ -20,7 +20,7 @@ import { seekShown } from "./tl-view.js";
 import { createEngine } from "./player-engine.js";
 import { MiniMeter } from "./audio-meter.js";
 import { Icon } from "./icons.js";
-import { IconButton, Slider } from "./ui.js";
+import { IconButton, Slider, Spinner } from "./ui.js";
 import { openMenu } from "./overlay.js";
 import { toast, toastError } from "./toast.js";
 
@@ -259,6 +259,7 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
   const solo = useStore((s) => (s.solo && s.solo.pid === s.pid ? s.solo.keys : null));
   const voiceStems = useStore((s) => s.voiceStems);
   const voiceMonitor = useStore((s) => s.voiceMonitor);
+  const voiceNote = busyNote(voiceStems); // passes still running, in the picture's corner: the source plays meanwhile
   const [shown, setShown] = usePref("vc.player.view", DEFAULT_VIEW, validView);
   // Safe area and thirds live in settings (ui.safeArea / ui.thirds); only the captions switch is per browser.
   const safe = useStore((s) => !!(s.settings && s.settings.ui && s.settings.ui.safeArea));
@@ -499,6 +500,7 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
           <i class="pl-safe-action"></i><i class="pl-safe-title"></i><i class="pl-thirds"></i>
           <i class="pl-compare"><b>調色前</b><b>調色後</b></i>
         </div>
+        ${voiceNote && html`<div class="pl-voice-busy" role="status"><${Spinner} size=${12} />${voiceNote}</div>`}
         ${!clips.length && html`<div class="pl-empty">
           <${Icon} name="film" size=${28} />
           <b>序列中還沒有鏡頭</b>

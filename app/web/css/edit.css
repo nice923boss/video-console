@@ -248,6 +248,25 @@
 .pl-empty > b { color: var(--on-media); font-size: calc(14px * var(--text-scale)); }
 .pl-empty > span { max-width: 340px; }
 
+/* A 降噪 / 去回音 pass still running (lib/voice-stems.js busyNote): over the picture, never in the way of a click. */
+.pl-voice-busy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .68);
+  color: #fff;
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.5;
+  pointer-events: none;
+}
+
 .pl-bar { display: flex; align-items: center; gap: 4px; flex: none; height: 50px; padding: 0 12px; background: var(--bg); border-top: 1px solid var(--border); }
 .player.is-full .pl-bar { background: var(--surface-1); }
 .pl-bar .pl-play { width: 38px; height: 38px; margin: 0 2px; border-radius: 50%; }
@@ -922,6 +941,9 @@
 .insp-hint { display: flex; align-items: flex-start; gap: 7px; color: var(--muted); font-size: calc(12px * var(--text-scale)); line-height: 1.55; }
 .insp-hint > svg.icon { margin-top: 2px; }
 .insp-hint.warn-text { padding: 8px 10px; border-radius: var(--r-input); background: var(--warn-soft); color: var(--warn); }
+.insp-hint.voice-status { padding: 8px 10px; border-radius: var(--r-input); background: var(--accent-soft); color: var(--accent-text); }
+.insp-hint.voice-status.is-done { background: var(--ok-soft); color: var(--ok); }
+.insp-hint.voice-status > .spinner { margin-top: 2px; }
 .insp-foot > .insp-hint { display: block; min-width: 0; overflow: hidden; font-size: calc(11.5px * var(--text-scale)); text-overflow: ellipsis; white-space: nowrap; }
 
 .src-info {

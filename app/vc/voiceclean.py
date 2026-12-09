@@ -31,6 +31,7 @@ import math
 import os
 import subprocess
 import threading
+import time
 import wave
 from collections import deque
 from pathlib import Path
@@ -64,6 +65,7 @@ QUIET_DB = 6.0  # a level this much over the noise level is sound, not pause
 SILENT_DB = -90.0  # a level under this is digital silence, which holds no noise to learn
 QUIET_MARGIN = 0.02  # seconds kept clear of the sound that ends a pause
 BLOCK = RATE * 4  # samples decoded per step of a pass
+PROGRESS_EVERY = 0.25  # seconds between the progress reports of a pass
 OVERVIEW_RATE = 16000  # the channel overview's levels need no more
 OVERVIEW_BUCKETS = 200
 OVERVIEW_FLOOR_DB = -60.0  # the bottom of the overview's level bars
@@ -558,11 +560,15 @@ def quiet_sample(media: Media, project: dict, project_dir: Path, item: dict, at:
 
 
 def _run_pass(media: Media, path: Path, lo: float, hi: float, noise: Any, echo: dict | None,
-              channel: dict | None, out: Path, cancelled: Callable[[], bool] | None) -> None:
-    """Decode [lo, hi] of the source, run it through a Pass and write the stems as a 16-bit WAV at out."""
+              channel: dict | None, out: Path, cancelled: Callable[[], bool] | None,
+              progress: Callable[[float], None] | None = None) -> None:
+    """Decode [lo, hi] of the source, run it through a Pass and write the stems as a 16-bit WAV at out.
+    progress(fraction of [lo, hi] done) is called every PROGRESS_EVERY seconds while it runs."""
     np = _np()
     c = 1 if channel else 2
     dsp = Pass(noise=noise, echo=echo, channels=c)
+    expected = max(1, round((hi - lo) * RATE))
+    told = time.monotonic()
     total = 0
     written = 0
     with wave.open(str(out), "wb") as wav:
@@ -579,13 +585,18 @@ def _run_pass(media: Media, path: Path, lo: float, hi: float, noise: Any, echo: 
         for x in _source(media, path, lo, hi - lo, channel, cancelled):
             total += len(x)
             put(dsp.feed(x))
+            if progress and time.monotonic() - told >= PROGRESS_EVERY:
+                told = time.monotonic()
+                progress(min(total / expected, 1.0))
         put(dsp.flush())
 
 
 def ensure_stems(media: Media, project: dict, project_dir: Path, item: dict,
-                 cancelled: Callable[[], bool] | None = None) -> dict | None:
-    """The stems for an audio clip as it is now, running the pass when no finished file covers it. Returns
-    stems_for's {"file", "from", "to"}, or None when the clip has no effect that needs one."""
+                 cancelled: Callable[[], bool] | None = None,
+                 progress: Callable[[float], None] | None = None) -> dict | None:
+    """The stems for an audio clip as it is now, running the pass when no finished file covers it (reporting
+    its progress as _run_pass does). Returns stems_for's {"file", "from", "to"}, or None when the clip has no
+    effect that needs one."""
     params = pass_params(item)
     if not params:
         return None
@@ -610,7 +621,7 @@ def ensure_stems(media: Media, project: dict, project_dir: Path, item: dict,
     stem = f"{item['id']}-{_stems_hash(path, params)}-{lo_ms}-{hi_ms}"
     part = folder / f".{stem}.{threading.get_ident()}.part"
     try:
-        _run_pass(media, path, lo_ms / 1000, hi_ms / 1000, noise, params["echo"], channel, part, cancelled)
+        _run_pass(media, path, lo_ms / 1000, hi_ms / 1000, noise, params["echo"], channel, part, cancelled, progress)
         os.replace(part, folder / f"{stem}.wav")
     finally:
         part.unlink(missing_ok=True)
