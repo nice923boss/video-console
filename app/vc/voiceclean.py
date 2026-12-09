@@ -55,6 +55,14 @@ CLEAN_DIR = "media/clean"
 PAD = 2.0  # seconds of source rendered beyond each end of the clip, so a small trim needs no new pass
 MIN_SAMPLE = 0.25
 MAX_SAMPLE = 10.0
+SAMPLE_LEN = 1.0  # seconds of noise taken from the pause nearest the playhead when no I/O range is marked
+SEARCH_LEN = 10.0  # seconds searched for that pause after the playhead, then before it
+QUIET_FRAME = 0.01  # seconds per level step of that search
+QUIET_SMOOTH = 5  # steps in the running median under each level, so a click or the noise's flutter ends no pause
+QUIET_PART = 5  # percent: the quietest levels of the searched sound give its noise level (a lecture pauses ~8%)
+QUIET_DB = 6.0  # a level this much over the noise level is sound, not pause
+SILENT_DB = -90.0  # a level under this is digital silence, which holds no noise to learn
+QUIET_MARGIN = 0.02  # seconds kept clear of the sound that ends a pause
 BLOCK = RATE * 4  # samples decoded per step of a pass
 OVERVIEW_RATE = 16000  # the channel overview's levels need no more
 OVERVIEW_BUCKETS = 200
@@ -495,6 +503,58 @@ def _sample(media: Media, path: Path, sample: dict, channel: dict | None) -> Any
     np = _np()
     blocks = list(_source(media, path, sample["from"], sample["to"] - sample["from"], channel))
     return noise_profile(np.concatenate(blocks) if blocks else np.zeros((0, 1), np.float32))
+
+
+def fit_pause(x: Any, lo: float, at: float) -> tuple[float, float]:
+    """The noise sample (source seconds) for the playhead `at`: up to SAMPLE_LEN seconds of the first pause from the
+    playhead on, else of the nearest one before it, never into the sound on either side. x is the clip's sound from
+    source second `lo` (RATE, 1 or 2 channels). Levels are QUIET_FRAME steps under a QUIET_SMOOTH running median;
+    the quietest QUIET_PART percent of the live (not digitally silent) ones give the noise level, and a pause is a
+    run of live steps no more than QUIET_DB over it, kept QUIET_MARGIN clear of the sound that ends it. The pause the
+    playhead is in gives the sample from the playhead on, filling in before it where the pause ends too soon."""
+    np = _np()
+    step = round(QUIET_FRAME * RATE)
+    nf = len(x) // step
+    if nf < 1:
+        raise AppError("播放頭附近沒有聲音可以取樣")
+    power = (x[:nf * step].astype(np.float64) ** 2).reshape(nf, -1).mean(axis=1)
+    half = QUIET_SMOOTH // 2
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(power, half, mode="edge"), 2 * half + 1)
+    level = 10 * np.log10(np.median(windows, axis=1) + EPS)
+    live = level > SILENT_DB
+    if not live.any():
+        raise AppError(f"播放頭前後 {SEARCH_LEN:g} 秒都是無聲（數位靜音），沒有雜音可以取樣")
+    quiet = live & (level <= float(np.percentile(level[live], QUIET_PART)) + QUIET_DB)
+    runs = np.flatnonzero(np.diff(np.concatenate(([0], quiet.astype(np.int8), [0])))).reshape(-1, 2)
+    i = min(max(int((at - lo) * RATE) // step, 0), nf - 1)
+    order = [r for r in runs if r[1] > i] + [r for r in runs[::-1] if r[1] <= i]  # ahead first, then nearest behind
+    for a, b in order:  # steps a..b-1
+        p_lo = lo + a * step / RATE + (QUIET_MARGIN if a > 0 else 0.0)
+        p_hi = lo + (b * step / RATE - QUIET_MARGIN if b < nf else len(x) / RATE)
+        start = max(p_lo, min(at, p_hi - SAMPLE_LEN))
+        a_ms = math.ceil(start * 1000 - 1e-6)
+        b_ms = math.floor(min(p_hi, start + SAMPLE_LEN) * 1000 + 1e-6)
+        if b_ms - a_ms > MIN_SAMPLE * 1000:  # strictly longer: clean_denoise checks the float difference
+            return a_ms / 1000, b_ms / 1000
+    raise AppError(f"播放頭前後 {SEARCH_LEN:g} 秒內找不到 {MIN_SAMPLE} 秒以上只有雜音的空檔："
+                   "把播放頭移到有停頓的地方，或用 I、O 標出一段雜音")
+
+
+def quiet_sample(media: Media, project: dict, project_dir: Path, item: dict, at: float) -> dict:
+    """{"from", "to"} (source seconds): the noise sample fit_pause finds for source second `at` of an audio clip,
+    searching the clip's sound up to SEARCH_LEN seconds on each side."""
+    np = _np()
+    src = audio_media(project, item)
+    if not src or not (project_dir / src["file"]).is_file():
+        raise AppError("找不到這段音訊的原始檔", 404)
+    a_in, a_out, _ = source_span(item, src)
+    if not a_in <= at < a_out:
+        raise AppError("播放頭不在這段音訊上")
+    lo = max(a_in, at - SEARCH_LEN)
+    hi = min(a_out, at + SEARCH_LEN)
+    blocks = list(_source(media, project_dir / src["file"], lo, hi - lo, item.get("channel")))
+    a, b = fit_pause(np.concatenate(blocks) if blocks else np.zeros((0, 1), np.float32), lo, at)
+    return {"from": a, "to": b}
 
 
 def _run_pass(media: Media, path: Path, lo: float, hi: float, noise: Any, echo: dict | None,

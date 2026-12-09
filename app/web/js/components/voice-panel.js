@@ -14,7 +14,6 @@ import { Icon } from "./icons.js";
 import { CompSection } from "./comp-panel.js";
 import { toast } from "./toast.js";
 
-const SAMPLE_LEN = 1; // seconds of noise taken at the playhead when no I/O range is marked on the clip
 const MODES = [
   { value: "fx", label: "處理後" },
   { value: "dry", label: "原音" },
@@ -25,20 +24,18 @@ const db = (v) => `${v > 0 ? "+" : ""}${round(v, 1)} dB`;
 const update = (op, id, patch, label) => ops([{ op, id, patch }], { label });
 const levels = new Map(); // what voice-channels gave, by clip and span: the overview decodes the whole span
 
-// The stretch of the clip's source file (seconds) taken as noise: the I/O range marked on the timeline where it
-// lies on the clip, else SAMPLE_LEN seconds from the playhead. Null when neither is on the clip.
+// Where the noise sample is taken, in the clip's source file (seconds): {sample} for the I/O range marked on the
+// timeline where it lies on the clip, else {at} for the playhead, from which the server searches for a pause
+// (vc/voiceclean.py fit_pause). Null when neither is on the clip.
 function noiseSample(item, media, range) {
   const start = Number(item.start || 0);
   const len = audioLength(item, media);
-  const tIn = Number(item.in || 0);
-  const src = (t) => tIn + clamp(t - start, 0, len) * audioSpeed(item);
-  const end = src(start + len);
+  const src = (t) => Number(item.in || 0) + clamp(t - start, 0, len) * audioSpeed(item);
   if (range && range.out > range.in && range.in < start + len && range.out > start) {
-    return { from: round(src(range.in), 3), to: round(Math.min(src(range.out), src(range.in) + MAX_SAMPLE), 3) };
+    return { sample: { from: round(src(range.in), 3), to: round(Math.min(src(range.out), src(range.in) + MAX_SAMPLE), 3) } };
   }
   if (clock.time < start || clock.time >= start + len) return null;
-  const from = Math.max(tIn, Math.min(src(clock.time), end - SAMPLE_LEN));
-  return { from: round(from, 3), to: round(Math.min(end, from + SAMPLE_LEN), 3) };
+  return { at: round(src(clock.time), 3) };
 }
 
 function channelLabel(streams, stream, index) {
@@ -110,13 +107,28 @@ function ChannelSection({ pid, item, media, op }) {
   <//>`;
 }
 
-function DenoiseSection({ item, media, op }) {
+function DenoiseSection({ pid, item, media, op }) {
   const dn = { ...DEFAULT_DENOISE, ...(item.denoise || {}), on: !!(item.denoise && item.denoise.on) };
   const set = (patch, label) => update(op, item.id, { denoise: { ...dn, ...patch } }, label);
-  const take = () => {
-    const sample = noiseSample(item, media, getState().editRange);
-    if (!sample) return toast("先把播放頭移到這段音訊上只有雜音的地方，或用 I、O 標出一段雜音", { level: "warn" });
-    set({ on: true, sample }, "取樣雜訊");
+  const [taking, setTaking] = useState(false);
+  const take = async () => {
+    const where = noiseSample(item, media, getState().editRange);
+    if (!where) return toast("先把播放頭移到這段音訊上，或用 I、O 標出一段雜音", { level: "warn" });
+    if (where.sample) return set({ on: true, sample: where.sample }, "取樣雜訊");
+    setTaking(true);
+    try {
+      const res = await api.post(`/api/projects/${encodeURIComponent(pid)}/noise-sample`, { id: item.id, at: where.at });
+      set({ on: true, sample: res.sample }, "取樣雜訊");
+      const away = Math.max(res.sample.from - where.at, where.at - res.sample.to);
+      if (away > 0.05) {
+        const side = res.sample.from > where.at ? "往後" : "往前";
+        toast(`播放頭這裡是人聲或空檔太短，改取${side} ${away.toFixed(1)} 秒處的空檔`, { title: "取樣雜訊" });
+      }
+    } catch (err) {
+      toast(err.message || String(err), { level: "warn", title: "無法取樣雜訊" });
+    } finally {
+      setTaking(false);
+    }
   };
   const s = dn.sample;
   const off = !dn.on || !s;
@@ -124,11 +136,11 @@ function DenoiseSection({ item, media, op }) {
     <${Toggle} checked=${dn.on} label="開啟降噪" hint=${s ? "" : "先取樣雜訊才會有作用"}
       onChange=${(on) => set({ on }, on ? "開啟降噪" : "關閉降噪")} />
     <div class="row">
-      <${Button} size="sm" icon="scan" onClick=${take}
-        title="取播放頭起 1 秒當雜訊樣本；時間軸上有 I、O 標記且落在這段音訊上時，改用標記的範圍">${s ? "重新取樣雜訊" : "取樣雜訊"}<//>
+      <${Button} size="sm" icon="scan" onClick=${take} busy=${taking}
+        title="從播放頭往後找最近的空檔當雜訊樣本（最長 1 秒，碰到人聲就停；往後 10 秒內沒有就往前找）；時間軸上有 I、O 標記且落在這段音訊上時，改用標記的範圍">${s ? "重新取樣雜訊" : "取樣雜訊"}<//>
       ${s && html`<span class="dim mono">檔案內 ${fmtSeconds(s.from, 2)}～${fmtSeconds(s.to, 2)}</span>`}
     </div>
-    <div class="insp-hint">把播放頭停在只有雜音、沒有人聲的地方再按；也可以先用 I、O 在時間軸標出一段雜音（0.25 到 10 秒）。</div>
+    <div class="insp-hint">把播放頭停在要取樣的附近再按：從播放頭往後找最近一段 0.25 秒以上、只有雜音的空檔（10 秒內找不到就往前找），取最長 1 秒，碰到人聲前就停；無聲（數位靜音）的地方不取。也可以先用 I、O 在時間軸標出一段雜音（0.25 到 10 秒）。</div>
     <${Field} label="強度（Strength）" hint="最多壓低雜音 30 dB">
       <${Slider} value=${dn.strength} min=${0} max=${1} step=${0.01} format=${pct} disabled=${off}
         onCommit=${(v) => set({ strength: round(v, 2) }, "降噪強度")} />
@@ -171,7 +183,7 @@ export function VoicePanel({ project, item, media, op = "audio.update" }) {
   const active = !!passParams(item);
   return html`
     <${ChannelSection} pid=${project.id} item=${item} media=${media} op=${op} />
-    <${DenoiseSection} item=${item} media=${media} op=${op} />
+    <${DenoiseSection} pid=${project.id} item=${item} media=${media} op=${op} />
     <${EchoSection} item=${item} op=${op} />
     <${CompSection} item=${item} op=${op} />
     ${active && html`<${Field} label="預覽試聽" hint="原音是處理前的聲音，沒有補償音量差；只聽被移除的，用來檢查有沒有削到人聲">

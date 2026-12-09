@@ -737,6 +737,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/captions/lyrics` | 歌詞對齊成 KTV 字幕（6.3 節） |
 | POST | `/api/projects/{pid}/voice-clean` | 音訊片段的降噪、去回音、指定聲道處理檔 `{"id"}`：沒有符合目前設定的檔就先處理完才回應，回 `{"stems": {file, from, to}}`，不需處理時 `null`。檔案是 48 kHz 16 位元 WAV，依序是原音、降噪後、再去回音後各一組聲道（指定聲道時各 1 聲道，否則各 2），涵蓋片段前後各多 2 秒的原始檔（`from`、`to` 是原始檔秒數）。強度、Low／Mid／High、低頻衰減、厚度、明亮在播放時混合，改這些不用重新處理；同一片段有新的請求時舊的回 499 |
 | POST | `/api/projects/{pid}/voice-channels` | 音訊片段原始檔每條音訊串流、每個聲道在片段範圍內的音量 `{"id"}`，回 `{"streams": [{"stream", "channels": [{"peaks", "peakDb", "rmsDb"}]}]}`：`peaks` 是 200 格 0~100（對應 -60~0 dBFS），整段無聲的聲道 dB 為 `null`；同專案有新的請求時舊的回 499 |
+| POST | `/api/projects/{pid}/noise-sample` | 在播放頭取降噪的雜訊樣本 `{"id", "at"}`（`at` 是原始檔秒數，要落在片段上），回 `{"sample": {from, to}}`：在播放頭前後 10 秒內找空檔，先找播放頭所在與之後的，沒有再找之前最近的；雜音大小取這 20 秒裡最安靜的 5%（10 ms 一格、5 格中位數），比它響 6 dB 以上的是聲音，低於 -90 dBFS 的數位靜音不算；空檔兩端離聲音留 0.02 秒，取最長 1 秒（播放頭在空檔裡時從播放頭開始，往後不夠往前補）；都找不到超過 0.25 秒的空檔回 400。不改專案，前端拿結果用 `ops` 寫入 `denoise.sample` |
 | POST | `/api/projects/{pid}/chat` | AI 助理對話一輪（第 11 節），等模型做完才回應 |
 | POST | `/api/projects/{pid}/chat/cancel` | 停止進行中的一輪 `{"id"}`，回 `{"stopped": bool}` |
 | GET | `/api/projects/{pid}/docs` | 專案文件（第 11 節）`{"docs": [{name, kind, size, modified}], "folder"}`，`kind` 是 `text` 或 `image`，`modified` 是 epoch 秒，依檔名排序，最多 300 個 |

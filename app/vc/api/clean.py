@@ -2,12 +2,13 @@
 of a clip's channels."""
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from ..sequence import build_sequence
 from ..server import Request, Router
 from ..util import AppError
-from ..voiceclean import channel_levels, claim, ensure_stems, shot_sound
+from ..voiceclean import channel_levels, claim, ensure_stems, quiet_sample, shot_sound
 
 if TYPE_CHECKING:
     from ..app import App
@@ -46,3 +47,14 @@ def register(router: Router, app: App) -> None:
         pid = req.params["pid"]
         project, item = audio_item(pid, req)
         return {"streams": channel_levels(app.media(), project, store.project_dir(pid), item, claim(f"{pid}/channels"))}
+
+    @router.route("POST", "/api/projects/{pid}/noise-sample")
+    def noise_sample(req: Request) -> dict:
+        """{id, at}: the noise sample taken at source second `at` of an audio clip (or of a shot's own sound): the
+        pause around it, up to a second, stopping short of the speech (voiceclean.fit_pause): {"sample": {from, to}}."""
+        pid = req.params["pid"]
+        project, item = audio_item(pid, req)
+        at = req.json_object().get("at")
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
+            raise AppError("播放頭位置格式不正確")
+        return {"sample": quiet_sample(app.media(), project, store.project_dir(pid), item, float(at))}
