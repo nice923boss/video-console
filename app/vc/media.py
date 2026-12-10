@@ -786,9 +786,24 @@ class Media:
         vf, tags = "scale=trunc(iw/2)*2:trunc(ih/2)*2", []
         if colour:
             vf, tags = f"{colour},{TO_709}", TAGS_709
-        args = ["-i", str(src), *picked, *self.encoder_args("libx264", "standard"), "-vf", vf, *tags, *audio,
-                "-movflags", "+faststart", dst.name]
-        self.run_progress(args, total, on_progress, cancelled, cwd=dst.parent, timeout=6 * 3600)
+        # A hardware encoder takes a 4K clip about twice as fast as x264 (the 10-bit decode and the LUT then set
+        # the pace); it gets "high" because this file is what the edit and its export read. A failed one (no
+        # driver, a frame too large for it) is retried with x264.
+        encoder = self.pick_encoder("auto")
+        while True:
+            quality = "standard" if encoder == "libx264" else "high"
+            args = ["-i", str(src), *picked, *self.encoder_args(encoder, quality), "-vf", vf, *tags, *audio,
+                    "-movflags", "+faststart", dst.name]
+            try:
+                self.run_progress(args, total, on_progress, cancelled, cwd=dst.parent, timeout=6 * 3600)
+                return
+            except AppError as exc:
+                if exc.status == 499 or encoder == "libx264":
+                    raise
+                log.warning("Transcoding %s with %s failed (%s); retrying with libx264", src.name, encoder,
+                            exc.message)
+                dst.unlink(missing_ok=True)
+                encoder = "libx264"
 
     def loudest_audio(self, src: Path, count: int, window: float = 30.0) -> int:
         """Which audio track (0-based among the audio streams) has the highest mean volume over the first `window`
