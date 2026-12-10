@@ -18,6 +18,7 @@ import { personLayer, retreatsAt, personFade } from "../lib/person-layer.js";
 import { routeGain, unroute, setMonitor } from "../lib/audio-mix.js";
 import { release, seekTo, follow, compVoice, DRIFT_PAUSED, CUE_LEAD, MAX_RATE } from "./player-media.js";
 import { createSound, clipSounds, clipFades, clipLevel } from "./player-audio.js";
+import { createMover } from "./player-move.js";
 
 // Seconds a video clip plays hidden before its cut while the sample clock leads (PB-01), so its first frame is
 // decoded when the cut comes instead of a few frames late.
@@ -190,6 +191,14 @@ export function createEngine(host, hooks = {}) {
   sized.observe(host);
   const sound = createSound(() => ({ project, clips, total, solo, stems, monitor }),
     { setGain, fade: projectFade, pictureReady: () => !waiting(), enabled: hooks.sound !== false });
+  // The selected p5 card dragged or nudged in the preview (player-move.js); its outline sits over the captions.
+  const mover = createMover({
+    host, pip, pips, hooks, rerender,
+    project: () => project,
+    time: () => last.t,
+    playing: () => last.playing,
+    valueAt: (item, local) => ({ x: Number(valueAt(item, "x", local, 0)), y: Number(valueAt(item, "y", local, 0)) }),
+  });
 
   function projectFade(t) {
     const fi = Math.min(10, Math.max(0, Number(project.settings.fadeIn) || 0));
@@ -622,8 +631,9 @@ export function createEngine(host, hooks = {}) {
     const pct = (v) => `${(Number(v) * 100).toFixed(3)}%`;
     const w = Number(valueAt(item, "w", local, 0.35));
     const st = node.style;
-    st.left = pct(valueAt(item, "x", local, 0));
-    st.top = pct(valueAt(item, "y", local, 0));
+    const moved = mover.draftFor(item.id); // being dragged or nudged
+    st.left = pct(moved ? moved.x : valueAt(item, "x", local, 0));
+    st.top = pct(moved ? moved.y : valueAt(item, "y", local, 0));
     st.width = pct(w);
     st.height = pct(overlayHeight({ w }, media, width, height));
     st.opacity = String(clamp01(Number(valueAt(item, "opacity", local, 1))));
@@ -696,7 +706,7 @@ export function createEngine(host, hooks = {}) {
       const local = t - Number(item.start || 0);
       const on = local >= 0 && local < Number(item.length || 0) && t < total;
       node.style.display = on && !layer.hidden ? "block" : "";
-      if (on && item.keyframes && item.keyframes.length) place(ov, local);
+      if (on && ((item.keyframes && item.keyframes.length) || mover.draftFor(item.id))) place(ov, local);
       if (!ov.video) continue;
       const clipRate = clipSpeed(item, "video"); // file seconds per timeline second
       const speed = Math.min(MAX_RATE, last.rate * clipRate);
@@ -743,6 +753,7 @@ export function createEngine(host, hooks = {}) {
     drawGrade(shown);
     drawCaptions(shown);
     fade.style.opacity = String(1 - g);
+    mover.draw();
   }
 
   // Frames the browser dropped (P2-5) since the last call with restart; an element that loads another file
@@ -787,9 +798,14 @@ export function createEngine(host, hooks = {}) {
       capKey = "";
       held = false;
       sound.sync();
+      mover.sync();
       syncOverlays();
       dropUnusedFilters();
       rerender();
+    },
+    // id: the overlay the preview may drag and nudge (the selected p5 card), null for none.
+    setMovable(id) {
+      mover.setMovable(id);
     },
     // draft: {id, grade} shown in place of that adjustment's or shot's saved grade while it is being edited;
     // null ends it.
@@ -866,6 +882,7 @@ export function createEngine(host, hooks = {}) {
     destroy() {
       sized.disconnect();
       if (drag) onDragEnd({ pointerId: drag.id, type: "pointercancel" });
+      mover.destroy();
       const drop = (media) => {
         release(media);
         unroute(media);

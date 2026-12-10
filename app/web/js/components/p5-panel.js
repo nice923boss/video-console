@@ -8,6 +8,9 @@ import { useStore } from "../lib/store.js";
 import { api } from "../lib/api.js";
 import { submitJob } from "../lib/jobs-actions.js";
 import { toast, toastError } from "./toast.js";
+import { ops } from "../lib/actions.js";
+import { hasKeys } from "../lib/keyframes.js";
+import { offsetText, resetPatch } from "../lib/alpha-move.js";
 
 const enc = encodeURIComponent;
 const OLD_APP = "這個功能要重新啟動 Video Console 才能使用";
@@ -166,5 +169,23 @@ export function P5TextField({ media }) {
       ${dirty && !job && html`<${Button} size="sm" kind="ghost" onClick=${() => { drafts.delete(key); redraw((n) => n + 1); }}>
         全部捨棄<//>`}
     </div>`}
+  <//>`;
+}
+
+// Where a p5 card sits now (x, y: its offset at the playhead) and a way back to where it was drawn. The card
+// moves by dragging it in the preview or with the arrow keys there (player-move.js), without rendering again.
+export function P5MoveField({ item, x, y, width, height }) {
+  const keyed = hasKeys(item, "x") || hasKeys(item, "y");
+  const off = offsetText(x, y, width, height);
+  const reset = () => ops([{ op: "overlay.update", id: item.id, patch: resetPatch(item) }], { label: "重設 p5 字卡位置" });
+  const hint = keyed
+    ? "這個字卡有位置關鍵幀：在預覽拖曳或方向鍵只改播放頭位置的關鍵幀，開啟整組平移則全部一起移動；重設位置會清掉位置關鍵幀並回到原位"
+    : "在預覽畫面按住字卡看得到的文字或圖案拖曳（透明處照常點播放）；點過字卡後用方向鍵微調 1 像素，Shift 加方向鍵 10 像素，Esc 結束。只改位置，不用重算";
+  return html`<${Field} label="字卡位移" hint=${hint}>
+    <div class="row">
+      <span class="mono">X ${off.x}　Y ${off.y} px${keyed ? "（播放頭位置）" : ""}</span>
+      <span class="grow"></span>
+      <${Button} size="sm" kind="ghost" disabled=${!keyed && !Number(item.x) && !Number(item.y)} onClick=${reset}>重設位置<//>
+    </div>
   <//>`;
 }

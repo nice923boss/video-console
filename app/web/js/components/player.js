@@ -18,6 +18,9 @@ import { editPointFrom } from "../lib/track-select.js";
 import { selectedRow } from "./tl-track-pick.js";
 import { seekShown } from "./tl-view.js";
 import { createEngine } from "./player-engine.js";
+import { keyedPatch } from "./key-panel.js";
+import { movableCard } from "../lib/alpha-move.js";
+import { hasKeys } from "../lib/keyframes.js";
 import { MiniMeter } from "./audio-meter.js";
 import { Icon } from "./icons.js";
 import { IconButton, Slider, Spinner } from "./ui.js";
@@ -239,6 +242,17 @@ const captionHooks = {
     return `同樣式全部一起移動（${n} 句）`;
   },
   dragDisabled: () => getState().watch,
+  // The selected p5 card dragged or nudged in the preview (player-move.js): one undo step per card while the
+  // moves keep coming; keyed x/y change the key at the playhead, or every key with 整組平移.
+  onOverlayMove(item, point, local) {
+    return ops([{ op: "overlay.update", id: item.id, patch: keyedPatch(item, local, point) }],
+      { label: "移動 p5 字卡位置", coalesce: `${item.id}:move` });
+  },
+  overlayMoveNote(item) {
+    if (!item || (!hasKeys(item, "x") && !hasKeys(item, "y"))) return "";
+    return getState().keyShiftAll ? "關鍵幀整組平移" : "只改播放頭的關鍵幀";
+  },
+  onOverlayMoveStart: () => setPlaying(false),
 };
 
 // The engine plays media only forwards; backwards playback is drawn as a run of paused frames.
@@ -259,6 +273,7 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
   const solo = useStore((s) => (s.solo && s.solo.pid === s.pid ? s.solo.keys : null));
   const voiceStems = useStore((s) => s.voiceStems);
   const voiceMonitor = useStore((s) => s.voiceMonitor);
+  const movable = useStore((s) => (s.watch ? null : movableCard(project, s.editSel)));
   const voiceNote = busyNote(voiceStems); // passes still running, in the picture's corner: the source plays meanwhile
   const [shown, setShown] = usePref("vc.player.view", DEFAULT_VIEW, validView);
   // Safe area and thirds live in settings (ui.safeArea / ui.thirds); only the captions switch is per browser.
@@ -373,6 +388,10 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
   useEffect(() => {
     engineRef.current.setCompare(compare);
   }, [compare]);
+
+  useEffect(() => {
+    engineRef.current.setMovable(movable);
+  }, [movable]);
 
   useEffect(() => {
     engineRef.current.setSolo(solo);

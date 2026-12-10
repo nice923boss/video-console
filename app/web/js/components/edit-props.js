@@ -31,7 +31,8 @@ import { addKeyframe, isStabilized, stabilizeClip, extendCaption } from "./tl-co
 import { extendTarget } from "../lib/caption-extend.js";
 import { mergeTextTarget, moveHeadTarget, moveTailTarget, splitTextTarget } from "../lib/caption-split.js";
 import { StabilizeSettings } from "./stab-panel.js";
-import { P5TextField } from "./p5-panel.js";
+import { P5TextField, P5MoveField } from "./p5-panel.js";
+import { movableCard } from "../lib/alpha-move.js";
 import { NameCardField } from "../dialogs/namecard-dialog.js";
 import { dropSelected } from "./tl-lift.js";
 import { clipKeysHint, isTextKey, keyHint, keyLabel, undoKeyText } from "../lib/keymap.js";
@@ -323,6 +324,8 @@ function OverlayPanel({ project, item }) {
       <${ChromaField} chroma=${item.chroma} update=${update} />
       ${video && html`<${StabilizeField} item=${item} media=${media} />`}
       ${video && media.namecard && html`<${NameCardField} media=${media} />`}
+      ${movableCard(project, { type: "overlay", id: item.id }) && html`<${P5MoveField} item=${item} x=${at("x", 0)} y=${at("y", 0)}
+        width=${fw} height=${fh} />`}
       ${video && !media.namecard && (media.alphaCodec || media.p5) && html`<${P5TextField} key=${media.id} media=${media} />`}
       ${video && media.hasAudio && html`<${Field} label="音量" hint="100% 是原始音量，最高 400%；預覽播放最高只到 100%">
         <${Slider} value=${at("volume", 1)} min=${0} max=${4} step=${0.05} format=${pct}
