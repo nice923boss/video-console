@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("vc.api")
 
-MAX_UPLOAD = 4 * 1024 ** 3
+MAX_UPLOAD = 64 * 1024 ** 3  # 4K camera originals (FX6/FX3 long takes) pass 4 GB
 MAX_SRT = 10 * 1024 ** 2
 MAX_REVIEW_FILE = 2 * 1024 ** 2
 EXT_RE = re.compile(r"^\.[a-z0-9]{1,5}$")

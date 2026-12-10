@@ -460,7 +460,7 @@ vc.post(f"/api/projects/{pid}/shots/{sid}/masks/0/track", {"t": 1.5})
 
 ```
 POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
-本文：檔案原始位元組，需帶 Content-Length
+本文：檔案原始位元組，需帶 Content-Length，單檔最多 64 GB（超過回 413）
 → {"job": {...}}   # ingest 工作，用 GET /api/jobs/{jid} 等它完成
 ```
 
