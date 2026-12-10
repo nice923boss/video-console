@@ -365,6 +365,20 @@ export function createEngine(host, hooks = {}) {
     slot.img.style.filter = css;
   }
 
+  // An upper clip's own grade, then its key, on its picture alone: export.py (_plan_overlays) grades the clip's
+  // file before keying and sizing it, so neither the shots below nor other tracks change. The scopes read this
+  // filter off the element (lib/scope-frame.js).
+  function shadeOverlay(ov) {
+    const { item } = ov;
+    const grade = gradeDraft && gradeDraft.id === item.id ? gradeDraft.grade : item.grade;
+    let css = grade && !isNeutral(grade) ? `url(#${filterFor(`ograde:${item.id}`, grade)})` : "";
+    const chroma = item.chroma && item.chroma.on ? item.chroma : null;
+    if (chroma) css += `${css ? " " : ""}url(#${cachedFilter(`chroma:${item.id}`, JSON.stringify(chroma), (fid) => chromaMarkup(fid, chroma))})`;
+    if (css === ov.filterCss) return;
+    ov.filterCss = css;
+    ov.node.style.filter = css;
+  }
+
   // A shot's blur and mosaic boxes (GR-12) over the slot showing it, in the frame as export.py cuts them after
   // fitting; backdrop-filter works on what the slot paints under them, the graded picture.
   function maskSlot(slot) {
@@ -609,9 +623,7 @@ export function createEngine(host, hooks = {}) {
         ov.layer = layer;
         ov.media = media;
         ov.node.style.zIndex = String(3 * z + 1); // a lifted person goes between tracks (liftSlots)
-        const chroma = item.chroma && item.chroma.on ? item.chroma : null;
-        ov.node.style.filter = chroma
-          ? `url(#${cachedFilter(`chroma:${item.id}`, JSON.stringify(chroma), (fid) => chromaMarkup(fid, chroma))})` : "";
+        shadeOverlay(ov);
         place(ov, 0);
       }
     });
@@ -663,6 +675,7 @@ export function createEngine(host, hooks = {}) {
     const ids = new Set((project.adjustments || []).map((a) => a.id));
     for (const s of project.shots || []) if (s.grade) ids.add(`shot:${s.id}`);
     for (const o of project.overlays || []) if (o.chroma && o.chroma.on) ids.add(`chroma:${o.id}`);
+    for (const o of project.overlays || []) if (o.grade) ids.add(`ograde:${o.id}`);
     for (const s of project.shots || []) if (s.chroma && s.chroma.on) ids.add(`key:${s.id}`);
     for (const [id, f] of filters) {
       if (ids.has(id)) continue;
@@ -707,6 +720,7 @@ export function createEngine(host, hooks = {}) {
       const on = local >= 0 && local < Number(item.length || 0) && t < total;
       node.style.display = on && !layer.hidden ? "block" : "";
       if (on && ((item.keyframes && item.keyframes.length) || mover.draftFor(item.id))) place(ov, local);
+      if (on) shadeOverlay(ov); // a grade being dragged (gradeDraft) shows without a project change
       if (!ov.video) continue;
       const clipRate = clipSpeed(item, "video"); // file seconds per timeline second
       const speed = Math.min(MAX_RATE, last.rate * clipRate);
@@ -807,7 +821,7 @@ export function createEngine(host, hooks = {}) {
     setMovable(id) {
       mover.setMovable(id);
     },
-    // draft: {id, grade} shown in place of that adjustment's or shot's saved grade while it is being edited;
+    // draft: {id, grade} shown in place of that adjustment's, shot's or upper clip's saved grade while it is edited;
     // null ends it.
     setGradeDraft(draft) {
       gradeDraft = draft;

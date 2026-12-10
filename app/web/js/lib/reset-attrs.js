@@ -66,7 +66,7 @@ function shotRows(shot, clip) {
   ].filter(Boolean);
 }
 
-// A new upper clip fills the frame (fitFrame) at full opacity and volume, unturned and uncropped, without 去背.
+// A new upper clip fills the frame (fitFrame) at full opacity and volume, unturned and uncropped, ungraded, without 去背.
 function overlayRows(project, item) {
   const media = (project.media || {})[item.mediaId];
   const fit = media ? fitFrame(media, Number(project.settings.width), Number(project.settings.height)) : null;
@@ -90,6 +90,7 @@ function overlayRows(project, item) {
     item.crop && SIDES.some((k) => item.crop[k]) && { key: "crop", label: "裁剪", detail: "", patch: { crop: null } },
     (volume !== 1 || volumeKeys > 0) && { key: "volume", label: "音量", detail: volumeKeys ? keyed(volumeKeys) : pct(volume),
       patch: { volume: 1 }, dropKeys: ["volume"] },
+    !isNeutral(item.grade) && { key: "grade", label: "調色", detail: "", unset: ["grade"] },
     item.chroma && { key: "chroma", label: "去背", detail: onOff(item.chroma), unset: ["chroma"] },
   ].filter(Boolean);
 }

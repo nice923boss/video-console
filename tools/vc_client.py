@@ -245,14 +245,16 @@ class VC:
 
     def auto_color(self, pid: str, ids: list[str] | None = None, *, target: float | str = "auto",
                    strength: float = 0.6, wb: bool | str = "auto", exposure: bool = True, samples: int = 3,
-                   subject: str = "auto", dry_run: bool = False) -> dict:
+                   subject: str = "auto", dry_run: bool = False, overlays: list[str] | None = None) -> dict:
         """Automatic white balance and exposure into each shot's grade.wb, one undo step (docs/API.md 3.8).
         target: brightness median 0.2-0.7, or "auto" (medium shots and close-ups bring the faces to 0.47, wide
         shots keep their own median inside 0.42-0.60); subject: "scene" meters every shot on the whole picture;
         wb: True balances, "auto" leaves near-grey and coloured stage light alone; strength: share of the colour
-        correction. Returns {changed, shots (with decision per shot)}."""
+        correction; overlays: upper-track clip ids graded the same way (then shots only with ids).
+        Returns {changed, shots (with decision per shot; an upper clip's has overlay true)}."""
         body = {"target": target, "strength": strength, "wb": wb, "exposure": exposure, "samples": samples,
-                "subject": subject, "dryRun": dry_run, **({"ids": ids} if ids else {})}
+                "subject": subject, "dryRun": dry_run, **({"ids": ids} if ids else {}),
+                **({"overlays": overlays} if overlays else {})}
         return self.post(f"/api/projects/{pid}/auto-color", body, timeout=1800)
 
     # ------------------------------------------------------------ files and jobs

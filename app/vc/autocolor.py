@@ -500,12 +500,14 @@ def analyze(media: Media, project_dir: Path, project: dict, body: dict) -> dict:
         item, at_item = take, at_file[0]
     else:
         item = None
+        ov = None
         if body.get("overlay"):
             ov = next((o for o in project.get("overlays", []) if o.get("id") == body["overlay"]), None)
             if not ov:
                 raise AppError("找不到這個畫面軌片段", 404)
             item = find_item(project, ov.get("mediaId") or ov.get("takeId"))
             t = float(ov.get("in") or 0.0) + max(0.0, t) * overlay_speed(project, ov)
+            grade = ov.get("grade")  # measured and suggested through the clip's own grade, as a shot's
         elif body.get("media"):
             item = find_item(project, str(body["media"]))
         else:
@@ -514,7 +516,7 @@ def analyze(media: Media, project_dir: Path, project: dict, body: dict) -> dict:
             raise AppError("找不到可以分析的畫面", 404)
         w, h, px = frame(media, source_file(project_dir, item), t, item.get("kind") == "image")
         frames = [px]
-        target = {"item": item["id"], "fileTime": round(t, 3)}
+        target = {**({"overlay": ov["id"]} if ov else {}), "item": item["id"], "fileTime": round(t, 3)}
         at_item = t
     pixels = frames[0]
     out: dict[str, Any] = {**target, "width": w, "height": h, "stats": stats(pixels)}
@@ -543,15 +545,36 @@ def analyze(media: Media, project_dir: Path, project: dict, body: dict) -> dict:
     return out
 
 
+def upper_clips(project: dict, ids: Any) -> list[tuple[dict, dict]]:
+    """(overlay, its picture or video) of each upper-track clip in ids, for auto_color."""
+    if not isinstance(ids, list) or not ids:
+        raise AppError("overlays 必須是上層片段 id 清單")
+    by_id = {o.get("id"): o for o in project.get("overlays") or []}
+    out, missing = [], []
+    for oid in dict.fromkeys(str(i) for i in ids):
+        ov = by_id.get(oid)
+        item = find_item(project, ov.get("mediaId")) if ov else None
+        if item and item.get("kind") in ("video", "image"):
+            out.append((ov, item))
+        else:
+            missing.append(oid)
+    if missing:
+        raise AppError(f"找不到有畫面的上層片段：{'、'.join(missing)}", 404)
+    return out
+
+
 def auto_color(media: Media, project_dir: Path, project: dict, body: dict) -> tuple[list[dict], list[dict]]:
     """White balance and/or exposure for each shot in body.ids (default: every shot in the sequence with a
-    picture), from `samples` frames spread over each clip, exposure metered on the people in them (subject).
-    Returns (shot.update ops, per-shot report)."""
+    picture, none when body.overlays is given) and each upper-track clip in body.overlays, from `samples` frames
+    spread over each clip, exposure metered on the people in them (subject). Returns (shot.update and
+    overlay.update ops, per-clip report; an upper clip's entry has overlay true)."""
     do_wb, do_expo, target, strength = options(body)
     by_people = meter_people(body)
     samples = int(number(body.get("samples") or 3, "samples"))
     ids = body.get("ids")
-    clips = [c for c in build_sequence(project, include_all=bool(ids)) if c["source"] != "empty"]
+    uppers = upper_clips(project, body["overlays"]) if body.get("overlays") is not None else []
+    clips = [] if uppers and not ids else [c for c in build_sequence(project, include_all=bool(ids))
+                                           if c["source"] != "empty"]
     if ids:
         if not isinstance(ids, list):
             raise AppError("ids 必須是鏡頭 id 清單")
@@ -560,28 +583,43 @@ def auto_color(media: Media, project_dir: Path, project: dict, body: dict) -> tu
         missing = wanted - {c["shot"]["id"] for c in clips}
         if missing:
             raise AppError(f"找不到有畫面的鏡頭：{'、'.join(sorted(missing))}", 404)
-    if not clips:
+    if not clips and not uppers:
         raise AppError("沒有可以調整的鏡頭")
+
+    def fix(owner: dict, source: dict, pixels: list[Pixel], at_file: list[float], still: bool) -> tuple[dict, dict]:
+        """(new grade, report) of a shot or upper clip from its frames."""
+        old = gr.clean_grade(owner.get("grade"))
+        faces, extra = None, {}
+        if do_expo and by_people:
+            faces, extra = meter(media, detect_source(project_dir, source), at_file, still)
+        wb, note = solve(pixels, old["wb"], wb=do_wb, expo=do_expo, target=target, strength=strength, faces=faces)
+        note.update(extra)
+        new = {**old, "wb": wb}
+        report = {"id": owner["id"], "name": owner.get("name") or "", "before": stats(graded(pixels, old)),
+                  "after": stats(graded(pixels, new)), "wb": wb, "decision": note}
+        return new, report
 
     def one(clip: dict) -> tuple[dict, dict]:
         shot = clip["shot"]
         still = clip["take"].get("kind") == "image"
         times = [0.0] if still else spread(clip["length"], samples)
         _, _, frames, at_file = shot_frames(media, project_dir, project, shot["id"], times)
-        pixels = [p for f in frames for p in f]
-        old = gr.clean_grade(shot.get("grade"))
-        faces, extra = None, {}
-        if do_expo and by_people:
-            faces, extra = meter(media, detect_source(project_dir, clip["take"]), at_file, still)
-        wb, note = solve(pixels, old["wb"], wb=do_wb, expo=do_expo, target=target, strength=strength, faces=faces)
-        note.update(extra)
-        new = {**old, "wb": wb}
-        report = {"id": shot["id"], "name": shot.get("name") or "", "before": stats(graded(pixels, old)),
-                  "after": stats(graded(pixels, new)), "wb": wb, "decision": note}
+        new, report = fix(shot, clip["take"], [p for f in frames for p in f], at_file, still)
         return {"op": "shot.update", "id": shot["id"], "patch": {"grade": new}}, report
 
+    def upper(pair: tuple[dict, dict]) -> tuple[dict, dict]:
+        ov, item = pair
+        still = item.get("kind") == "image"
+        t_in, speed = float(ov.get("in") or 0.0), overlay_speed(project, ov)
+        length = float(ov.get("length") or 0.1)
+        at_file = [0.0] if still else [round(t_in + t * speed, 3) for t in spread(length, samples)]
+        path = source_file(project_dir, item)
+        pixels = [p for at in at_file for p in frame(media, path, at, still)[2]]
+        new, report = fix(ov, item, pixels, at_file, still)
+        return {"op": "overlay.update", "id": ov["id"], "patch": {"grade": new}}, {**report, "overlay": True}
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        done = list(pool.map(one, clips))
+        done = [*pool.map(one, clips), *pool.map(upper, uppers)]
     return [d[0] for d in done], [d[1] for d in done]
 
 

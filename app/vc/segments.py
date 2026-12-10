@@ -77,7 +77,8 @@ def cut_frames(project: dict, clips: list[dict], count: int) -> list[int]:
 
 
 def plan_segments(project: dict, project_dir: Path, clips: list[dict], opts: dict, ass_rel: str | None,
-                  luts: list[tuple[float, float, str]], shot_luts: dict[int, str]) -> list[dict] | None:
+                  luts: list[tuple[float, float, str]], shot_luts: dict[int, str],
+                  overlay_luts: dict[str, str] | None = None) -> list[dict] | None:
     """One plan_export per segment, or None when the export runs as one graph: turned off, a timeline under
     MIN_TOTAL, or no cut to split it at."""
     total = total_duration(clips)
@@ -93,7 +94,8 @@ def plan_segments(project: dict, project_dir: Path, clips: list[dict], opts: dic
     for k, (a, b) in enumerate(zip(bounds, bounds[1:])):
         # Each segment burns its own ASS script (write_segment_ass): only the events it shows.
         rel = ass_rel and f"{ass_rel.removesuffix('.ass')}-seg{k:02d}.ass"
-        plans.append({**plan_export(project, project_dir, clips, opts, rel, luts, shot_luts, window=(a, b)),
+        plans.append({**plan_export(project, project_dir, clips, opts, rel, luts, shot_luts, overlay_luts,
+                                  window=(a, b)),
                       "ass": rel})
     return plans
 

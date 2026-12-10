@@ -299,12 +299,15 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                    inputs: list[list[str]], graph: list[str], picture: bool = True,
                    window: tuple[int, int] | None = None,
                    persons: tuple[str, list[tuple[str, list[tuple[int, int]]]]] | None = None,
+                   luts: dict[str, str] | None = None,
                    ) -> tuple[str, list[tuple[int, float, float, str, float]]]:
     """Lay the picture-in-picture clips over the picture, bottom track first (a higher track covers a lower
     one). Returns the new picture label and (input, start, length, volume expression, speed) for each clip whose
     sound plays. A video at speed s reads length * s seconds of its file from "in". Keyframed position, size, opacity and rotation follow the timeline time t (T in geq).
     With picture False only the clips whose sound plays are opened and nothing is laid over. With a window (first,
-    end) output frame only the clips covering one of those frames are laid, and no sound is opened."""
+    end) output frame only the clips covering one of those frames are laid, and no sound is opened. luts maps an
+    overlay id to the cube file of its own grade, applied to its source before it is keyed, sized and cropped, so it
+    grades that clip alone."""
     w, h, fps = int(project["settings"]["width"]), int(project["settings"]["height"]), float(project["settings"]["fps"])
     all_media = project.get("media") or {}
     sounds: list[tuple[int, float, float, str, float]] = []
@@ -357,6 +360,9 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
             chroma = item.get("chroma") or {}
             # Keyed on the clip's own pixels, before scaling blurs the edge of the colour.
             key = [chroma_key(chroma)] if chroma.get("on") else []
+            # Its own grade first, on the file's pixels as a shot's (shot_luts), so the key sees the graded colour.
+            if luts and item.get("id") in luts:
+                key = [f"lut3d=file={luts[item['id']]}:interp=tetrahedral", *key]
             moving = bool(keyed & {"w", "rotation"})  # a size or a turn that changes from frame to frame
             fade_first, fade_last = [], []
             if "opacity" in keyed:
@@ -451,6 +457,17 @@ def shot_grades(clips: list[dict]) -> list[tuple[int, dict]]:
     return out
 
 
+def overlay_grades(project: dict) -> list[tuple[str, dict]]:
+    """(overlay id, grade) of each upper-track clip whose own grade changes its picture."""
+    out = []
+    for item in project.get("overlays") or []:
+        if item.get("grade") and not item.get("disabled"):
+            grade = clean_grade(item["grade"])
+            if not is_neutral(grade):
+                out.append((str(item["id"]), grade))
+    return out
+
+
 def _atempo(speed: float) -> str:
     """Filters (with a trailing comma) that play sound at speed without changing its pitch."""
     if abs(speed - 1) < 1e-6:
@@ -483,13 +500,14 @@ def _burn_captions(ass_rel: str, fps: float) -> str:
 
 def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict, ass_rel: str | None = None,
                 luts: list[tuple[float, float, str]] | None = None, shot_luts: dict[int, str] | None = None,
-                window: tuple[int, int] | None = None) -> dict:
+                overlay_luts: dict[str, str] | None = None, window: tuple[int, int] | None = None) -> dict:
     """Build ffmpeg inputs and the filtergraph text for already prepared clips.
 
     luts holds (start, end, cube file) per adjustment layer; each grades the picture with its upper
     tracks during its span, before captions are burnt in (after, when the project's gradeCaptions is on).
     shot_luts maps a clip index to the cube file of its shot's own grade, applied to that clip's source
-    before it is fitted to the frame, so letterbox bars stay black.
+    before it is fitted to the frame, so letterbox bars stay black. overlay_luts does the same for upper-track
+    clips by overlay id (_plan_overlays).
 
     window (first, end) plans only those output frames, picture only, for one segment of a segmented export
     (segments.py): both ends fall where a run of clips joined by transitions starts (or the timeline ends), so the
@@ -639,7 +657,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         graph.append(f"[{joined}]drawbox=c=black:t=fill[vhide]")
         joined = "vhide"
     joined, pip_sounds = _plan_overlays(project, project_dir, joined, total, opts, inputs, graph, window=window,
-                                        persons=(lift, persons) if persons else None)
+                                        persons=(lift, persons) if persons else None, luts=overlay_luts)
     graded_caps = bool(ass_rel and project["settings"].get("gradeCaptions"))
     if graded_caps:
         graph.append(f"[{joined}]{_burn_captions(ass_rel, fps)}[caps]")
@@ -965,11 +983,17 @@ def render(
         lut_paths.append(cache / f"{stamp}-shot{i}.cube")
         lut_paths[-1].write_text(build_cube(grade), encoding="utf-8")
         shot_luts[i] = f"media/cache/{lut_paths[-1].name}"
+    overlay_luts: dict[str, str] = {}
+    for k, (oid, grade) in enumerate([] if sound_only else overlay_grades(project)):
+        lut_paths.append(cache / f"{stamp}-ov{k}.cube")
+        lut_paths[-1].write_text(build_cube(grade), encoding="utf-8")
+        overlay_luts[oid] = f"media/cache/{lut_paths[-1].name}"
     ass_rel = f"media/cache/{ass_path.name}" if ass else None
     plan = (plan_audio_export(project, project_dir, clips, opts) if sound_only
-            else plan_export(project, project_dir, clips, opts, ass_rel, luts, shot_luts))
+            else plan_export(project, project_dir, clips, opts, ass_rel, luts, shot_luts, overlay_luts))
     from .segments import JoinFailed, plan_segments, render_segments  # segments imports this module
-    segs = None if sound_only else plan_segments(project, project_dir, clips, opts, ass_rel, luts, shot_luts)
+    segs = None if sound_only else plan_segments(project, project_dir, clips, opts, ass_rel, luts, shot_luts,
+                                                         overlay_luts)
     loud_path = cache / f"{stamp}.loudness.txt"
     report: dict | None = None  # loudnorm's first-pass report when the mix is normalised (EX-01)
 

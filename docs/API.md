@@ -59,7 +59,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `captionTracks` | 主字幕軌以外的字幕軌 `{id, name, hidden}`。陣列順序是時間軸上由上到下的順序，主字幕軌永遠在最上面。同時出現在畫面下方的字幕，越下面的軌道越靠近畫面底邊（雙語匯入的英文軌在中文軌下面，所以英文在最下一行、中文在上一行）；畫面上方與中間的字幕相反，越上面的軌道越靠近邊緣。`hidden: true` 的軌道預覽與輸出都不顯示；主字幕軌的開關是 `tracks.captionsHidden` |
 | `cast` | 人物陣列 `{id, name, voice, speed, volume, engine, style, model, look, lookRef}`。`look`（最多 1000 字）是外觀描述：生圖、生影片時，鏡頭描述寫到這個名字（`name` 出現在描述中），就在描述後面加一行「名字：外觀」；鏡頭自己的生圖提示詞照原樣送出。`lookRef` 是外觀參考圖的版本或素材 id，只在介面上供一鍵套用成鏡頭參考圖，被刪除時清成 `null`（可復原） |
 | `audio` | 音樂、音效、配音。`track` 是所在音軌的代號：同代號的片段排在同一條音軌，沒有 `track` 的片段自成一條；`track` 為 `voice` 或帶 `captionId` 的片段在配音軌。介面拖曳與上傳會避開同軌重疊，`audio.update` 直接改 `track` 不檢查。`fixed: true` 時連動不移動它；`speed`（0.25~4）只出現在變速鏡頭分離出的原聲，時間軸長度是 `(out - in) / speed`。`denoise` 是降噪 `{on, strength, low, mid, high, sample}`：數值 0~1（預設 0.6、1、1、1），`sample` 是原始檔裡只有雜音的一段 `{from, to}`（秒，至少 0.25 秒，超過 10 秒只取前 10 秒），`null` 時還沒取樣、不降噪。`dereverb` 是去回音 `{on, strength, release, dryness, bass, body, tone}`：`body`、`tone` 是 -1~1，其餘 0~1（預設強度 0.6、release 0.3、dryness 0.5，其餘 0）。`channel` 是只播原始檔的哪一個聲道 `{stream, index}`（第幾條音訊串流、其中第幾個聲道，0~63），`null` 時播第一條音訊串流混成的立體聲。`on: false` 保留設定但不處理；有取樣的降噪、去回音或指定聲道時，預覽與輸出播 `media/clean/` 裡處理好的檔（`voice-clean`）。`comp` 是壓縮器 `{on, circuit, threshold, ratio, knee, attack, release, autoRelease, makeup, autoGain, rms, link, lookahead, limiter, limiterThreshold, distortion, mix, inGain, outGain}`：缺的欄位用預設值（開啟、circuit 0、threshold −20、ratio 2、knee 0.5、attack 15、release 100、其餘關閉或 0、mix 1），數值夾在範圍內（threshold −60~0 dB、ratio 1~30、knee 0~1、attack 0~200 ms、release 5~5000 ms、makeup、inGain、outGain −30~30 dB、limiterThreshold −20~0 dB、mix 0~1），`circuit` 0~6（Platinum Digital、Studio VCA、Studio FET、Classic VCA、Vintage VCA、Vintage FET、Vintage Opto），`autoGain` 0 關、1 為 0 dB、2 為 −12 dB，`link` 是 `max` 或 `sum`，`distortion` 是 `off`、`soft`、`hard`、`clip`，其他值改回預設，型別不對或有未知欄位時回 400；`rms` 只在 circuit 0 生效。`on: true` 時輸出先把片段範圍（照 `speed`，有處理檔時用處理檔）經壓縮器算成 `media/dyn/<id>-<hash>.wav`（32 位元浮點，設定、來源檔與演算法版本沒變就沿用），再套音量、淡入淡出與避讓；預覽用同一套演算法即時處理 |
-| `overlays`、`layers` | 上層畫面與軌道。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面 |
+| `overlays`、`layers` | 上層畫面與軌道。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面。`grade`（格式同鏡頭的 `grade`，含 `grade.wb`；沒有或中性時不調色）是這個片段自己的調色：預覽與輸出都只套在它自己的影片或圖片上，在縮放、裁剪、去背之前（輸出時轉成一個 3D LUT，接在色彩空間轉換之後），不影響其他軌道、字卡與 Logo，示波器量得到；`overlay.update` 可以只給 `grade` 修改，分割後兩段都保留，移回畫面軌時變成鏡頭的 `grade`，鏡頭拉上上層時也帶著自己的 `grade` |
 | `adjustments` | 調整圖層陣列 `{id, name, start, length, hidden, grade}`，時間是序列上的秒數；格式見下方 |
 | `tracks` | 軌道開關，例如 `adjustHidden: true` 隱藏整條調整圖層軌（預覽與輸出都不套用）；`musicOrder` 是音樂軌由上到下的代號（片段的 `track`，沒有 `track` 的用片段 id），沒列到的排在後面，只影響顯示 |
 | `markers` | 時間軸標記陣列 `{id, start, color, name}`，`start` 是序列秒數；color 可用 `blue`、`red`、`orange`、`yellow`、`green`、`purple` |
@@ -402,7 +402,7 @@ vc.auto_stabilize(pid, engine="auto", gyro_folder="F:/拍攝/FX6", wait=True)  #
 |---|---|
 | `shot` + `t` | 鏡頭與片段內的秒數（時間軸上從片段開頭算） |
 | `at` | 或給時間軸秒數，取那裡的鏡頭 |
-| `overlay` + `t`、`media` + `t` | 或上方片段、素材庫項目（`t` 是檔案秒數） |
+| `overlay` + `t`、`media` + `t` | 或上方片段、素材庫項目（`t` 是檔案秒數）；上方片段的 `current`、`graded` 用它自己的 `grade` |
 | `x`、`y`、`size` | 選填：另外量這塊方框（畫面比例），當成白平衡的取樣點 |
 | `wb`、`exposure` | 建議值要算白平衡、曝光（預設都 `true`，不能都關）；`wb` 給 `"auto"` 時自動判斷要不要校正（見下方） |
 | `target` | 亮度中位數目標 0.2~0.7（預設 0.45，越高越亮），或 `"auto"`：人物鏡頭把臉部拉到 0.47，場景鏡頭保留自己的亮度，但拉進 0.42~0.60；給數字時人物鏡頭也以臉部對準這個數字 |
@@ -414,17 +414,18 @@ vc.auto_stabilize(pid, engine="auto", gyro_folder="F:/拍攝/FX6", wait=True)  #
 
 回 `{"shot"|"item", "t"|"fileTime", "width", "height", "stats", "region"?, "graded"?, "suggest"}`。`stats` 是 `{"mean": [r, g, b], "p01", "p50", "p99", "max99", "clipHigh", "clipLow"}`（0~1；`max99` 是每點最亮色版的第 99 百分位，`clipHigh` 是過曝比例）；`suggest` 是可直接寫進 `grade.wb` 的整組區塊，`decision` 是 `{"wb": "balance"|"neutral"|"stage"|"off", "chroma", "target"?, "subject"?, "face"?, "faces"?, "faceSize"?, "detector"?}`：`subject` 是 `"person"`（以人臉測光，`face` 是臉部亮度中位數）或 `"scene"`；`faces` 是一格裡最多幾張人臉，`faceSize` 是各取樣格最大人臉高度占畫面比例的中位數（沒有人臉的格算 0）；`detector: "missing"` 表示沒有 OpenCV，改以整體畫面測光。
 
-`POST /api/projects/{pid}/auto-color` 自動白平衡與曝光，寫進每個鏡頭的 `grade.wb`，一個復原步驟：
+`POST /api/projects/{pid}/auto-color` 自動白平衡與曝光，寫進每個鏡頭（或上方片段）的 `grade.wb`，一個復原步驟：
 
 | 欄位 | 說明 |
 |---|---|
-| `ids` | 鏡頭 id 陣列；不給時是序列上每個有畫面的鏡頭 |
+| `ids` | 鏡頭 id 陣列；不給時是序列上每個有畫面的鏡頭（有給 `overlays` 時不調鏡頭） |
+| `overlays` | 上方片段 id 陣列：同樣量測（人物測光照常），寫進片段自己的 `grade.wb`，只改它自己的畫面；例如 B 機滿版片段對齊下方鏡頭的亮度與色溫。找不到或不是影片、圖片的 id 回 404 |
 | `wb`、`exposure`、`target`、`subject`、`strength` | 同 `/analyze` |
 | `samples` | 每個鏡頭平均取幾格（預設 3，避開頭尾） |
 | `dryRun` | `true` 時只回報告，不改專案 |
 | `label` | 復原步驟名稱（預設「自動調色」） |
 
-回 `{"changed", "rev"?, "shots": [{"id", "name", "before", "after", "wb", "decision"}]}`，`before`、`after` 是調整前後的 `stats`，`decision` 同 `/analyze`。曝光的做法刻意保守：黑位最多下壓 0.03（`blacks` 上限 0.3）、亮部增益最多 1.15 倍（`gain` 上限 0.3，以最亮色版計算，飽和的舞台燈不會被推到過曝）、gamma 最多壓暗到 `-0.3`，最後用 gamma 把測光亮度拉到目標；gamma 到上限還不夠亮時，再用 `fill`（最多 0.6）提亮暗部與中間調。已經過曝的畫面不加增益。先前把每個鏡頭拉滿亮度範圍、再用 gamma 壓回中位數的做法，看起來調太多又偏暗，所以改成這組上限。
+回 `{"changed", "rev"?, "shots": [{"id", "name", "before", "after", "wb", "decision", "overlay"?}]}`（上方片段的項目有 `"overlay": true`），`before`、`after` 是調整前後的 `stats`，`decision` 同 `/analyze`。曝光的做法刻意保守：黑位最多下壓 0.03（`blacks` 上限 0.3）、亮部增益最多 1.15 倍（`gain` 上限 0.3，以最亮色版計算，飽和的舞台燈不會被推到過曝）、gamma 最多壓暗到 `-0.3`，最後用 gamma 把測光亮度拉到目標；gamma 到上限還不夠亮時，再用 `fill`（最多 0.6）提亮暗部與中間調。已經過曝的畫面不加增益。先前把每個鏡頭拉滿亮度範圍、再用 gamma 壓回中位數的做法，看起來調太多又偏暗，所以改成這組上限。
 
 人物測光：中景、近景看的是人，背景再亮再暗都不該決定曝光。每個取樣格用 OpenCV 內附的 Haar 人臉偵測（正臉、左右側臉，畫面寬 960）找人臉，各取樣格最大人臉高度占畫面比例的中位數（沒有人臉的格算 0）達 5% 時以人臉測光：每張臉量臉部中央的亮度中位數，依臉的高度加權取中位數，拉到 0.47。加權讓大臉多算一點，但單一個誤判的大框（舞台合照裡 Haar 把頭和上半身框成一張臉，中央量到的是西裝和手）壓不過周圍的多張臉；只在三格中一格出現的框也不會讓遠景變成人物鏡頭。偵測框只在中心像膚色、位在畫面上方 60% 內時才算數（Haar 也會框到螢幕上的照片、藍色背板、白光、灰色物件、畫面下方的手或椅子）。遠景（人臉太小）與找不到人臉的畫面以整體畫面測光。數值是用一場室內活動素材對照剪輯師手動調亮的結果調出來的：臉部 0.44~0.52 看起來對，這些鏡頭的整體中位數在 0.58~0.69。沒有 OpenCV（`opencv-python-headless`）時一律以整體畫面測光，伺服器記錄一行警告。限制：背對鏡頭、低頭、側臉角度大、小於畫面 5% 的人臉找不到，會回到整體畫面測光。舞台燈這類強烈色偏會自動降低校正強度，三色增益最大與最小的比例不超過 1.45 倍。
 

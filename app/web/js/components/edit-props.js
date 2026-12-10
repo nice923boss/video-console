@@ -20,12 +20,13 @@ import { DEFAULT_RATE, readChars, maxChars, tooLong, openCaptionCondense } from 
 import {
   legacySize, styleById, defaultStyleId, resolveStyle, dragScope, setDragScope, setDefaultOps, useForAllOps,
 } from "../lib/caption-style.js";
-import { Button, IconButton, Field, DraftText, NumberInput, Slider, Segmented, Toggle, Select, Badge, TextArea, useDraft } from "./ui.js";
+import { Button, IconButton, Field, DraftText, NumberInput, Slider, Segmented, Toggle, Select, Badge, Section, TextArea, useDraft } from "./ui.js";
 import { Icon } from "./icons.js";
 import { Inspector } from "./inspector.js";
 import { VoicePanel } from "./voice-panel.js";
 import { VoiceRepair } from "./voice-repair.js";
-import { GradePanel } from "./grade-panel.js";
+import { GradePanel, GradeEditor } from "./grade-panel.js";
+import { fullGrade, isNeutral } from "../lib/grade.js";
 import { KeyList, ShiftAllToggle, keyedPatch, useClipTime } from "./key-panel.js";
 import { addKeyframe, isStabilized, stabilizeClip, extendCaption } from "./tl-commands.js";
 import { extendTarget } from "../lib/caption-extend.js";
@@ -321,6 +322,7 @@ function OverlayPanel({ project, item }) {
           onCommit=${(v) => set({ opacity: round(v, 2) }, "片段不透明度")} />
       <//>
       <${ShapeFields} crop=${item.crop} deg=${at("rotation", 0)} set=${set} update=${update} />
+      ${media && html`<${OverlayGradeSection} item=${item} />`}
       <${ChromaField} chroma=${item.chroma} update=${update} />
       ${video && html`<${StabilizeField} item=${item} media=${media} />`}
       ${video && media.namecard && html`<${NameCardField} media=${media} />`}
@@ -458,6 +460,24 @@ function FullShrinkField({ project, items }) {
             title="在螢幕任何地方點一下吸取顏色，按 Esc 取消">滴管<//>`}
         </div>
       <//>`}`;
+}
+
+// The upper-track clip's own colour grade: only its picture, before it is sized, cropped and keyed, so other
+// tracks, cards and the logo stay as they are. The automatic white balance reads the frame at the playhead while
+// it is on this clip, else the clip's middle.
+function OverlayGradeSection({ item }) {
+  const start = Number(item.start || 0);
+  const len = Number(item.length || 0);
+  const probe = () => {
+    const t = clock.time - start;
+    return { overlay: item.id, t: t >= 0 && t < len ? t : len / 2 };
+  };
+  return html`<${Section} title="調色" icon="palette" collapsible defaultOpen=${false} id="overlay-grade"
+      actions=${!isNeutral(item.grade) && html`<${Badge} tone="blue">已調色<//>`}>
+    <${GradeEditor} id=${item.id} saved=${fullGrade(item.grade)} probe=${probe}
+      onSave=${(grade, label) => ops([{ op: "overlay.update", id: item.id, patch: { grade } }], { label: `片段${label}` })} />
+    <p class="insp-hint"><${Icon} name="info" size=${14} /><span>只改這個片段自己的畫面（先調色再縮放、裁剪、去背），不影響其他軌道、字卡與 Logo。</span></p>
+  <//>`;
 }
 
 export function ChromaField({ chroma, update }) {

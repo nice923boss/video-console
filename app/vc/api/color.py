@@ -25,8 +25,9 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/projects/{pid}/auto-color")
     def auto_color(req: Request) -> dict:
-        """Automatic white balance and/or exposure on shots (body.ids, default every shot in the sequence),
-        written to each shot's grade.wb as one undo step; dryRun true only reports."""
+        """Automatic white balance and/or exposure on shots (body.ids, default every shot in the sequence) and
+        upper-track clips (body.overlays), written to each one's grade.wb as one undo step; dryRun true only
+        reports."""
         pid = req.params["pid"]
         body = req.json_object()
         ops, report = autocolor.auto_color(app.media(), store.project_dir(pid), store.get(pid), body)

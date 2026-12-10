@@ -147,13 +147,13 @@ function pasteAudio(project, clips, t, { item }) {
 
 // ---- a clip's settings: a shot's picture (隱藏畫面, 不透明度, 變換, 裁剪, 變形, 調色, 遮罩, 綠幕去背 with its
 // backdrop) and sound (volume, fades, 聲道, 降噪, 去回音, 壓縮器), an audio clip's sound, an upper-track clip's
-// place and look (位置, 大小, 滿版 with its 縮小 and 底色, 不透明度, 裁剪, 旋轉, 去背, 音量)
+// place and look (位置, 大小, 滿版 with its 縮小 and 底色, 不透明度, 裁剪, 旋轉, 調色, 去背, 音量)
 
 // { look: {pictureHidden, transform, grade, masks, chroma, backdrop} | null, sound: {...} | null, pip: {...} | null }
 let attrs = null;
 
 // An upper-track clip's own settings; keyframes stay with their clip.
-const PIP_ATTRS = ["x", "y", "w", "full", "fullFit", "fullBg", "opacity", "volume", "crop", "rotation"];
+const PIP_ATTRS = ["x", "y", "w", "full", "fullFit", "fullBg", "opacity", "volume", "crop", "rotation", "grade"];
 
 const volumeKeyed = (item) => (item.keyframes || []).some((k) => k.volume != null);
 

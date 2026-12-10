@@ -47,7 +47,8 @@ export function liftOps(project, clip, target, start) {
     id, mediaId: media.id, layer, name: shot.name || media.name || "",
     start: round(Math.max(0, start), 3), in: clip.source === "video" ? round(clip.in, 3) : 0, length: round(clip.length, 3),
     ...(clip.speed !== 1 ? { speed: clip.speed } : {}), ...place, opacity: 1, volume: 1,
-    ...(shot.chroma && shot.chroma.on ? { chroma: shot.chroma } : {}), ...(shot.pip || {}),
+    ...(shot.chroma && shot.chroma.on ? { chroma: shot.chroma } : {}), ...(shot.grade ? { grade: shot.grade } : {}),
+    ...(shot.pip || {}),
     ...(sound ? { volume: Number(sound.volume ?? 1) } : shot.volume != null ? { volume: Number(shot.volume) } : {}),
     ...(shot.disabled ? { disabled: true } : {}),
   };
@@ -78,6 +79,7 @@ export function dropOps(project, item, media, index, take) {
     ...(video ? { trimIn: tIn, trimOut: end && out >= end - 1e-3 ? null : out } : {}),
     ...(speed !== 1 ? { speed } : {}), ...(Object.keys(pip).length ? { pip } : {}),
     ...(item.chroma && item.chroma.on ? { chroma: item.chroma } : {}), // a keyed clip stays keyed in the picture lane
+    ...(item.grade ? { grade: item.grade } : {}), // and keeps its own grade
   };
   const pick = { [video ? "activeVideo" : "activeImage"]: take.id };
   const list = [{ op: "shot.add", shot, index }, { op: "take.add", take }, { op: "shot.update", id: shot.id, patch: pick }];

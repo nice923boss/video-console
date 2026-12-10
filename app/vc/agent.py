@@ -155,18 +155,21 @@ TOOLS = [
           ("cmd",)),
     _tool("analyze_picture", "Measure one picture without changing anything: brightness percentiles, clipped "
           "highlights, average colour, and the white balance / exposure auto_color would set. shot + t (clip "
-          "seconds), or at (timeline seconds). x/y/size (0..1 of the picture) also measure a spot that should be "
-          "white or grey.",
-          {"shot": STR, "t": NUM, "at": NUM, "x": NUM, "y": NUM, "size": NUM}),
+          "seconds), or at (timeline seconds), or overlay + t (an upper-track clip, file seconds). x/y/size (0..1 "
+          "of the picture) also measure a spot that should be white or grey.",
+          {"shot": STR, "t": NUM, "at": NUM, "overlay": STR, "x": NUM, "y": NUM, "size": NUM}),
     _tool("auto_color", "Automatic white balance and exposure for shots, as one undo step: each shot is measured "
-          "on a few frames and its grade.wb is set. ids: shot ids (omit for every shot). wb: auto (default) "
+          "on a few frames and its grade.wb is set. ids: shot ids (omit for every shot). overlays: upper-track "
+          "clip ids to grade the same way (their own grade.wb, only their picture; then shots only with ids). "
+          "wb: auto (default) "
           "balances a mild colour cast and leaves near-grey pictures and coloured stage light as they are; on "
           "always balances (the user says the colour is off); off keeps the colour. exposure false skips "
           "brightness. Medium shots and close-ups are metered on the people's faces (brought to about 0.47), wide "
           "shots on the whole picture (each shot's own median kept inside 0.42-0.60); subject scene meters every "
           "shot on the whole picture. target 0.2-0.7 overrides the brightness aimed at (higher is brighter). "
           "strength 0-1 of the colour correction (default 0.6).",
-          {"ids": {"type": "array", "items": STR}, "wb": {"type": "string", "enum": ["auto", "on", "off"]},
+          {"ids": {"type": "array", "items": STR}, "overlays": {"type": "array", "items": STR},
+           "wb": {"type": "string", "enum": ["auto", "on", "off"]},
            "exposure": {"type": "boolean"}, "target": NUM, "strength": NUM,
            "subject": {"type": "string", "enum": ["auto", "scene"]}}),
     _tool("auto_stabilize", "Measure how much each video shot shakes (jitter, % of the picture width; a steady "
@@ -565,7 +568,8 @@ class Agent:
         out = self._route("POST", f"/api/projects/{turn.pid}/auto-color", body)
         if out.get("changed"):
             turn.made.append(LABEL + "自動調色")
-        shots = [{"id": r["id"], "wb": r["decision"]["wb"], "metered": autocolor.metered(r["decision"]),
+        shots = [{"id": r["id"], **({"overlay": True} if r.get("overlay") else {}), "wb": r["decision"]["wb"],
+                  "metered": autocolor.metered(r["decision"]),
                   "before": autocolor.brief(r["before"]), "after": autocolor.brief(r["after"])}
                  for r in out["shots"][:MAX_ROWS]]
         return {"changed": out.get("changed"), "shots": shots}

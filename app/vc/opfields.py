@@ -552,6 +552,7 @@ OVERLAY_FIELDS = {
     "fullFit": _float(0.5, 1),  # full frame shrunk to this share, top-centered, leaving room for captions below
     "fullBg": _opt_hex,  # colour filling the frame around a shrunk full-frame clip; None: the picture below shows
     "chroma": _chroma,
+    "grade": clean_grade,  # colour grade of this clip's own picture, before it is sized, cropped and keyed
     "crop": _overlay_crop,  # trimmed off its own picture; the cut part is transparent
     "rotation": _float(-3600, 3600),  # degrees, counterclockwise, about the center of the part left after crop
     "keyframes": _keyframes({"x": _float(-4, 4), "y": _float(-4, 4), "w": _float(0.05, 4), "opacity": _float(0, 1),
