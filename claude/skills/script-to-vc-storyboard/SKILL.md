@@ -1,7 +1,7 @@
 ---
 name: script-to-vc-storyboard
 description: "腳本轉 Video Console 分鏡表：讀一份腳本（.docx、.txt、.md），由 Claude 依劇情結構與節奏設計靜態分鏡（景別、運鏡、畫面、字幕切分、每鏡秒數），產出 VC 匯入劇本時一列一鏡、內容完全不被改動的 Word 分鏡表，並用 VC 自己的匯入程式離線驗證。觸發語：腳本轉 VC 分鏡表、把腳本改成 VC 匯入格式、用 Claude 設計分鏡給 VC、腳本拆分鏡給 Video Console。"
-version: 1.1.0
+version: 1.2.0
 ---
 
 # 腳本轉 VC 分鏡表（script-to-vc-storyboard）
@@ -97,7 +97,7 @@ python <SKILL>/scripts/check_import.py "<腳本資料夾>/VC分鏡/shots.json"
 | `move` | 否 | 攝影機怎麼動，見景別表 | 運鏡 |
 | `caption` | 否 | 這一鏡聽到的旁白或台詞，只寫話本身 | 字幕 |
 | `speaker` | 否 | 說話的人；旁白寫「旁白」 | 備註第一行「說話者：X」 |
-| `notes` | 否 | 音樂、音效、後製字卡、轉場等，多項用換行 | 備註 |
+| `notes` | 否 | 音樂、音效、後製字卡、轉場等，多項用換行。音樂音效寫成能搜尋的描述（例「音效：鳥鳴 birds」），後製時從 SoundVault（Envato Elements 音檔庫）取用，不用程式或 AI 生成 | 備註 |
 | `duration` | 是 | 秒數，0.5 到 60，取到小數一位 | 秒數 |
 
 `characters` 會在每鏡畫面中角色名字第一次出現的地方補上外觀（已經有括號說明的不補），讓 AI 每鏡都畫出同一個人。外觀只寫穿著、髮型、年齡、體型等看得見的特徵。
