@@ -333,6 +333,8 @@ function MediaCard({ media, project, selected, missing, uses, onSelect, onOpen, 
     u.pip > 0 && html`<span key="p" title="在上層畫面軌上"><${Icon} name="layers" size=${11} />${u.pip}</span>`,
     u.refs > 0 && html`<span key="r" title="當作參考圖"><${Icon} name="link" size=${11} />${u.refs}</span>`,
     u.shots > 0 && html`<span key="s" title="已設為鏡頭畫面"><${Icon} name="frame" size=${11} />${u.shots}</span>`,
+    media.log && html`<span key="l" class=${`lib-log ${media.log.restored ? "" : "raw"}`}
+      title=${`${media.log.label}，${media.log.restored ? "匯入時已還原成一般色彩" : "保留 Log 原樣，未還原"}`}>Log</span>`,
   ].filter(Boolean);
   const meta = [
     media.width && media.height ? `${media.width}×${media.height}` : "",

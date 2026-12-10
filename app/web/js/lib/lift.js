@@ -31,6 +31,7 @@ export function liftOps(project, clip, target, start) {
       ...Object.fromEntries(MEDIA_KEYS.map((k) => [k, take[k] ?? null])),
       ...(take.wave ? { wave: take.wave } : {}),
       ...(take.alphaCodec ? { alphaCodec: take.alphaCodec } : {}),
+      ...(take.log ? { log: take.log } : {}),
     };
     list.push({ op: "media.add", media });
   }

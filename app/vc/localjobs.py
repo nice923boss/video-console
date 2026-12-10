@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from . import erase, gyro, p5src
+from . import erase, gyro, logcolor, p5src
 from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
@@ -351,7 +351,7 @@ class LocalJobs:
         ctl.check()
         gyro.finish(media, steady, item_path(self._store.project_dir(ctl.pid), item), out, start,
                     float(p["to"]) - start, bool(item.get("hasAudio")), ctl.cancelled,
-                    lambda f: ctl.progress(0.75 + f * 0.17, "防抖：壓縮影片"))
+                    lambda f: ctl.progress(0.75 + f * 0.17, "防抖：壓縮影片"), log=item.get("log"))
         return round(start, 6)
 
     def _stabilized_overlay(self, ctl: JobControl, pdir: Path, media: Media, out: Path, item: dict,
@@ -396,6 +396,8 @@ class LocalJobs:
         if target not in ("library", "shot", "relink"):
             raise AppError("匯入目標不正確")
         out: dict[str, Any] = {"upload": rel, "name": name, "target": target}
+        if kind == "video":  # CL-01: auto, off, or the log curve it was shot in
+            out["log"] = logcolor.parse_choice(payload.get("log"))
         if target == "relink":
             old = find_item(project, payload.get("media"))  # a library item, or a take (LB-10)
             if old is None:
@@ -452,7 +454,7 @@ class LocalJobs:
         ctl.progress(0.05, "處理檔案")
         if p["target"] == "relink":
             staged = stage_file(media, pdir, src, IMPORT_DIR, new_id("m"), cancelled=ctl.cancelled,
-                                on_progress=ctl.progress)
+                                on_progress=ctl.progress, log_choice=p.get("log"))
             with self._store.locked(ctl.pid):
                 project = self._store.get(ctl.pid)
                 item = find_item(project, p["media"])
@@ -463,7 +465,8 @@ class LocalJobs:
             result: dict[str, Any] = {"takeIds" if item["id"] in project["takes"] else "mediaIds": [item["id"]]}
         elif p["target"] == "shot":
             tid = new_id("t")
-            staged = stage_file(media, pdir, src, IMPORT_DIR, tid, cancelled=ctl.cancelled, on_progress=ctl.progress)
+            staged = stage_file(media, pdir, src, IMPORT_DIR, tid, cancelled=ctl.cancelled, on_progress=ctl.progress,
+                                log_choice=p.get("log"))
             take = new_take(ctl.shot_id, staged, take_id=tid, job_id=ctl.id, label=Path(p["name"]).stem[:120],
                             source={"backend": "import", "name": p["name"]})
             slot = "activeImage" if staged["kind"] == "image" else "activeVideo"
@@ -476,7 +479,8 @@ class LocalJobs:
                 result["message"] = fit[1]
         else:
             mid = new_id("m")
-            staged = stage_file(media, pdir, src, IMPORT_DIR, mid, cancelled=ctl.cancelled, on_progress=ctl.progress)
+            staged = stage_file(media, pdir, src, IMPORT_DIR, mid, cancelled=ctl.cancelled, on_progress=ctl.progress,
+                                log_choice=p.get("log"))
             item = new_media(staged, p["name"], mid)
             if "gain" in p:
                 item["gain"] = p["gain"]  # the volume picked at import; the library's "加到音軌" starts there too

@@ -97,7 +97,8 @@ def register(router: Router, app: App) -> None:
         payload = {"upload": rel, "name": name, "target": q.get("target") or "library",
                    "track": q.get("track") in TRUE, "start": q.get("start"),
                    "audioTrack": q.get("audioTrack") or None, "layer": q.get("layer") or None, "gain": q.get("gain"),
-                   "link": q.get("link") != "0", "media": q.get("media") or None, "fit": q.get("fit") or None}
+                   "link": q.get("link") != "0", "media": q.get("media") or None, "fit": q.get("fit") or None,
+                   "log": q.get("log") or None}
         try:
             fill(dst)
             job = app.jobs.submit("ingest", pid, q.get("shot") or None, payload)

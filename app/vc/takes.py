@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
+from . import logcolor
 from .media import Media, image_size
 from .sequence import clip_bounds, clip_speed, video_take
 from .util import AppError, kind_of, new_id, now
@@ -39,11 +40,15 @@ def stage_file(
     *,
     cancelled: Callable[[], bool] | None = None,
     on_progress: Callable[[float, str], None] | None = None,
+    log_choice: str | None = None,
 ) -> dict:
     """Move src to project_dir/folder/<item_id><ext> and describe it.
 
-    Videos the browser cannot play become MP4 (Media.to_web_video; the original is removed). Returns the
-    file part of a take / media item: kind, file, thumb, strip, wave, width, height, duration, fps, hasAudio.
+    Videos the browser cannot play become MP4 (Media.to_web_video; the original is removed). A log picture
+    (logcolor.decide with `log_choice`, CL-01) is turned into Rec.709 colour in that same conversion. Returns the
+    file part of a take / media item: kind, file, thumb, strip, wave, width, height, duration, fps, hasAudio,
+    and log when the picture was shot in log. `log_choice` is the import's choice (auto, off, a curve); None, for a
+    file the app made itself, skips the check.
     """
     kind = kind_of(src.name)
     if kind is None:
@@ -60,7 +65,7 @@ def stage_file(
         if kind == "image":
             _stage_image(media, dst, thumbs / f"{item_id}.jpg", info)
         elif kind == "video":
-            dst = _stage_video(media, dst, thumbs, item_id, info, cancelled, on_progress)
+            dst = _stage_video(media, dst, thumbs, item_id, info, cancelled, on_progress, log_choice)
             info["file"] = f"{folder}/{dst.name}"
         else:
             _stage_audio(media, dst, thumbs / f"{item_id}{WAVE_SUFFIX}", info)
@@ -92,20 +97,34 @@ def _stage_image(media: Media, path: Path, thumb: Path, info: dict) -> None:
 
 
 def _stage_video(media: Media, path: Path, thumbs: Path, item_id: str, info: dict,
-                 cancelled: Callable[[], bool] | None, on_progress: Callable[[float, str], None] | None) -> Path:
+                 cancelled: Callable[[], bool] | None, on_progress: Callable[[float, str], None] | None,
+                 log_choice: str | None = None) -> Path:
     media.require()
     probe = media.probe(path)
     if not probe["hasVideo"]:
         raise AppError("這個影片檔沒有畫面軌", 415)
-    if not media.web_playable(probe, path):
-        if on_progress:
-            on_progress(0.97, "轉換成瀏覽器可播放的格式")
+    found = logcolor.decide(path, probe, log_choice) if log_choice else None
+    restore = bool(found and found["restored"])
+    if restore or not media.web_playable(probe, path):
         web = path.with_name(f"{item_id}.web.mp4")
+        cube = path.with_name(f"{item_id}.log.cube")
+        colour, step = None, None
+        if restore:
+            cube.write_text(logcolor.build_cube(found["curve"], found["gamut"]), encoding="utf-8")
+            colour = logcolor.video_filter(found["curve"], cube.name)
+            text = f"還原 {found['label']} 色彩"
+            if on_progress:
+                on_progress(0.06, text)
+                step = (lambda f: on_progress(0.06 + 0.9 * f, text))
+        elif on_progress:
+            on_progress(0.97, "轉換成瀏覽器可播放的格式")
         try:
-            media.to_web_video(path, web, cancelled)
+            media.to_web_video(path, web, cancelled, colour=colour, on_progress=step)
         except BaseException:
             web.unlink(missing_ok=True)
             raise
+        finally:
+            cube.unlink(missing_ok=True)
         path.unlink(missing_ok=True)
         final = path.with_name(f"{item_id}.mp4")
         web.replace(final)
@@ -114,6 +133,8 @@ def _stage_video(media: Media, path: Path, thumbs: Path, item_id: str, info: dic
     duration = float(probe["duration"] or 0.0)
     info.update(width=probe["width"], height=probe["height"], duration=round(duration, 3),
                 fps=round(float(probe["fps"] or 0.0), 3), hasAudio=bool(probe["hasAudio"]))
+    if found:
+        info["log"] = found
     if probe.get("alpha"):
         info["alphaCodec"] = probe["vcodec"]  # the export decodes it with libvpx so the clip stays see-through
     thumb = thumbs / f"{item_id}.jpg"
@@ -188,6 +209,8 @@ def new_take(shot_id: str | None, staged: dict, *, source: dict, prompt: str = "
         take["wave"] = staged["wave"]
     if staged.get("alphaCodec"):
         take["alphaCodec"] = staged["alphaCodec"]
+    if staged.get("log"):
+        take["log"] = staged["log"]
     return take
 
 
@@ -199,10 +222,12 @@ def new_media(staged: dict, name: str, media_id: str) -> dict:
         item["wave"] = staged["wave"]
     if staged.get("alphaCodec"):
         item["alphaCodec"] = staged["alphaCodec"]
+    if staged.get("log"):
+        item["log"] = staged["log"]
     return item
 
 
-RELINK_KEYS = ("file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "alphaCodec")
+RELINK_KEYS = ("file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "alphaCodec", "log")
 
 
 def relink_ops(project: dict, item: dict, staged: dict) -> list[dict]:

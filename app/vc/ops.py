@@ -183,8 +183,18 @@ def _item_derive(p: dict, op: dict) -> dict | None:
     return {"op": "item.derive", "id": item["id"], **undo}
 
 
+def _log_info(v: Any) -> dict:
+    """The log curve an import found or was told (logcolor.decide, CL-01)."""
+    from . import logcolor
+    if not isinstance(v, dict) or v.get("curve") not in logcolor.CURVES or v.get("gamut") not in logcolor.GAMUTS \
+            or v.get("source") not in ("metadata", "manual"):
+        raise AppError("Log 色彩資料格式不正確")
+    return {"curve": v["curve"], "gamut": v["gamut"], "label": str(v.get("label") or "")[:60],
+            "source": v["source"], "restored": bool(v.get("restored"))}
+
+
 RELINK_FIELDS = {**DERIVED_FIELDS, "file": _media_file, "width": _int(0, 100000), "height": _int(0, 100000),
-                 "duration": _float(0.0, 360000.0), "fps": _float(0.0, 1000.0), "hasAudio": _bool}
+                 "duration": _float(0.0, 360000.0), "fps": _float(0.0, 1000.0), "hasAudio": _bool, "log": _log_info}
 
 
 def _item_relink(p: dict, op: dict) -> dict | None:

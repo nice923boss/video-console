@@ -253,6 +253,8 @@ def parse_probe(text: str) -> dict:
         "acodec": None,
         "audioStreams": 0,
         "alpha": False,
+        "range": None,
+        "transfer": None,
     }
     m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", text)
     if m:
@@ -265,6 +267,15 @@ def parse_probe(text: str) -> dict:
             mv = re.search(r"Video: ([^\s,]+)[^,]*, ([a-z0-9_]+)", line)
             if mv:
                 info["vcodec"], info["pixfmt"] = mv.group(1), mv.group(2)
+            # "yuv422p10le(pc, bt709/bt709/arib-std-b67, progressive)": range, then matrix/primaries/transfer
+            # (one name when all three agree); logcolor.py reads the transfer
+            mc = re.search(r"Video: [^,]*?, [a-z0-9_]+\(([^)]*)\)", line)
+            for part in (mc.group(1).split(", ") if mc else []):
+                if part in ("tv", "pc"):
+                    info["range"] = part
+                elif re.match(r"^[a-z0-9-]+(/[a-z0-9-]+/[a-z0-9-]+)?$", part) and part not in ("progressive", "tt",
+                                                                                                "bb", "tb", "bt"):
+                    info["transfer"] = part.split("/")[-1]
             md = re.search(r", (\d{2,5})x(\d{2,5})", line)
             if md:
                 info["width"], info["height"] = int(md.group(1)), int(md.group(2))
@@ -745,19 +756,23 @@ class Media:
         args += ["-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]
         self.run_progress([*args, "-movflags", "+faststart", dst.name], length, part(0.35, 0.65), cancelled, cwd=work)
 
-    def to_web_video(self, src: Path, dst: Path, cancelled: Callable[[], bool] | None = None) -> None:
+    def to_web_video(self, src: Path, dst: Path, cancelled: Callable[[], bool] | None = None,
+                     colour: str | None = None, on_progress: Callable[[float], None] | None = None) -> None:
         """Turn a video the browser cannot play into an H.264 MP4 it can. When only the container is the problem
         (a camera's MXF, a MOV or MKV holding 8-bit 4:2:0 H.264) the picture is copied as it is: fast, and the
         full resolution is kept. Otherwise (HEVC, ProRes, 10-bit, 4:2:2...), or when the copy fails, it is
         re-encoded. Of several audio tracks the loudest is kept: cameras record up to four mono channels, often
-        with only one live microphone, and ffmpeg on its own would take the first."""
+        with only one live microphone, and ffmpeg on its own would take the first.
+
+        colour: a filter chain that ends in RGB (logcolor.video_filter) whose LUT file sits in dst's folder; the
+        picture is then always re-encoded through it and converted to 4:2:0 BT.709."""
         info = self.probe(src)
         total = info["duration"] or 1.0
         audio = ["-c:a", "aac", "-b:a", "160k"] if info["hasAudio"] else ["-an"]
         picked = []
         if info["audioStreams"] > 1:
             picked = ["-map", "0:V:0", "-map", f"0:a:{self.loudest_audio(src, info['audioStreams'])}"]
-        if self.web_copyable(info):
+        if colour is None and self.web_copyable(info):
             maps = picked or ["-map", "0:V:0", *(["-map", "0:a:0"] if info["hasAudio"] else [])]
             try:
                 self.run_progress(["-i", str(src), *maps, "-c:v", "copy", *audio, "-movflags", "+faststart",
@@ -768,9 +783,12 @@ class Media:
                     raise
                 log.warning("Copying the picture of %s into MP4 failed, re-encoding: %s", src.name, exc.message)
                 dst.unlink(missing_ok=True)
-        args = ["-i", str(src), *picked, *self.encoder_args("libx264", "standard"),
-                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", *audio, "-movflags", "+faststart", str(dst)]
-        self.run_progress(args, total, None, cancelled, timeout=3 * 3600)
+        vf, tags = "scale=trunc(iw/2)*2:trunc(ih/2)*2", []
+        if colour:
+            vf, tags = f"{colour},{TO_709}", TAGS_709
+        args = ["-i", str(src), *picked, *self.encoder_args("libx264", "standard"), "-vf", vf, *tags, *audio,
+                "-movflags", "+faststart", dst.name]
+        self.run_progress(args, total, on_progress, cancelled, cwd=dst.parent, timeout=6 * 3600)
 
     def loudest_audio(self, src: Path, count: int, window: float = 30.0) -> int:
         """Which audio track (0-based among the audio streams) has the highest mean volume over the first `window`

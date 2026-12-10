@@ -28,7 +28,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from .media import NO_WINDOW
+from . import logcolor
+from .media import NO_WINDOW, TAGS_709, TO_709
 from .util import AppError
 
 if TYPE_CHECKING:
@@ -168,17 +169,24 @@ def render(src: Path, dst: Path, start: float, end: float, fps: float, size: tup
 
 
 def finish(media: Media, steady: Path, footage: Path, dst: Path, start: float, length: float, has_audio: bool,
-           cancelled: Callable[[], bool] | None = None, on_progress: Callable[[float], None] | None = None) -> None:
+           cancelled: Callable[[], bool] | None = None, on_progress: Callable[[float], None] | None = None,
+           log: dict | None = None) -> None:
     """The copy the app keeps: Gyroflow's picture cut to `length`, re-encoded at the app's quality, with the
-    sound of the app's own footage from `start`."""
+    sound of the app's own footage from `start`. Gyroflow reads the camera original, so footage whose log
+    picture was restored at import (`log`, the item's log record, CL-01) is restored again here."""
     args = ["-i", str(steady)]
+    if log and log.get("restored"):
+        cube = steady.with_name("log.cube")
+        cube.write_text(logcolor.build_cube(log["curve"], log["gamut"]), encoding="utf-8")
+        tagged = {"pc": "full", "tv": "tv"}.get(media.probe(steady).get("range") or "")
+        args += ["-vf", f"{logcolor.video_filter(log['curve'], cube.name, tagged)},{TO_709}", *TAGS_709]
     if has_audio:
         args += ["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(footage), "-map", "0:v:0", "-map", "1:a:0",
                  "-c:a", "aac", "-b:a", "192k"]
     else:
         args += ["-map", "0:v:0", "-an"]
     args += ["-t", f"{length:.3f}", *media.encoder_args("libx264", "high"), "-movflags", "+faststart", str(dst)]
-    media.run_progress(args, length, on_progress, cancelled)
+    media.run_progress(args, length, on_progress, cancelled, cwd=steady.parent)
 
 
 def run(cmd: list[str], cancelled: Callable[[], bool], on_frames: Callable[[int, int], None] | None = None,

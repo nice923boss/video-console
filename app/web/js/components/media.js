@@ -87,6 +87,7 @@ export function mediaEntry(item, { name = "", actions = null } = {}) {
     duration: item.duration,
     fps: item.fps,
     hasAudio: item.hasAudio,
+    log: item.log || null,
     created: item.created,
     prompt: item.prompt || "",
     negative: item.negative || "",
@@ -117,6 +118,7 @@ function InfoPanel({ item }) {
       ${item.duration && item.kind !== "image" && html`<${InfoRow} label="長度">${fmtDuration(item.duration)}<//>`}
       ${item.fps && item.kind === "video" && html`<${InfoRow} label="影格率">${Math.round(item.fps * 100) / 100} fps<//>`}
       ${item.kind === "video" && html`<${InfoRow} label="聲音">${item.hasAudio ? "有" : "無"}<//>`}
+      ${item.log && html`<${InfoRow} label="Log">${item.log.label}，${item.log.restored ? "已還原" : "未還原"}<//>`}
       ${item.seed != null && html`<${InfoRow} label="種子">
         <button type="button" class="lb-copy mono" title="複製種子" onClick=${() => copyText(String(item.seed), "種子")}>
           ${item.seed}
