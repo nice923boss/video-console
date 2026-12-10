@@ -28,7 +28,21 @@ const TABS = [
   { id: "takes", label: "版本", icon: "layers" },
   { id: "edit", label: "剪輯", icon: "scissors" },
 ];
-const FPS_CHOICES = [12, 16, 24, 25, 29.97, 30, 60];
+const FPS_CHOICES = [12, 16, 23.976, 24, 25, 29.97, 30, 59.94, 60];
+// A file's rate as one of the choices (files record 23.976 as 23.98), else to two decimals.
+const snapFps = (f) => FPS_CHOICES.find((c) => Math.abs(c - f) < 0.02) ?? Math.round(f * 100) / 100;
+
+// The frame rate most of the sequence's shot videos have: the project rate that plays every frame of them.
+function mainFps(project) {
+  const count = new Map();
+  for (const s of project.shots) {
+    const t = !s.disabled && project.takes?.[s.activeVideo];
+    if (t && t.kind === "video" && t.fps > 0) count.set(snapFps(t.fps), (count.get(snapFps(t.fps)) || 0) + 1);
+  }
+  let best = 0;
+  for (const [f, n] of count) if (!best || n > count.get(best)) best = f;
+  return best;
+}
 const BATCH_THUMBS = 8;
 const NO_ROUTES = [];
 const COUNT_OPTIONS = [1, 2, 3, 4].map((n) => ({ value: n, label: String(n), title: `每個鏡頭生成 ${n} 份` }));
@@ -78,6 +92,9 @@ function ProjectPanel({ project }) {
     duration: sequenceDuration(buildSequence(project)),
   }), [project]);
   const fpsList = FPS_CHOICES.includes(st.fps) ? FPS_CHOICES : [...FPS_CHOICES, st.fps].sort((a, b) => a - b);
+  const footFps = useMemo(() => mainFps(project), [project.shots, project.takes]);
+  const fpsHint = footFps && Math.abs(footFps - st.fps) > 0.01
+    ? `主要畫面是 ${footFps} fps，影格率設一樣每格都用上；不同時輸出會補格或抽格，動態容易頓` : "";
 
   const setSettings = (patch, label) => updateProject({ settings: patch }, { label });
   const pickStyle = (id) => {
@@ -127,7 +144,7 @@ function ProjectPanel({ project }) {
         <${Field} label="尺寸">
           <${Select} value=${`${st.width}x${st.height}`} options=${sizeOptions(aspect, st)} onChange=${pickSize} />
         <//>
-        <${Field} label="影格率">
+        <${Field} label="影格率" hint=${fpsHint}>
           <${Select} value=${st.fps} options=${fpsList.map((f) => ({ value: f, label: `${f} fps` }))}
             onChange=${(fps) => setSettings({ fps }, "變更影格率")} />
         <//>

@@ -11,8 +11,12 @@ from fractions import Fraction
 
 
 def frame_rate(fps: float) -> str:
-    """The project frame rate as ffmpeg takes it: 29.97 is the NTSC rate 30000/1001."""
-    return "30000/1001" if abs(fps - 29.97) < 0.01 else f"{fps:g}"
+    """The project frame rate as ffmpeg takes it: the NTSC rates 23.976, 29.97 and 59.94 (also written 23.98) are
+    24000/1001, 30000/1001 and 60000/1001."""
+    whole = round(fps * 1.001)
+    if not float(fps).is_integer() and whole % 6 == 0 and abs(fps * 1.001 - whole) < 0.01:
+        return f"{whole * 1000}/1001"
+    return f"{fps:g}"
 
 
 def frames_per_second(fps: float) -> float:

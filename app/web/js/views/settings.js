@@ -18,7 +18,7 @@ import { useSectionDraft, DraftFoot } from "./settings-draft.js";
 
 const NONE = [];
 const MAX_LABEL_COLORS = 12;
-const FPS_CHOICES = [24, 25, 29.97, 30];
+const FPS_CHOICES = [23.976, 24, 25, 29.97, 30, 59.94, 60];
 const THEMES = [
   { value: "dark", label: "深色", icon: "moon" },
   { value: "light", label: "淺色", icon: "sun" },
@@ -105,7 +105,7 @@ function ProjectDefaults() {
       <//>
       <${Field} label="影格率">
         <${Segmented} value=${draft.fps} onChange=${(fps) => set({ fps })}
-          options=${fpsChoices.map((v) => ({ value: v, label: `${v} fps` }))} />
+          options=${fpsChoices.map((v) => ({ value: v, label: String(v), title: `${v} fps` }))} />
       <//>
     </div>
     <div class="row-2">

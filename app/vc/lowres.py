@@ -2,7 +2,9 @@
 1/4, the video files the sequence and the picture-in-picture clips play are copied at that size on a background
 thread, so long or 4K footage decodes faster in the browser. The copies are saved in media/thumbs next to the
 other derived files and recorded on the take or media item (preview2 / preview4), so each is made once; the
-export always reads the original."""
+export always reads the original. Files above 30 fps (59.94 / 60 fps camera footage) are copied at half the
+frame rate: at full rate they dropped frames in the preview, most of all while the player sped a picture up to
+catch up with the sound."""
 from __future__ import annotations
 
 import logging
@@ -11,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+from .framegrid import frame_rate
 from .media import Media
 from .store import ProjectStore
 from .takes import THUMB_DIR
@@ -20,6 +23,17 @@ log = logging.getLogger("vc.lowres")
 
 SCALES = (2, 4)
 IDLE_EXIT = 5.0  # seconds the worker waits for more before it stops
+HIGH_FPS = 31.0  # above this the copy is made at half the frame rate
+
+
+def halved(item: dict) -> bool:
+    return float(item.get("fps") or 0) > HIGH_FPS
+
+
+def lacks_copy(item: dict, scale: int) -> bool:
+    """No copy at this scale yet, or a full-rate one made before high frame rates were halved."""
+    path = item.get(f"preview{scale}")
+    return not path or (halved(item) and not path.endswith("h.mp4"))
 
 
 def wanted(project: dict, scale: int) -> list[str]:
@@ -30,7 +44,7 @@ def wanted(project: dict, scale: int) -> list[str]:
     out: list[str] = []
     for item_id in ids:
         item = project["takes"].get(item_id) or project["media"].get(item_id) if item_id else None
-        if (item and item.get("kind") == "video" and item.get("file") and not item.get(f"preview{scale}")
+        if (item and item.get("kind") == "video" and item.get("file") and lacks_copy(item, scale)
                 and not item.get("alphaCodec") and item_id not in out):
             out.append(item_id)
     return out
@@ -85,12 +99,12 @@ class LowRes:
         item = project["takes"].get(item_id) or project["media"].get(item_id)
         pdir = self._store.project_dir(pid)
         src = pdir / item["file"] if item else None
-        if src is None or not src.is_file() or item.get(f"preview{scale}"):
+        if src is None or not src.is_file() or not lacks_copy(item, scale):
             return
-        dst = pdir / THUMB_DIR / f"{item_id}_p{scale}.mp4"
+        dst = pdir / THUMB_DIR / f"{item_id}_p{scale}{'h' if halved(item) else ''}.mp4"
         part = dst.with_name(f"{dst.stem}.part.mp4")  # the browser never sees a half-written file
         dst.parent.mkdir(parents=True, exist_ok=True)
-        self._media().run(transcode_args(src, part, scale), timeout=3 * 3600)
+        self._media().run(transcode_args(src, part, scale, float(item.get("fps") or 0)), timeout=3 * 3600)
         part.replace(dst)
         self._store.apply(pid, [{"op": "item.derive", "id": item_id,
                                  "patch": {f"preview{scale}": f"{THUMB_DIR}/{dst.name}"}}],
@@ -98,10 +112,11 @@ class LowRes:
         log.info("Made the 1/%d preview copy of %s in %s", scale, item_id, pid)
 
 
-def transcode_args(src: Path, dst: Path, scale: int) -> list[str]:
-    """H.264 at 1/scale of the picture size (even sides), a keyframe every 15 frames so seeking stays quick,
-    and the first sound stream, which the preview plays from the same element."""
+def transcode_args(src: Path, dst: Path, scale: int, fps: float = 0.0) -> list[str]:
+    """H.264 at 1/scale of the picture size (even sides) and half the frame rate above 30 fps, a keyframe every
+    15 frames so seeking stays quick, and the first sound stream, which the preview plays from the same element."""
+    rate = f"fps={frame_rate(fps / 2)}," if fps > HIGH_FPS else ""
     return ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?", "-sn",
-            "-vf", f"scale=trunc(iw/{scale}/2)*2:trunc(ih/{scale}/2)*2:flags=bilinear",
+            "-vf", f"{rate}scale=trunc(iw/{scale}/2)*2:trunc(ih/{scale}/2)*2:flags=bilinear",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "15", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]

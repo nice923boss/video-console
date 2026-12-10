@@ -8,7 +8,7 @@ import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, TextInput, Select, Segmented, Toggle } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
 
-const FPS_CHOICES = [24, 25, 29.97, 30];
+const FPS_CHOICES = [23.976, 24, 25, 29.97, 30, 59.94, 60];
 const NAME_MAX = 120;
 
 function defaultName(projects) {
@@ -115,7 +115,7 @@ function NewProjectBody({ close, starterDefault }) {
       <//>
       <${Field} label="影格率">
         <${Segmented} value=${fps} onChange=${setFps}
-          options=${FPS_CHOICES.map((v) => ({ value: v, label: `${v} fps` }))} />
+          options=${FPS_CHOICES.map((v) => ({ value: v, label: String(v), title: `${v} fps` }))} />
       <//>
     </div>
     <${Field} label="風格預設" hint="會帶入風格描述與負向提示詞，套用到每個鏡頭">
