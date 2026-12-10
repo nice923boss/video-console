@@ -181,7 +181,8 @@ export async function cancelAll(pid = null) {
 // Sound files first ask for their volume (+6 / 0 / -10 dB); canceling that skips only the sound files.
 // `folder` (files picked in the system dialog, see importFiles) lets that ask use a volume remembered for it.
 // fit ("keep" / "full", with target "shot"): the video replaces the shot's footage, see replaceClip.
-export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null, fit = null } = {}) {
+// overlay (with target "overlay"): the file replaces that upper-track clip's picture, see swapOverlay.
+export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null, fit = null, overlay = null } = {}) {
   const { pid } = getState();
   if (!pid) return [];
   const isSound = (f) => kindOfName(f.name) === "audio";
@@ -211,6 +212,7 @@ export async function uploadFiles(files, { target = "library", shot = null, trac
     if (shot && !audio && linkOff()) params.set("link", "0");
     if (shot && !audio && fit) params.set("fit", fit);
     if (layer && !audio) params.set("layer", layer);
+    if (overlay && !audio) params.set("overlay", overlay);
     if (track || audio) params.set("track", track ? "1" : "0");
     if (track && audio && audioTrack) params.set("audioTrack", audioTrack);
     if (start != null) params.set("start", String(start));
@@ -293,14 +295,16 @@ function browserPick(accept) {
   });
 }
 
-// One video for replaceClip: the system dialog on the user's own machine (videos only), else the browser's.
-async function pickVideo(pid) {
+// One file for replaceClip (`video`) or swapOverlay (`picture`): the system dialog on the user's own machine, listing
+// only those files, else the browser's.
+async function pickOne(pid, want) {
+  const [skipped, only] = want === "video" ? ["不是影片", "取代片段"] : ["不是圖片或影片", "更換畫面"];
   if (ownDesktop()) {
     try {
-      const res = await api.post(`/api/projects/${enc(pid)}/pick-files`, { video: true });
-      if (res.skipped) toast(`略過 ${res.skipped} 個不是影片的檔案`, { level: "warn" });
+      const res = await api.post(`/api/projects/${enc(pid)}/pick-files`, { [want]: true });
+      if (res.skipped) toast(`略過 ${res.skipped} 個${skipped}的檔案`, { level: "warn" });
       if (!res.files.length) return null;
-      if (res.files.length > 1) toast(`取代片段一次用一個檔案，已用「${res.files[0].name}」`, { level: "warn" });
+      if (res.files.length > 1) toast(`${only}一次用一個檔案，已用「${res.files[0].name}」`, { level: "warn" });
       const base = `/api/projects/${enc(pid)}/import-picked?token=${enc(res.token)}&index=0`;
       return { file: { name: res.files[0].name, send: (params) => api.post(`${base}&${params}`) }, folder: res.folder };
     } catch (err) {
@@ -309,7 +313,7 @@ async function pickVideo(pid) {
       if (open) return null;
     }
   }
-  const file = await browserPick(ACCEPT_VIDEO);
+  const file = await browserPick(want === "video" ? ACCEPT_VIDEO : `${ACCEPT_IMAGE},${ACCEPT_VIDEO}`);
   return file && { file, folder: null };
 }
 
@@ -318,7 +322,7 @@ async function pickVideo(pid) {
 export async function replaceClip(shot, length) {
   const { pid } = getState();
   if (!pid) return [];
-  const picked = await pickVideo(pid);
+  const picked = await pickOne(pid, "video");
   if (!picked) return [];
   if (kindOfName(picked.file.name) !== "video") {
     toast("取代片段請選影片檔", { level: "warn" });
@@ -327,6 +331,20 @@ export async function replaceClip(shot, length) {
   const fit = await pickReplaceFit(picked.file.name, length);
   if (!fit) return [];
   return uploadFiles([picked.file], { target: "shot", shot: shot.id, fit, folder: picked.folder });
+}
+
+// A new file for an upper-track clip (ED-33), such as a re-edited end card: it goes into the library and this clip
+// shows it, keeping position, size, crop, grade and keyframes. Undo brings the old picture back.
+export async function swapOverlay(overlay) {
+  const { pid } = getState();
+  if (!pid) return [];
+  const picked = await pickOne(pid, "picture");
+  if (!picked) return [];
+  if (!["image", "video"].includes(kindOfName(picked.file.name))) {
+    toast("更換畫面請選圖片或影片檔", { level: "warn" });
+    return [];
+  }
+  return uploadFiles([picked.file], { target: "overlay", overlay: overlay.id, folder: picked.folder });
 }
 
 // Relink a take (LB-10): the same take, its file swapped for another of the same kind.

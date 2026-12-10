@@ -44,6 +44,7 @@ FILE_TYPES = [("影片、圖片與聲音", _spec(IMAGE_EXTS | VIDEO_EXTS | AUDIO
               ("所有檔案", "*.*")]
 AUDIO_TYPES = [("聲音", _spec(AUDIO_EXTS)), ("所有檔案", "*.*")]
 VIDEO_TYPES = [("影片", _spec(VIDEO_EXTS)), ("所有檔案", "*.*")]
+PICTURE_TYPES = [("圖片與影片", _spec(IMAGE_EXTS | VIDEO_EXTS)), ("所有檔案", "*.*")]
 
 
 def export_entries(project_dir: Path) -> list[dict[str, Any]]:
@@ -98,7 +99,7 @@ def register(router: Router, app: App) -> None:
                    "track": q.get("track") in TRUE, "start": q.get("start"),
                    "audioTrack": q.get("audioTrack") or None, "layer": q.get("layer") or None, "gain": q.get("gain"),
                    "link": q.get("link") != "0", "media": q.get("media") or None, "fit": q.get("fit") or None,
-                   "log": q.get("log") or None}
+                   "log": q.get("log") or None, "overlay": q.get("overlay") or None}
         try:
             fill(dst)
             job = app.jobs.submit("ingest", pid, q.get("shot") or None, payload)
@@ -124,11 +125,14 @@ def register(router: Router, app: App) -> None:
         store.project_dir(req.params["pid"])
         body = req.json_object()
         audio, video = bool(body.get("audio")), bool(body.get("video"))  # video: replacing a shot's footage (ED-31)
+        picture = bool(body.get("picture"))  # a new file for an upper-track clip (ED-33)
         if video:
             chosen = folderpick.pick_files(None, "取代片段", VIDEO_TYPES)
+        elif picture:
+            chosen = folderpick.pick_files(None, "更換畫面", PICTURE_TYPES)
         else:
             chosen = folderpick.pick_files(None, "加入音訊" if audio else "匯入檔案", AUDIO_TYPES if audio else FILE_TYPES)
-        kinds = ("video",) if video else ("audio",) if audio else ("image", "video", "audio")
+        kinds = ("video",) if video else ("image", "video") if picture else ("audio",) if audio else ("image", "video", "audio")
         files = [f for f in map(Path, chosen) if kind_of(f.name) in kinds]
         if not files:
             return {"files": [], "skipped": len(chosen)}

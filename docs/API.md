@@ -467,10 +467,11 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 | 參數 | 說明 |
 |---|---|
 | `name` | 必填，副檔名決定類型 |
-| `target` | `library`（素材庫，預設）、`shot`（成為該鏡頭使用中的版本）或 `relink`（重新連結） |
+| `target` | `library`（素材庫，預設）、`shot`（成為該鏡頭使用中的版本）或 `relink`（重新連結）或 `overlay`（更換上方畫面片段的檔案） |
 | `shot` | `target=shot` 時指定鏡頭 |
 | `fit` | `target=shot` 時取代鏡頭的影片（ED-31）：`keep` 保留鏡頭在時間軸上的長度，新檔從 0 秒取同樣長度（新檔不夠長時整段放入）；`full` 整段放入，鏡頭長度變成新檔長度除以 `speed`。只接受影片，圖片或聲音回 400「取代片段請選影片檔」，其他值回 400「取代方式不正確」。工作完成時的 `message` 說明結果（例如「已保留原長度 2.00 秒」），舊版本留在鏡頭的版本裡。不給時照一般 `target=shot` 處理 |
 | `media` | `target=relink` 時指定要換檔的素材，或鏡頭的版本（`t_...`，LB-10）。新檔要和原素材同類（圖片、影片、聲音），不同類回 400；代號不變，從同一個檔匯入的鏡頭版本一起換，鏡頭的修剪不動，可以復原，舊檔留在專案資料夾。工作結果是 `{"mediaIds": [...]}`，換的是版本時是 `{"takeIds": [...]}` |
+| `overlay` | `target=overlay` 時指定要更換畫面的上方畫面片段（ED-33）。只接受圖片或影片（聲音回 400「更換畫面請選圖片或影片檔」），片段不存在回 404。新檔加進素材庫，片段的 `mediaId` 改指向它，其他欄位不動；名稱和舊檔名相同時跟著換成新檔名；換成影片時 `in + length × speed` 超過新檔長度就把 `in` 設 0，仍不夠時 `length` 縮成新檔長度除以 `speed`。這一步可以復原，工作完成時的 `message` 說明結果（例如「已換成「v2.png」」），工作結果是 `{"mediaIds": [新素材]}`。片段在工作完成前被刪掉時，新檔只留在素材庫 |
 | `track`、`start`、`layer` | 放到時間軸的音軌或上層軌，`start` 為序列秒數 |
 | `log` | 影片的 Log 色彩還原（CL-01）：`auto`（預設）讀 Sony 檔案裡的拍攝資料（CaptureGammaEquation／CaptureColorPrimaries）或 HLG 標記，認出來就還原成 Rec.709；`off` 不還原（仍記下認出的格式）；或指定曲線，可加色域 `曲線:色域`。曲線：`slog2`、`slog3`、`vlog`、`clog`、`clog2`、`clog3`、`flog`、`flog2`、`nlog`、`dlog`、`logc3`、`hlg`；色域：`sgamut`、`sgamut3`、`sgamut3cine`、`vgamut`、`cinema`、`fgamut`、`bt2020`、`dgamut`、`awg3`、`bt709`，不給色域時用曲線常見的那個（例如 `slog3` 配 `sgamut3cine`）。格式不認得回 400「Log 格式不正確…」。還原的素材一律重新編碼（從 10 位元原檔一次轉成 H.264 4:2:0，解析度不變；有硬體編碼器時用 NVENC／AMF／Quick Sync 的 high 畫質，失敗自動改用 libx264 CRF 21 重轉），素材與版本多一個 `log` 欄位 `{"curve", "gamut", "label": "S-Log3 / S-Gamut3.Cine", "source": "metadata"或"manual", "restored"}`；不是 Log 的影片沒有這個欄位。陀螺儀防抖的複本也會套同一個還原 |
 | `audioTrack` | 聲音檔放到時間軸時指定音軌：`voice`（配音軌）或某條音軌的代號（該軌片段的 `track`）。那段時間該軌已有聲音就改成自成一條音軌；代號格式不對回 400「音軌代號不正確」 |
@@ -483,7 +484,7 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 
 `GET /api/projects/{pid}/missing` 回 `{"media": [素材 id, ...]}`：檔案已經不在專案資料夾裡的素材，可以用 `target=relink` 換檔。
 
-Windows 上也可以用系統選檔視窗匯入（AU-09）：`POST /api/projects/{pid}/pick-files` 本文 `{"audio": true}` 只列聲音（視窗標題「加入音訊」）、`{"video": true}` 只列影片（「取代片段」，ED-31），都不給時列影片、圖片、聲音；回 `{"token", "folder", "files": [{"name"}], "skipped": 不符類型的數量}`，取消或沒有符合的檔案時回 `{"files": [], "skipped"}`。再用 `POST /api/projects/{pid}/import-picked?token=<token>&index=<序號>&<同 upload 的參數>` 逐一匯入（複製一份到專案）。token 只保留最近 8 次，過期回 410，檔案被移走回 404，非 Windows 回 501。
+Windows 上也可以用系統選檔視窗匯入（AU-09）：`POST /api/projects/{pid}/pick-files` 本文 `{"audio": true}` 只列聲音（視窗標題「加入音訊」）、`{"video": true}` 只列影片（「取代片段」，ED-31）、`{"picture": true}` 只列圖片與影片（「更換畫面」，ED-33），都不給時列影片、圖片、聲音；回 `{"token", "folder", "files": [{"name"}], "skipped": 不符類型的數量}`，取消或沒有符合的檔案時回 `{"files": [], "skipped"}`。再用 `POST /api/projects/{pid}/import-picked?token=<token>&index=<序號>&<同 upload 的參數>` 逐一匯入（複製一份到專案）。token 只保留最近 8 次，過期回 410，檔案被移走回 404，非 Windows 回 501。
 
 SoundVault 音效庫（本機 `http://127.0.0.1:8766`，頁面不能直接連，由 VC 轉送）：`GET /api/soundvault/assets?q=&kind=music|sfx&sort=&limit=&offset=&tag=&project=` 轉送搜尋，一律附 400 點波形 `peaks`；`GET /api/soundvault/assets/{id}/file?variant=<序號>` 播放音檔（支援 Range）；`GET /api/soundvault/health`。`POST /api/projects/{pid}/soundvault?id=<素材 id>&start=<秒>&audioTrack=<音軌 id>&variant=&gain=` 複製音檔進專案並放上時間軸（一律 `track=1`），名稱用中文名（沒有時用英文名），音效沒給 `gain` 時用 0.2，回 `{"job"}`；同時在 SoundVault 記一筆使用紀錄（專案名稱、時間碼 `HH:MM:SS`、用途「VC 音效」或「VC 配樂」），記錄失敗只寫 log，不影響匯入。SoundVault 沒開回 503（訊息說明如何啟動），素材不存在回 404，檔案不是音檔或版本序號不對回 400。
 

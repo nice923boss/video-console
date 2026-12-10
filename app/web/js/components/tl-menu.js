@@ -14,7 +14,7 @@ import {
   focusSpeed, addKeyframe, toggleFull,
 } from "./tl-commands.js";
 import { openMenu } from "./overlay.js";
-import { replaceClip } from "../lib/jobs-actions.js";
+import { replaceClip, swapOverlay } from "../lib/jobs-actions.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
@@ -109,6 +109,8 @@ function overlayItems(project, sel, cur, run, at) {
   const video = (project.media[cur.item.mediaId] || {}).kind === "video";
   return [
     { divider: true },
+    { label: "更換畫面…", icon: "swap", onClick: () => swapOverlay(cur.item),
+      title: "選一張圖片或一段影片換掉這個片段的畫面（例如重新修過的結尾圖），位置、大小、裁剪、調色與關鍵幀不變" },
     { label: "滿版", checked: together(project, sel, cur.item).every((x) => x.full), hint: keyLabel("edit.overlayFull"),
       onClick: run(toggleFull), title: "整張畫面放滿畫框；關掉回到原本的位置、大小、裁剪與旋轉" },
     { label: "添加靜幀（5 秒）", icon: "image", hint: keyLabel("edit.freeze"), onClick: run(freezeFrame), disabled: !video || !at,

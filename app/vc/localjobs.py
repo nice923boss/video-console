@@ -22,7 +22,7 @@ from .sequence import VOICE_TRACK, build_sequence, overlay_speed
 from .settings import SettingsStore
 from .store import ProjectStore
 from .takes import (FITS, IMPORT_DIR, TAKE_DIR, commit_takes, find_item, find_shot, item_path, linked, new_media,
-                    new_take, relink_ops, replace_fit, shot_label, stage_file)
+                    new_take, relink_ops, replace_fit, shot_label, stage_file, swap_overlay_op)
 from .util import AppError, clamp, kind_of, new_id
 
 log = logging.getLogger("vc.localjobs")
@@ -393,7 +393,7 @@ class LocalJobs:
         if kind is None:
             raise AppError(f"不支援的檔案類型：{Path(rel).suffix}", 415)
         target = payload.get("target") or "library"
-        if target not in ("library", "shot", "relink"):
+        if target not in ("library", "shot", "relink", "overlay"):
             raise AppError("匯入目標不正確")
         out: dict[str, Any] = {"upload": rel, "name": name, "target": target}
         if kind == "video":  # CL-01: auto, off, or the log curve it was shot in
@@ -408,6 +408,15 @@ class LocalJobs:
                 raise AppError(f"請選同類型的檔案：「{label}」是{names.get(old.get('kind'), '素材')}")
             return {"title": f"重新連結：{label} ← {name}", "lane": "local:ffmpeg", "shotId": None,
                     "payload": {**out, "media": old["id"]}}
+        if target == "overlay":  # ED-33: a new file for one upper-track clip
+            clip = next((o for o in project["overlays"] if o.get("id") == payload.get("overlay")), None)
+            if clip is None:
+                raise AppError("找不到要更換畫面的片段", 404)
+            if kind not in ("image", "video"):
+                raise AppError("更換畫面請選圖片或影片檔")
+            label = clip.get("name") or "上方畫面"
+            return {"title": f"更換畫面：{label} ← {name}", "lane": "local:ffmpeg", "shotId": None,
+                    "payload": {**out, "overlay": clip["id"]}}
         if kind == "audio" and payload.get("gain") is not None:
             out["gain"] = round(clamp(number(payload.get("gain"), 1.0), 0.0, 4.0), 4)
         shot_key = None
@@ -507,7 +516,15 @@ class LocalJobs:
                                                                         p.get("start", 0.0), frame["width"],
                                                                         frame["height"])})
                 self._store.apply(ctl.pid, ops, origin="job", undoable=False)
-            result = {"mediaIds": [mid]}
+                result = {"mediaIds": [mid]}
+                if p["target"] == "overlay":
+                    project = self._store.get(ctl.pid)
+                    clip = next((o for o in project["overlays"] if o.get("id") == p["overlay"]), None)
+                    if clip is None:
+                        result["message"] = "片段已被刪除，新檔留在素材庫"
+                    else:  # undoable: undo brings back the old picture; the new file stays in the library
+                        op, result["message"] = swap_overlay_op(project, clip, item)
+                        self._store.apply(ctl.pid, [op], origin="job", label="更換畫面")
         upload.unlink(missing_ok=True)
         return {"message": "匯入完成", **result}
 

@@ -6,7 +6,7 @@ import logging
 import shutil
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import logcolor
 from .media import Media, image_size
@@ -240,6 +240,26 @@ def relink_ops(project: dict, item: dict, staged: dict) -> list[dict]:
     targets = [item] + [t for t in project["takes"].values() if t["id"] != item["id"]
                         and t.get("file") == item.get("file") and (t.get("source") or {}).get("backend") == "import"]
     return [{"op": "item.relink", "id": x["id"], "patch": patch, "unset": [k for k in stale if k in x]} for x in targets]
+
+
+def swap_overlay_op(project: dict, overlay: dict, media: dict) -> tuple[dict, str]:
+    """Show library item `media` in an upper-track clip instead of its file (ED-33); position, size, crop, grade,
+    keying and keyframes stay. A video keeps the clip's length when it is long enough, else plays from 0 and the
+    clip shortens to fit. A name still equal to the old file's follows the new one; a name the user gave stays."""
+    patch: dict[str, Any] = {"mediaId": media["id"]}
+    old = project["media"].get(overlay.get("mediaId")) or {}
+    if (overlay.get("name") or "") == (old.get("name") or "")[:120]:
+        patch["name"] = str(media.get("name") or "")[:120]
+    message = f"已換成「{media.get('name') or ''}」"
+    if media.get("kind") == "video" and media.get("duration"):
+        speed = float(overlay.get("speed") or 1.0)
+        duration, start, length = float(media["duration"]), float(overlay.get("in") or 0.0), float(overlay["length"])
+        if start + length * speed > duration + 1e-3:
+            patch["in"] = 0.0
+            if length * speed > duration + 1e-3:
+                patch["length"] = round(max(0.1, duration / speed), 3)
+                message += f"，新影片較短，片段縮成 {patch['length']:.2f} 秒"
+    return {"op": "overlay.update", "id": overlay["id"], "patch": patch}, message
 
 
 # ---------------------------------------------------------------- references
