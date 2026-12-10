@@ -54,6 +54,7 @@ import { Minimap } from "./tl-minimap.js";
 import { useViewWindow, inView, REVEAL_EVENT } from "./tl-view.js";
 import { ToolButtons } from "./tl-roll.js";
 import { toggleRangeTool, rangeDown } from "./tl-range.js";
+import { marqueeDown } from "./tl-marquee.js";
 import { deleteSelection, rippleDelete, timelineMenu } from "./tl-menu.js";
 
 const LABEL_W = 176;
@@ -416,10 +417,25 @@ export function Timeline({ project, clips, hotkeys = true }) {
     if (e.button !== 0) return;
     scrubLane(e.currentTarget, e);
   };
+  // An empty part of a lane: with the select tool a drag draws a marquee (tl-marquee.js) and a press without one
+  // deselects and moves the playhead there; the other tools deselect and scrub.
   const onLaneDown = (e) => {
-    if (e.target !== e.currentTarget) return;
-    setState({ editSel: null });
-    scrub(e);
+    if (e.target !== e.currentTarget || e.button !== 0) return;
+    if (editTool !== "select") {
+      setState({ editSel: null });
+      return void scrub(e);
+    }
+    const lane = e.currentTarget;
+    const at = Math.max(0, (e.clientX - lane.getBoundingClientRect().left) / ppsRef.current);
+    const box = scrollRef.current.getBoundingClientRect();
+    marqueeDown(e, {
+      canvas: lane.closest(".tl-canvas"),
+      lanes: { left: box.left + LABEL_W, right: box.right, top: box.top + RULER_H, bottom: box.bottom },
+      click: () => {
+        setState({ editSel: null, audioSel: null, clipSel: null });
+        setTime(at);
+      },
+    });
   };
 
   // Snap points for a drag; `exclude` names the item being dragged (caps: a Set of captions dragged together).

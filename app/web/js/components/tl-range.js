@@ -5,6 +5,7 @@
 import { getState, setState } from "../lib/store.js";
 import { round } from "../lib/format.js";
 import { dragPointer } from "./tl-tracks.js";
+import { selectionOf } from "./tl-clip-sel.js";
 
 let before = "select";
 
@@ -32,12 +33,7 @@ function covered(rowEl, r, timeAt) {
   }).filter((h) => h.cover > 0.01);
   if (!hits.length) return {};
   const main = hits.reduce((a, b) => (b.cover > a.cover ? b : a));
-  const ids = [...new Set(hits.filter((h) => h.type === main.type).map((h) => h.id))];
-  const many = ids.length > 1 ? ids : null;
-  const base = { editSel: { type: main.type, id: main.id }, audioSel: null, clipSel: null };
-  if (main.type === "shot") return { ...base, focus: main.id, selected: ids };
-  if (main.type === "audio") return { ...base, audioSel: many };
-  return main.type === "overlay" || main.type === "adjust" || main.type === "caption" ? { ...base, clipSel: many } : base;
+  return selectionOf(main.type, main.id, [...new Set(hits.filter((h) => h.type === main.type).map((h) => h.id))]);
 }
 
 // A press on a track while the range tool is on (timeline.js onCanvasDown); false when it is not on a track

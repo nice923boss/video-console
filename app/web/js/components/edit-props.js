@@ -693,20 +693,29 @@ function CaptionPanel({ project, cap }) {
   </div>`;
 }
 
-// Audio clips Ctrl+clicked together on the timeline: one volume for all of them, with the same choices as
-// the import dialog. The level is absolute (+6dB is the file's own level raised 6 dB), so a clip's volume
-// keyframes would fight it and are dropped; one Ctrl+Z undoes the lot.
-function AudioBatchPanel({ project, items }) {
+// Audio clips selected together on the timeline: one volume for all of them, from a slider or the same choices
+// as the import dialog. The level is absolute (+6dB is the file's own level raised 6 dB), so a clip's volume
+// keyframes would fight it and are dropped; one Ctrl+Z undoes the lot. The slider starts at the selected clip's level.
+function AudioBatchPanel({ project, items, anchor }) {
   const keyed = items.filter((a) => hasKeys(a, "volume")).length;
   const volumeOff = (a) => (a.keyframes || []).map(({ volume, ...k }) => k).filter((k) => Object.keys(k).some((f) => f !== "t"));
-  const apply = (db) => ops(items.map((a) => ({
+  const setVolume = (gain, label) => ops(items.map((a) => ({
     op: "audio.update", id: a.id,
-    patch: { volume: Math.min(4, dbToGain(db)), ...(hasKeys(a, "volume") ? { keyframes: volumeOff(a) } : {}) },
-  })), { label: `${items.length} 段音訊改成 ${db > 0 ? "+" : ""}${db}dB` });
+    patch: { volume: gain, ...(hasKeys(a, "volume") ? { keyframes: volumeOff(a) } : {}) },
+  })), { label: `${items.length} 段音訊${label}` });
+  const apply = (db) => setVolume(Math.min(4, dbToGain(db)), `改成 ${db > 0 ? "+" : ""}${db}dB`);
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const vol = (a) => Number(valueAt(a, "volume", 0, 1));
+  const lead = items.find((a) => a.id === anchor) || items[0];
+  const differ = new Set(items.map((a) => round(vol(a), 2))).size > 1;
   return html`<div class="insp-shot">
-    <${Head} icon="music" title=${`已選 ${items.length} 段音訊`} sub="Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的片段" />
+    <${Head} icon="music" title=${`已選 ${items.length} 段音訊`} sub="在時間軸空白處拖曳框選，Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的片段" />
     <div class="insp-scroll">
-      <${Field} label="音量" hint="以原始檔音量為準，選項與匯入時相同；之後仍可逐段調整">
+      <${Field} label=${differ ? "音量（各段不同）" : "音量"} hint="放開滑鼠後，選取的每一段都設成這個音量；100% 是原始音量，最高 400%；預覽播放最高只到 100%">
+        <${Slider} value=${vol(lead)} min=${0} max=${4} step=${0.01} format=${pct}
+          onCommit=${(v) => setVolume(round(v, 2), `音量改成 ${pct(v)}`)} />
+      <//>
+      <${Field} label="快速選項" hint="以原始檔音量為準，選項與匯入時相同；之後仍可逐段調整">
         <div class="gain-choices">
           ${GAIN_CHOICES.map(([db, label, hint]) => html`<${Button} key=${db} onClick=${() => apply(db)}>
             <b>${label}</b><span class="gain-hint">${hint}</span>
@@ -897,7 +906,7 @@ export function EditProps({ project, sel }) {
   }
   if (sel && sel.type === "audio") {
     const items = together ? (project.audio || []).filter((a) => together.includes(a.id)) : [];
-    if (items.length > 1) return html`<aside class="inspector" aria-label="多段音訊"><${AudioBatchPanel} project=${project} items=${items} /></aside>`;
+    if (items.length > 1) return html`<aside class="inspector" aria-label="多段音訊"><${AudioBatchPanel} project=${project} items=${items} anchor=${sel.id} /></aside>`;
     const item = (project.audio || []).find((a) => a.id === sel.id);
     if (item) return html`<aside class="inspector" aria-label="音軌屬性"><${AudioPanel} project=${project} item=${item} /></aside>`;
   }

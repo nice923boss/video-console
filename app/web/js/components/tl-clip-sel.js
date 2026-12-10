@@ -51,3 +51,24 @@ export function clickClip(ev, project, type, item) {
   else if (ev && ev.shiftKey) rangeClipSel(project, type, item);
   else setState({ editSel: { type, id: item.id }, clipSel: null });
 }
+
+// The store patch that selects item id of `type` (any timeline kind, shots and audio included) with ids (all of
+// that type, id among them) selected together. Used by the range tool (tl-range.js) and the marquee.
+export function selectionOf(type, id, ids) {
+  const many = ids.length > 1 ? ids : null;
+  const base = { editSel: { type, id }, audioSel: null, clipSel: null };
+  if (type === "shot") return { ...base, focus: id, selected: ids };
+  if (type === "audio") return { ...base, audioSel: many };
+  return LISTS[type] ? { ...base, clipSel: many } : base;
+}
+
+// The marquee (tl-marquee.js): the store patch for the items under the box ({ type, id, left }), keeping the kind
+// with the most of them, its leftmost item as the selected one; before(type) gives ids of that kind to keep too.
+export function marqueeSelection(hits, before = () => []) {
+  if (!hits.length) return null;
+  const count = (t) => hits.filter((h) => h.type === t).length;
+  const type = [...new Set(hits.map((h) => h.type))].reduce((a, b) => (count(b) > count(a) ? b : a));
+  const mine = hits.filter((h) => h.type === type).sort((a, b) => a.left - b.left);
+  const ids = [...new Set([...before(type), ...mine.map((h) => h.id)])];
+  return selectionOf(type, mine[0].id, ids);
+}

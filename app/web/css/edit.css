@@ -430,6 +430,7 @@
 
 /* The I/O range across the lanes and on the ruler, and markers on the ruler */
 .tl-range { position: absolute; top: 0; bottom: 0; z-index: 9; background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 1px 0 var(--accent-line), inset -1px 0 var(--accent-line); pointer-events: none; }
+.tl-marquee { position: fixed; z-index: 50; border: 1px solid var(--accent-line); border-radius: 2px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 .tl-range-bar { position: absolute; top: 0; height: 5px; background: var(--accent-line); pointer-events: none; }
 .tl-marker { position: absolute; bottom: 0; z-index: 1; width: 11px; height: 13px; margin-left: -5px; background: var(--mk); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); cursor: pointer; }
 .tl-marker:hover { filter: brightness(1.2); }
