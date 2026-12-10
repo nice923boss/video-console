@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from .. import explorer, folderpick
+from .. import explorer, folderpick, soundvault
 from ..export import captions_srt, export_filename, shots_csv
 from ..exportdir import (ensure_root, export_root, file_ref, find_export, forget_export, project_exports,
                          record_export, unique_path)
@@ -151,6 +151,25 @@ def register(router: Router, app: App) -> None:
             raise AppError(f"找不到檔案：{src.name}（可能已被移動或刪除）", 404)
         # A copy, never a link: the project keeps its own file even if the original is edited or deleted.
         return ingest(req.params["pid"], src.name, req.query, lambda dst: shutil.copyfile(src, dst))
+
+    @router.route("POST", "/api/projects/{pid}/soundvault")
+    def soundvault_import(req: Request) -> dict:
+        """A SoundVault sound onto the timeline at start (seconds), copied like a picked file; the use is logged back
+        in SoundVault. Sound effects default to 20% volume so they sit under the music and voices."""
+        pid = req.params["pid"]
+        project = store.get(pid)
+        asset_id = req.query.get("id") or ""
+        item = soundvault.asset(asset_id)
+        src = soundvault.audio_path(item, req.query.get("variant"))
+        title = re.sub(r'[\\/:*?"<>|]+', " ", item.get("name_zh") or item.get("name_en") or src.stem).strip()[:120]
+        q = {**req.query, "track": "1", "target": "library"}
+        if not q.get("gain") and item.get("kind") == "sfx":
+            q["gain"] = str(soundvault.SFX_GAIN)
+        result = ingest(pid, (title or src.stem) + src.suffix.lower(), q, lambda dst: shutil.copyfile(src, dst))
+        start = float(q.get("start") or 0) if re.fullmatch(r"\d+(\.\d+)?", q.get("start") or "") else 0.0
+        soundvault.record_usage(asset_id, project.get("name") or pid, soundvault.timecode(start),
+                                "VC 音效" if item.get("kind") == "sfx" else "VC 配樂")
+        return result
 
     # ------------------------------------------------------------------ exported files
     @router.route("GET", "/api/projects/{pid}/exports")

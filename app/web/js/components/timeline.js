@@ -56,6 +56,7 @@ import { ToolButtons } from "./tl-roll.js";
 import { toggleRangeTool, rangeDown } from "./tl-range.js";
 import { marqueeDown } from "./tl-marquee.js";
 import { deleteSelection, rippleDelete, timelineMenu } from "./tl-menu.js";
+import { SV_MIME, addSoundVault } from "../lib/soundvault.js";
 
 const LABEL_W = 176;
 const RULER_H = 26;
@@ -605,6 +606,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
 
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   const hasMedia = (e) => e.dataTransfer && [...e.dataTransfer.types].includes(MEDIA_MIME);
+  const hasVault = (e) => e.dataTransfer && [...e.dataTransfer.types].includes(SV_MIME);
   const dropTime = (e) => {
     const sc = scrollRef.current;
     return Math.max(0, (e.clientX - sc.getBoundingClientRect().left - LABEL_W + sc.scrollLeft) / pps);
@@ -614,7 +616,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     return row ? row.dataset.drop : "";
   };
   const onDragOver = (e) => {
-    if (!hasFiles(e) && !hasMedia(e)) return;
+    if (!hasFiles(e) && !hasMedia(e) && !hasVault(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = watch ? "none" : "copy";
     if (watch) return;
@@ -629,9 +631,9 @@ export function Timeline({ project, clips, hotkeys = true }) {
   // else (or on the new-track row) each file on a track of its own. Pictures and clips dropped on the
   // picture lane (or on any row that is not a picture track) become new shots in between at the drop time,
   // on an upper track they go on that track, on the new-track row each gets a new track. Cards dragged from
-  // the media bin follow the same rules without uploading anything.
+  // the media bin follow the same rules without uploading anything; SoundVault sounds go on the soundtrack too.
   const onDrop = (e) => {
-    if (!hasFiles(e) && !hasMedia(e)) return;
+    if (!hasFiles(e) && !hasMedia(e) && !hasVault(e)) return;
     e.preventDefault();
     e.stopPropagation();
     setDrop(null);
@@ -640,6 +642,14 @@ export function Timeline({ project, clips, hotkeys = true }) {
     const start = round(t, 2);
     const row = dropRow(e);
     const sound = row.startsWith("audio:") && row !== "audio:new" ? row.slice(6) : null;
+    if (hasVault(e)) {
+      try {
+        addSoundVault(JSON.parse(e.dataTransfer.getData(SV_MIME)), { start, audioTrack: sound });
+      } catch {
+        // not a SoundVault card after all
+      }
+      return;
+    }
     if (hasMedia(e)) {
       let ids = [];
       try {

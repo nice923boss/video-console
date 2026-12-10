@@ -484,6 +484,8 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 
 Windows 上也可以用系統選檔視窗匯入（AU-09）：`POST /api/projects/{pid}/pick-files` 本文 `{"audio": true}` 只列聲音（視窗標題「加入音訊」）、`{"video": true}` 只列影片（「取代片段」，ED-31），都不給時列影片、圖片、聲音；回 `{"token", "folder", "files": [{"name"}], "skipped": 不符類型的數量}`，取消或沒有符合的檔案時回 `{"files": [], "skipped"}`。再用 `POST /api/projects/{pid}/import-picked?token=<token>&index=<序號>&<同 upload 的參數>` 逐一匯入（複製一份到專案）。token 只保留最近 8 次，過期回 410，檔案被移走回 404，非 Windows 回 501。
 
+SoundVault 音效庫（本機 `http://127.0.0.1:8766`，頁面不能直接連，由 VC 轉送）：`GET /api/soundvault/assets?q=&kind=music|sfx&sort=&limit=&offset=&tag=&project=` 轉送搜尋，一律附 400 點波形 `peaks`；`GET /api/soundvault/assets/{id}/file?variant=<序號>` 播放音檔（支援 Range）；`GET /api/soundvault/health`。`POST /api/projects/{pid}/soundvault?id=<素材 id>&start=<秒>&audioTrack=<音軌 id>&variant=&gain=` 複製音檔進專案並放上時間軸（一律 `track=1`），名稱用中文名（沒有時用英文名），音效沒給 `gain` 時用 0.2，回 `{"job"}`；同時在 SoundVault 記一筆使用紀錄（專案名稱、時間碼 `HH:MM:SS`、用途「VC 音效」或「VC 配樂」），記錄失敗只寫 log，不影響匯入。SoundVault 沒開回 503（訊息說明如何啟動），素材不存在回 404，檔案不是音檔或版本序號不對回 400。
+
 ### 4.1 p5 動畫的文字
 
 p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片段裡的中文字串、改字後重算換檔。改的字存在素材的 `p5.edits`（字串在原始碼的位置 `at` 與改前改後的寫法，含引號），p5 的檔案只讀不寫。
@@ -723,6 +725,10 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/upload` | 上傳檔案（第 4 節） |
 | POST | `/api/projects/{pid}/pick-files` | 系統選檔視窗（第 4 節，只限 Windows） |
 | POST | `/api/projects/{pid}/import-picked` | 匯入選檔視窗選到的檔案（第 4 節） |
+| POST | `/api/projects/{pid}/soundvault` | SoundVault 的聲音放上時間軸並記錄用途（第 4 節） |
+| GET | `/api/soundvault/assets` | 搜尋 SoundVault（第 4 節） |
+| GET | `/api/soundvault/assets/{id}/file` | 播放 SoundVault 音檔（第 4 節） |
+| GET | `/api/soundvault/health` | SoundVault 是否開著（第 4 節） |
 | POST | `/api/projects/{pid}/preview-files` | 製作低解析度預覽檔 `{"scale": 2}`（2 或 4）：在背景轉檔還沒有預覽檔的影片，回 `{"pending": 還要製作的數量}`；每完成一支就寫進版本或素材的 `preview2`／`preview4`（專案變更事件） |
 | POST | `/api/projects/{pid}/audio-files` | 製作預覽聲音檔：在背景把預覽會播放、還沒有聲音檔的影片與音訊轉成 WAV，回 `{"pending": 還要製作的數量}`；每完成一個就寫進版本或素材的 `previewAudio`（專案變更事件）。變速播放的片段另做該速度的檔，寫進 `previewAudioSpeeds`，同時移除已沒有片段使用的速度 |
 | GET | `/api/projects/{pid}/media/{mid}/p5` | p5 動畫的文字與連結（4.1 節） |

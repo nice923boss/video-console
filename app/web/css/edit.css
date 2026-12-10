@@ -1236,3 +1236,19 @@
 
 /* Audio clip speed: a number box beside the preset buttons */
 .audio-speed-num { width: 96px; flex: none; }
+.bin-source { padding: 8px 8px 0; }
+.bin-source .seg { display: flex; }
+.bin-source .seg-btn { flex: 1; justify-content: center; }
+.sv-bin { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.sv-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 4px; border-radius: var(--r-sm); cursor: grab; user-select: none; }
+.sv-item:hover { background: var(--surface-hover); }
+.sv-play { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--surface-3); color: var(--text); cursor: pointer; }
+.sv-play:hover, .sv-play.active { background: var(--accent); color: var(--accent-ink); }
+.sv-text { display: grid; min-width: 0; gap: 1px; }
+.sv-zh, .sv-en { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-zh { font-size: calc(12px * var(--text-scale)); }
+.sv-en { font-size: calc(10.5px * var(--text-scale)); }
+.sv-wave { display: block; width: 100%; height: 16px; margin-top: 2px; fill: var(--accent); opacity: .75; }
+.sv-wave-empty { display: flex; align-items: center; color: var(--muted); fill: none; }
+.sv-side { display: grid; justify-items: end; gap: 2px; }
+.bin-empty .btn { margin-top: 6px; }

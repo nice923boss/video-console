@@ -17,9 +17,11 @@ export function fmtTime(sec, { tenths = true } = {}) {
 
 export function fmtDuration(sec) {
   const s = Math.max(0, Number(sec) || 0);
-  if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)} 秒`;
-  const m = Math.floor(s / 60);
-  const r = Math.round(s % 60);
+  if (s < 10) return `${s.toFixed(1)} 秒`;
+  const t = Math.round(s); // round once, so 119.9 s reads 2 分 and not 1 分 60 秒
+  if (t < 60) return `${t} 秒`;
+  const m = Math.floor(t / 60);
+  const r = t % 60;
   if (m < 60) return r ? `${m} 分 ${r} 秒` : `${m} 分`;
   return `${Math.floor(m / 60)} 小時 ${m % 60} 分`;
 }

@@ -1,10 +1,11 @@
 // The library's media beside the preview in the edit view (LB-02): drag a card onto a timeline row to place it
-// there; Ctrl-click or Shift-click takes several at once, double-click previews.
+// there; Ctrl-click or Shift-click takes several at once, double-click previews. The 音效庫 tab lists SoundVault instead.
 import { html, useState, useMemo, useEffect } from "../lib/h.js";
 import { fmtDuration } from "../lib/format.js";
 import { usePref } from "../lib/prefs.js";
 import { MEDIA_MIME, mediaMatches } from "../lib/media-actions.js";
-import { Chip } from "./ui.js";
+import { Chip, Segmented } from "./ui.js";
+import { SoundVaultList } from "./soundvault-bin.js";
 import { Icon } from "./icons.js";
 import { Thumb, mediaEntry, openLightbox } from "./media.js";
 
@@ -15,8 +16,19 @@ const KINDS = [
   { id: "audio", icon: "music", title: "音訊" },
 ];
 const KIND_ICON = { image: "image", video: "film", audio: "music" };
+const SOURCES = [
+  { value: "project", label: "專案素材" },
+  { value: "vault", label: "音效庫", title: "SoundVault：從 Envato Elements 下載的音樂與音效" },
+];
 
 export function MediaBin({ project }) {
+  const [source, setSource] = usePref("vc.bin.source", "project", (v) => SOURCES.some((s) => s.value === v));
+  const tabs = html`<div class="bin-source"><${Segmented} size="sm" value=${source} options=${SOURCES} onChange=${setSource} /></div>`;
+  if (source === "vault") return html`<aside class="media-bin" aria-label="音效庫">${tabs}<${SoundVaultList} /></aside>`;
+  return html`<${ProjectBin} project=${project} tabs=${tabs} />`;
+}
+
+function ProjectBin({ project, tabs }) {
   const [kind, setKind] = usePref("vc.bin.kind", "all", (v) => KINDS.some((k) => k.id === v));
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(() => new Set());
@@ -60,6 +72,7 @@ export function MediaBin({ project }) {
   };
 
   return html`<aside class="media-bin" aria-label="素材">
+    ${tabs}
     <div class="bin-head">
       <div class="chips">
         ${KINDS.map((k) => html`<${Chip} key=${k.id} active=${kind === k.id} icon=${k.icon} title=${k.title}
