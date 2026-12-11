@@ -1,6 +1,7 @@
 """The trim tool's edits (T on the edit page, web/js/components/tl-roll.js; mirror of lib/roll.js): roll, slip and
-slide change the picture only. The other tracks stay put (link off), and the shots whose own sound plays have it
-detached first (one row, as edits.detach), so the sound stays where it was. One call is one undo step."""
+slide change the shots. The other tracks stay put (link off); a shot's own sound follows its picture, unless
+keep_sound (Ctrl+drag, a split edit): then the shots whose own sound plays have it detached first (one row, as
+edits.detach), so the sound stays where it was. One call is one undo step."""
 from __future__ import annotations
 
 from .edits import MAX_STILL, MIN_STILL, MIN_VIDEO, _clips, detach, r3, track_busy
@@ -83,11 +84,13 @@ def _keep_sound(project: dict, clips: list[dict]) -> list[dict]:
     return [*({"op": "audio.add", "item": {**a, **({"track": row} if row != a["id"] else {})}} for a in adds), *rest]
 
 
-def _picture_only(project: dict, clips: list[dict], ops: list[dict], label: str, d: float) -> dict:
-    return {"ops": [*_keep_sound(project, clips), *ops], "label": label, "by": d, "link": False}
+def _trim(project: dict, clips: list[dict], ops: list[dict], label: str, d: float, keep_sound: bool) -> dict:
+    if keep_sound:
+        return {"ops": [*_keep_sound(project, clips), *ops], "label": f"{label}（只動畫面）", "by": d, "link": False}
+    return {"ops": ops, "label": label, "by": d, "link": False}
 
 
-def roll(project: dict, shot_id: str | None, by: float) -> dict:
+def roll(project: dict, shot_id: str | None, by: float, keep_sound: bool = False) -> dict:
     """Move the cut after a shot `by` seconds: it ends later and the next shot starts later in its footage (or
     both earlier), so the total length and everything past the two shots stay put."""
     clips = _clips(project)
@@ -95,10 +98,10 @@ def roll(project: dict, shot_id: str | None, by: float) -> dict:
     if i + 1 >= len(clips):
         raise AppError("這是最後一個鏡頭，後面沒有剪接點可以滾動")
     ops, d = _move_cut(clips[i], clips[i + 1], by)
-    return _picture_only(project, clips[i:i + 2], ops, "滾動剪接點", d)
+    return _trim(project, clips[i:i + 2], ops, "滾動剪接點", d, keep_sound)
 
 
-def slip(project: dict, shot_id: str | None, by: float) -> dict:
+def slip(project: dict, shot_id: str | None, by: float, keep_sound: bool = False) -> dict:
     """Show other footage in the same slot: in and out points both move `by` seconds (positive shows later
     footage). The clip keeps its place and length."""
     clips = _clips(project)
@@ -109,10 +112,10 @@ def slip(project: dict, shot_id: str | None, by: float) -> dict:
     s = d * clip["speed"]
     out = clip["out"] + s
     patch = {"trimIn": r3(clip["in"] + s), "trimOut": None if out >= float(clip["take"]["duration"]) - 1e-3 else r3(out)}
-    return _picture_only(project, [clip], [{"op": "shot.update", "id": clip["shot"]["id"], "patch": patch}], "滑動內容", r3(d))
+    return _trim(project, [clip], [{"op": "shot.update", "id": clip["shot"]["id"], "patch": patch}], "滑動內容", r3(d), keep_sound)
 
 
-def slide(project: dict, shot_id: str | None, by: float) -> dict:
+def slide(project: dict, shot_id: str | None, by: float, keep_sound: bool = False) -> dict:
     """Move a shot `by` seconds between its neighbours, unchanged: the one before ends later and the one after
     starts later in its footage (or both earlier), so the total length stays."""
     clips = _clips(project)
@@ -120,4 +123,4 @@ def slide(project: dict, shot_id: str | None, by: float) -> dict:
     if i == 0 or i + 1 >= len(clips):
         raise AppError("滑移鏡頭要前後都有鏡頭")
     ops, d = _move_cut(clips[i - 1], clips[i + 1], by)
-    return _picture_only(project, clips[i - 1:i + 2], ops, "滑移鏡頭", d)
+    return _trim(project, clips[i - 1:i + 2], ops, "滑移鏡頭", d, keep_sound)

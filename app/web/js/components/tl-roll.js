@@ -1,7 +1,7 @@
 // Trim tool on the picture lane (ED-08, key T). Dragging a clip's edge rolls the cut there: one shot gets longer,
 // its neighbour shorter. Dragging its middle slips the footage inside it; Shift+drag slides it between its
-// neighbours. None of them changes the total length, and only the picture moves: the server leaves the other
-// tracks put and detaches the shots' own sound where it is (vc/trimtool.py). The drag previews with lib/roll.js
+// neighbours. None of them changes the total length; the server leaves the other tracks put and the shots' own
+// sound follows the picture, or with Ctrl held stays where it is, detached (a split edit, vc/trimtool.py). The drag previews with lib/roll.js
 // and lands as one POST /edit, so the keys and Claude cut the same way.
 import { html } from "../lib/h.js";
 import { setState } from "../lib/store.js";
@@ -16,7 +16,7 @@ import { IconButton } from "./ui.js";
 
 const TOOLS = [
   ["select", "pointer", "選擇模式", "edit.toolSelect"],
-  ["trim", "trim", "修剪模式：拖曳剪接點滾動，拖曳片段滑動內容，按住 Shift 拖曳滑移鏡頭；只動畫面，上方片段與原聲留在原位", "edit.toolTrim"],
+  ["trim", "trim", "修剪模式：拖曳剪接點滾動，拖曳片段滑動內容，按住 Shift 拖曳滑移鏡頭；原聲跟著畫面；按住 Ctrl 拖曳只動畫面，原聲留在原位；上方片段與字幕不動", "edit.toolTrim"],
   ["blade", "blade", "分割模式：點片段就在點的位置切開", "edit.toolBlade"],
   ["range", "range", "範圍選取：在軌道上拖曳一次選出區域與片段，選完回到原本的模式；再按 S 把區域靜音，Backspace 刪掉選取片段在區域內那段，Delete 剪掉區域畫面", "edit.toolRange"],
 ];
@@ -90,7 +90,7 @@ export function trimDown(e, { clips, clip, side, ctx, setDrag }) {
         focusShot(clip.shot.id);
       }
       if (!moved || cancelled || Math.abs(by) < 1e-3) return;
-      editCmd({ cmd: p.cmd, id: p.id, by: round(by, 3) });
+      editCmd({ cmd: p.cmd, id: p.id, by: round(by, 3), ...(ev && (ev.ctrlKey || ev.metaKey) ? { keepSound: true } : {}) });
     },
   });
 }

@@ -472,8 +472,8 @@ export function focusSpeed(project, clips, sel) {
 
 // ---------------------------------------------------------------- slip by one frame
 // Ctrl+Alt+Left/Right: the clip keeps its place and length while its in and out points move one frame of its
-// footage earlier or later (dir -1 or 1). A shot goes through the trim tool's slip (POST /edit "slip", picture
-// only: its own sound is detached and stays put); an upper-track video clip moves its `in`. Presses in a row
+// footage earlier or later (dir -1 or 1). A shot goes through the trim tool's slip (POST /edit "slip", its own
+// sound follows the picture); an upper-track video clip moves its `in`. Presses in a row
 // make one undo step. The project here can lag the presses already sent, so an upper-track clip counts on from
 // the last `in` it was given.
 let slipping = null;

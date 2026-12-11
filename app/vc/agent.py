@@ -138,7 +138,7 @@ TOOLS = [
           "with LaMa inpainting in a background job, a version labelled 擦除; on false switches back); "
           "volume {type, id, db, in?, out?}; mute {type, id or ids, in, out} (silence in..out with four volume keys: the old "
           "level 0.03 s outside each end, 0 at both ends; a shot keys its own sound); "
-          "keyframe {type, id, t, values?}; roll/slip/slide {id, by} (picture only: other tracks stay, the shots' own sound is detached in place); "
+          "keyframe {type, id, t, values?}; roll/slip/slide {id, by, keepSound?} (other tracks stay; the shots' own sound follows the picture, keepSound detaches it in place for a split edit); "
           "declip {id, type?: shot|audio} (lower clipped peaks); lift {id, layer?, start?} (shot to an upper layer); "
           "drop {id, index} (upper clip back into the shots); rippleDelete {type, id} (close the gap on that track); "
           "title {template: opening|chapter|lower-box|lower-plain|corner, values {field: text}, start, len?}; "

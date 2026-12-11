@@ -789,7 +789,7 @@ def plan(project: dict, data: dict) -> dict:
         if not _id(data):
             raise AppError(f"{cmd} 要給鏡頭 id")
         from . import trimtool  # it builds on this module
-        return getattr(trimtool, cmd)(project, _id(data), _num(data, "by"))
+        return getattr(trimtool, cmd)(project, _id(data), _num(data, "by"), data.get("keepSound") is True)
     from . import twins  # server versions of browser-only actions; they build on this module
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
