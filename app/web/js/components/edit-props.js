@@ -59,6 +59,11 @@ const DRAG_SCOPES = [
   { value: "one", label: "只移動這句" },
   { value: "style", label: "同樣式全部", title: "拖曳一句字幕，用同一個樣式的字幕都移到那裡" },
 ];
+// The same setting in the multi-caption panel: "one" moves the captions selected together (player.js togetherWith).
+const BATCH_DRAG_SCOPES = [
+  { value: "one", label: "選取的這幾句", title: "拖曳其中一句，選取的字幕都移到同一個位置" },
+  { value: "style", label: "同樣式全部", title: "拖曳一句字幕，用同一個樣式的字幕都移到那裡" },
+];
 
 const updateAudio = (id, patch, label) => ops([{ op: "audio.update", id, patch }], { label });
 const updateCaption = (id, patch, label, coalesce = null) => ops([{ op: "caption.update", id, patch }], { label, coalesce });
@@ -878,6 +883,7 @@ function ClipBatchPanel({ project, type, items, anchor }) {
 // Captions Ctrl or Shift+clicked together: what is in the set, one style for all of them, deleting them, and the
 // keys that act on all of it; dragging one of them on the timeline moves them all (tl-tracks.js). Each is one undo step.
 function CaptionBatchPanel({ project, items }) {
+  const scope = useStore(dragScope);
   const own = (c) => (styleById(project, c.style) ? c.style : null);
   const looks = new Set(items.map(own));
   const options = styleOptions(project);
@@ -899,6 +905,9 @@ function CaptionBatchPanel({ project, items }) {
       <${Field} label="字幕樣式" hint="這幾句一起改用同一個樣式；要改樣式本身的外觀，點單一句字幕再按「編輯樣式」">
         <${Select} value=${looks.size === 1 ? [...looks][0] : ""} options=${options} placeholder="各句不同"
           title="這幾句字幕用的樣式" onChange=${restyle} />
+      <//>
+      <${Field} label="拖曳範圍" hint="在預覽畫面按住其中一句字幕拖曳時，哪些字幕移到那裡">
+        <${Segmented} size="sm" value=${scope} options=${BATCH_DRAG_SCOPES} onChange=${setDragScope} />
       <//>
       <ul class="batch-list">${[...items].sort((a, b) => Number(a.start) - Number(b.start)).map((c) => html`<li key=${c.id}>
         <span class="batch-text">${(c.text || "").trim() || "（空白字幕）"}</span><span class="dim">${fmtSeconds(Number(c.start), 2)} 開始${c.disabled ? "，已停用" : ""}</span></li>`)}</ul>
