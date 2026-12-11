@@ -53,6 +53,14 @@ AS_709 = "setparams=colorspace=bt709,scale=in_color_matrix=bt709"
 TO_709 = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
 TAGS_709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 
+
+def lut_filter(cube: str, alpha: bool = False) -> str:
+    """lut3d on planar 16-bit RGB: left to choose, ffmpeg fed it packed rgb24, which took about twice the CPU per
+    frame (4K export measure) and rounded the picture to 8 bits on the way in. alpha keeps a see-through picture's
+    alpha plane."""
+    return f"format={'gbrap16le' if alpha else 'gbrp16le'},lut3d=file={cube}:interp=tetrahedral"
+
+
 # Ken Burns presets: zoom, x, y expressions for zoompan; {e} is an eased 0..1 progress value.
 KENBURNS = {
     "zoom_in": ("1+0.18*{e}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"),

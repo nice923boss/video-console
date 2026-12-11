@@ -25,7 +25,7 @@ from .captions import ass_text as _ass_text
 from .captions import ass_time as _ass_time
 from .captions import caption_ass, shown_captions
 from .compressor import dyn_job, ensure_dyn
-from .cover import covered_spans, uncovered
+from .cover import covered_spans, hidden_frames, uncovered
 from .duck import duck_db, duck_expr, voice_spans
 from .exportdir import file_ref, unique_path
 from .framegrid import clip_frames, frame_at, frame_bounds, frame_rate, frames_per_second
@@ -33,7 +33,7 @@ from .grade import build_cube, clean_grade, is_neutral
 from .keyframes import expr as kf_expr
 from .keyframes import source_keys, take_keys
 from .keyframes import steps as kf_steps
-from .media import ALPHA_DECODERS, AS_709, TAGS_709, TO_709, Media
+from .media import ALPHA_DECODERS, AS_709, TAGS_709, TO_709, Media, lut_filter
 from .overlayshape import backdrop, framed, shape_overlay
 from .personlayer import frames_on, person_fades, person_layer, retreat_frames, split_frames
 from .sequence import VOICE_TRACK, XFADE_NAMES, audio_media, audio_track, build_sequence, overlay_speed, total_duration
@@ -360,7 +360,8 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
             key = [chroma_key(chroma)] if chroma.get("on") else []
             # Its own grade first, on the file's pixels as a shot's (shot_luts), so the key sees the graded colour.
             if luts and item.get("id") in luts:
-                key = [f"lut3d=file={luts[item['id']]}:interp=tetrahedral", *key]
+                # A still may be see-through (a PNG) and is graded once; a video only with alphaCodec (cover.py).
+                key = [lut_filter(luts[item["id"]], alpha=still or bool(media.get("alphaCodec"))), *key]
             moving = bool(keyed & {"w", "rotation"})  # a size or a turn that changes from frame to frame
             fade_first, fade_last = [], []
             if "opacity" in keyed:
@@ -381,9 +382,10 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                 size = [f"scale={max(2, round(w * float(item.get('w') or 0.35) / 2) * 2)}:-2:flags=lanczos"]
             pad = backdrop(item, w, h)  # a shrunk 滿版 clip brings its own colour around it, laid at 0, 0
             opacity = float(item.get("opacity", 1.0))
-            look = ["format=rgba", *([f"colorchannelmixer=aa={opacity:.3f}"] if opacity < 1 and "opacity" not in keyed
-                                     else []),
-                    "scale=out_color_matrix=bt709:out_range=tv", "format=yuva420p"]  # as TO_709, keeping alpha
+            # As TO_709, keeping alpha. Only the opacity mixer needs packed RGBA: converting to it unasked cost a
+            # full-frame pass per frame on every clip.
+            mixer = ["format=rgba", f"colorchannelmixer=aa={opacity:.3f}"] if opacity < 1 and "opacity" not in keyed else []
+            look = [*mixer, "scale=out_color_matrix=bt709:out_range=tv", "format=yuva420p"]
             if still:
                 # The filters that give every frame the same picture run once, before loop() repeats it, as many
                 # frames as -loop 1 -t length gave; what changes over time runs on each frame after it.
@@ -397,8 +399,11 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                 once = [f"{f}:threads=1" if f.startswith("scale=") else f for f in once]
                 chain = [*once, *timing, *each]
             else:
+                # overlay takes the latest clip frame at or before each timeline frame, so a clip faster than the
+                # timeline drops the rest after every filter ran on them. fps round=up keeps those same frames
+                # (ceil(t * rate) <= n exactly when t <= n / rate) and drops the rest before the filters.
                 chain = [f"setpts={pts}+{on:.3f}/TB", *([f"trim=start={seg_start - SKIP_MARGIN:.3f}"] if skip else []),
-                         AS_709, *key, *fade_first, *size, *pad, *look, *fade_last]
+                         f"fps={frame_rate(fps)}:round=up", AS_709, *key, *fade_first, *size, *pad, *look, *fade_last]
             if pad:
                 x, y = 0, 0
             elif shape:
@@ -525,6 +530,10 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
     lift = person_layer(project)
     retreats = retreat_frames(project, lift, total) if lift else []
     persons: list[tuple[str, list[tuple[int, int]]]] = []  # (label, output frames it shows over the upper tracks)
+    # Output frames an opaque full-frame upper-track clip paints over (in a segment, only the segment's: the clips
+    # laid there cover all of them): the picture track's filters skip them below.
+    covered = [(max(a, window[0]), min(b, window[1])) for a, b in hidden_frames(project, project_dir, total)
+               if a < window[1] and window[0] < b] if window else hidden_frames(project, project_dir, total)
 
     for i, clip in enumerate(clips):
         if i not in shown:
@@ -534,6 +543,23 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         disabled = bool(clip["shot"].get("disabled"))
         # A hidden picture is black too, but a video clip's sound still plays (the file stays its input).
         hidden = not disabled and bool(clip["shot"].get("pictureHidden"))
+        n = frames[i][1] - frames[i][0]
+        # The clip's own frames (k is output frame frames[i][0] + k) that no upper-track clip paints over.
+        shown_k = [(a - frames[i][0], b - frames[i][0]) for a, b in uncovered(*frames[i], covered)]
+        if (n > 0 and not shown_k and clip["source"] in ("video", "image") and not disabled
+                and not (clip["shot"].get("chroma") or {}).get("on")):
+            # Painted over from its first frame to its last: black frames take its place, its file not even
+            # decoded for the picture. Its sound still plays from the file (_plan_audio). A keyed shot may lift its
+            # person over the upper tracks (personlayer.py), so it keeps its picture.
+            if not window and _clip_sounds(clip):
+                inputs.append([*DECODE_THREADS, "-ss", f"{clip['in']:.3f}", "-t", f"{length * speed:.3f}",
+                               "-i", clip["take"]["file"]])
+                video_index[i] = len(inputs) - 1
+            inputs.append(["-f", "lavfi", "-t", f"{length:.3f}", "-i", f"color=c=black:s={w}x{h}:r={frame_rate(fps)}"])
+            graph.append(f"[{len(inputs) - 1}:v]setsar=1,fps={frame_rate(fps)},{TO_709},"
+                         f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}[v{i}]")
+            video_index.setdefault(i, len(inputs) - 1)
+            continue
         if disabled or (hidden and clip["source"] != "video"):
             # A disabled shot keeps its place on the timeline as black and silence.
             inputs.append(["-f", "lavfi", "-t", f"{length:.3f}", "-i", f"color=c=black:s={w}x{h}:r={frame_rate(fps)}"])
@@ -548,7 +574,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         video_index[i] = idx
         # setpts must come before fps: after setpts the link has no constant rate and xfade rejects it.
         pts = "PTS-STARTPTS" if speed == 1 or disabled else f"(PTS-STARTPTS)/{speed:.4f}"
-        lut = f"lut3d=file={shot_luts[i]}:interp=tetrahedral," if shot_luts and i in shot_luts else ""
+        lut = f"{lut_filter(shot_luts[i])}," if shot_luts and i in shot_luts else ""
         if clip["source"] == "video":
             lut = f"{AS_709},{lut}"
         # Masks sit on the fitted frame, so a box drawn over the preview lands on the same pixels. Erase boxes draw
@@ -578,13 +604,30 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         backed = keyed or (visible and bool(clip["shot"].get("backdrop"))
                            and bool(transform_filter(clip["shot"].get("transform"), w, h)))
         tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=backed) if visible else ""
-        n = frames[i][1] - frames[i][0]
         # ED-32: a slowed shot set to 補幀 gets in-between frames by motion interpolation instead of repeated ones,
         # made on the fitted frame (output size, whatever the file's).
         smooth = (f"minterpolate=fps={frame_rate(fps)}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
                   if visible and clip["source"] == "video" and speed < 1 and clip["shot"].get("smoothSlow") else "")
-        base = (f"[{idx}:v]setpts={pts},{lut}{_fit_filter(opts['fit'], w, h, '0x' + chroma['color'][1:] if keyed else 'black')},"
-                f"{black}setsar=1,{smooth}fps={frame_rate(fps)},{TO_709},tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}")
+        fit = _fit_filter(opts['fit'], w, h, '0x' + chroma['color'][1:] if keyed else 'black')
+        hold = f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}"
+        base = (f"[{idx}:v]setpts={pts},{lut}{fit},"
+                f"{black}setsar=1,{smooth}fps={frame_rate(fps)},{TO_709},{hold}")
+        # Partly painted over: the clip's frames are counted out first (fps, as the timeline takes them), only the
+        # ones that show (and the first and last, which fix where the clip starts and ends) go through its filters,
+        # and each of them is held over the painted-over frames after it, so the clip still gives n frames. The
+        # filters work frame by frame and masks follow the frame time, so the frames that show come out the same.
+        # A keyed or backed shot may show over the upper tracks, and interpolation reads its neighbours: not those.
+        thin = (clip["source"] in ("video", "image") and not disabled and not backed and not smooth
+                and sum(b - a for a, b in shown_k) < n)
+        if thin:
+            keep = [(a, b - 1) for a, b in shown_k]
+            if keep[0][0] > 0:
+                keep.insert(0, (0, 0))
+            if keep[-1][1] < n - 1:
+                keep.append((n - 1, n - 1))
+            pick = "+".join(f"between(n,{a},{b})" for a, b in keep)
+            base = (f"[{idx}:v]setpts={pts},fps={frame_rate(fps)},{hold},select='{pick}',{lut}{fit},"
+                    f"{black}setsar=1,{TO_709}")
         if backed:
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
             graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed, sticker))
@@ -621,11 +664,14 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             graph.append(f"[{person}]{fades}settb={1 / Fraction(frame_rate(fps))},setpts=N+{frames[i][0]}[pk{i}]")
             persons.append((f"pk{i}", above))
             continue
-        main = f"v{i}t" if tf and masks else f"v{i}"
+        out = f"v{i}s" if thin else f"v{i}"
+        main = f"v{i}t" if tf and masks else out
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
         graph.extend(_mask_chains(main, masks, w, h, clip["in"], speed, sticker))
         if tf and masks:
-            graph.append(f"[{main}]{tf}[v{i}]")
+            graph.append(f"[{main}]{tf}[{out}]")
+        if thin:
+            graph.append(f"[{out}]fps={frame_rate(fps)},{hold}[v{i}]")
 
     run_labels: list[str] = []
     for r, run in enumerate(runs):
@@ -664,7 +710,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         on, off = frame_bounds(start, end, fps)
         if window and not (frame_at(start, fps) < window[1] and window[0] < frame_at(end, fps)):
             continue
-        graph.append(f"[{joined}]lut3d=file={rel}:interp=tetrahedral:enable='gte(t,{on:.3f})*lt(t,{off:.3f})'[adj{i}]")
+        graph.append(f"[{joined}]{lut_filter(rel)}:enable='gte(t,{on:.3f})*lt(t,{off:.3f})'[adj{i}]")
         joined = f"adj{i}"
 
     post: list[str] = []

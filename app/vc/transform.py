@@ -4,7 +4,8 @@ Positions are fractions of the output frame (x of its width, y of its height) wi
 the panel shows them in frame pixels. The picture, already fitted to the frame and masked, is trimmed (the cut
 edges turn black), its four corners moved (distort), then scaled around its anchor, rotated counterclockwise
 and moved. The frame's corners end up on a quad, and one homography from the frame to that quad is the whole
-geometry: export.py hands it to ffmpeg's perspective filter, the preview to CSS matrix3d
+geometry: export.py hands it to ffmpeg's perspective filter (crop, scale and pad when it only moves and
+scales), the preview to CSS matrix3d
 (web/js/lib/transform.js matches this file). Opacity fades the picture to the black under the main track.
 """
 from __future__ import annotations
@@ -112,10 +113,56 @@ def _even(v: float) -> int:
     return int(round(v / 2)) * 2
 
 
+def _upright(quad: list[tuple[float, float]]) -> tuple[float, float, float, float] | None:
+    """(left, top, right, bottom) when the quad is an upright rectangle (moved and scaled only: no turn, distort
+    or flip), else None."""
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad
+    eps = 1e-3
+    if abs(y0 - y1) > eps or abs(y3 - y2) > eps or abs(x0 - x3) > eps or abs(x1 - x2) > eps:
+        return None
+    if x1 - x0 < 1 or y3 - y0 < 1:
+        return None
+    return x0, y0, x1, y3
+
+
+def _place_upright(rect: tuple[float, float, float, float], w: int, h: int, fill: str) -> list[str] | None:
+    """crop, scale and pad that lay the w x h picture on rect, as perspective would, for a fraction of its cost
+    (perspective resamples every frame pixel through the homography: about a third of a 4K shot's filtering).
+    Only the part of the picture that lands in the frame is scaled. Sizes and offsets are even (yuv420p), so the
+    picture may sit up to a pixel off the exact rect. Rounding them can make the scale uneven, which scale records
+    as a non-square SAR that concat refuses, so the SAR is reset. None when no part of it lands in the frame."""
+    left, top, right, bottom = rect
+    sx, sy = (right - left) / w, (bottom - top) / h
+    # the source pixels that land in the frame, widened to even ones (yuv420p crops in pairs)
+    u0 = max(0, math.floor((max(0.0, left) - left) / sx / 2) * 2)
+    u1 = min(w, math.ceil((min(w, right) - left) / sx / 2) * 2)
+    v0 = max(0, math.floor((max(0.0, top) - top) / sy / 2) * 2)
+    v1 = min(h, math.ceil((min(h, bottom) - top) / sy / 2) * 2)
+    if u1 - u0 < 2 or v1 - v0 < 2:
+        return None
+    sw, sh = max(2, _even((u1 - u0) * sx)), max(2, _even((v1 - v0) * sy))
+    px, py = _even(left + u0 * sx), _even(top + v0 * sy)  # where the scaled part's corner lands
+    ox, oy = max(0, px), max(0, py)
+    vw, vh = min(w, px + sw) - ox, min(h, py + sh) - oy
+    if vw < 2 or vh < 2:
+        return None
+    parts = []
+    if (u0, v0, u1, v1) != (0, 0, w, h):
+        parts.append(f"crop={u1 - u0}:{v1 - v0}:{u0}:{v0}")
+    if (sw, sh) != (u1 - u0, v1 - v0):
+        parts.append(f"scale={sw}:{sh}:flags=lanczos,setsar=1")
+    if (ox - px, oy - py, vw, vh) != (0, 0, sw, sh):
+        parts.append(f"crop={vw}:{vh}:{ox - px}:{oy - py}")
+    if (vw, vh) != (w, h):
+        parts.append(f"pad={w}:{h}:{ox}:{oy}:color={fill}")
+    return parts
+
+
 def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False) -> str:
     """ffmpeg filters for a cleaned transform on a w x h yuv420p (tv range) clip; "" when it changes nothing.
 
-    The picture is trimmed to black, shrunk with lanczos first when it ends up smaller (perspective samples
+    The picture is trimmed to black. Moved and scaled only, it is cropped, scaled with lanczos and padded to its
+    place (_place_upright). Otherwise it is shrunk with lanczos first when it ends up smaller (perspective samples
     bilinearly), padded with black so its edges blend into black, placed with perspective and cut back to the
     frame. Opacity scales luma and chroma toward black, the same as the preview's element over black.
     With alpha (a keyed yuva420p clip over its backdrop) the uncovered parts turn transparent instead and
@@ -130,12 +177,17 @@ def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False) -> str
         parts.append(f"crop={w - left - right}:{h - top - bottom}:{left}:{top},pad={w}:{h}:{left}:{top}:color={fill}")
     quad = frame_quad(t, w, h)
     base = [(0, 0), (w, 0), (w, h), (0, h)]
-    if any(abs(q[0] - b[0]) > 1e-3 or abs(q[1] - b[1]) > 1e-3 for q, b in zip(quad, base)):
+    moved = any(abs(q[0] - b[0]) > 1e-3 or abs(q[1] - b[1]) > 1e-3 for q, b in zip(quad, base))
+    rect = _upright(quad) if moved else None
+    placed = _place_upright(rect, w, h, fill) if rect else None
+    if placed is not None:
+        parts.extend(placed)
+    elif moved:
         fx = min(1.0, max(math.dist(quad[0], quad[1]), math.dist(quad[3], quad[2])) / w)
         fy = min(1.0, max(math.dist(quad[0], quad[3]), math.dist(quad[1], quad[2])) / h)
         sw, sh = max(2, _even(w * fx)), max(2, _even(h * fy))
         if (sw, sh) != (w, h):
-            parts.append(f"scale={sw}:{sh}:flags=lanczos")
+            parts.append(f"scale={sw}:{sh}:flags=lanczos,setsar=1")
         parts.append(f"pad={w + 2 * PAD}:{h + 2 * PAD}:{PAD}:{PAD}:color={fill}")
         m = homography(quad)
         # perspective's corners are the padded input's tl, tr, bl, br, in units of the (shrunk) picture
