@@ -16,6 +16,7 @@
 | 目前連接埠 | `data/run/server.json` 的 `port` 欄位（VC 執行中才有） |
 | 健康檢查 | `GET /api/ping` → `{"ok": true, "instance": "...", "version": "1.8.3", "build": "1.8.3+...", "running": 0, "tray": false}`（`build` 是執行中的程式碼版本，`running` 是執行中的工作數，`tray` 表示有沒有顯示托盤圖示） |
 | 必要標頭 | POST、PUT、DELETE 一律加 `X-VC: 1`，否則 403 |
+| AI 標頭 | AI 或外部工具加 `X-VC-Actor: ai`（vc_client 預設帶上）：它的修改另存一條復原紀錄，`/undo`、`/redo` 帶同一個標頭只動 AI 自己的步驟；使用者在剪輯頁的 Ctrl+Z 不會復原到 AI 的修改。SSE `project` 事件的 `origin` 為 `ai` |
 | 主機檢查 | `Host` 必須是 `127.0.0.1:<port>` 或 `localhost:<port>`，跨站請求一律 403 |
 | 資料格式 | JSON 本文，UTF-8；上傳檔案用原始位元組本文（不是 multipart） |
 | 錯誤格式 | `{"error": "中文訊息", "status": 409}`，HTTP 狀態碼同 `status` |

@@ -153,7 +153,7 @@ class VC:
     def _request(self, method: str, path: str, body=None, *, port: int | None = None, timeout: float = 120,
                  raw: bool = False, length: int | None = None):
         conn = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=timeout)
-        headers = {"X-VC": "1"}
+        headers = {"X-VC": "1", "X-VC-Actor": "ai"}  # its edits keep their own undo history: the user edits on alongside
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json"

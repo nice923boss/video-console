@@ -367,6 +367,13 @@ function captionGroup(project, cap) {
 // lanes: packCaptionLanes of this row (tl-captions.js sizes the row by lanes.count); each caption sits on its lane.
 // Captions selected together move together when one of them is dragged: the same distance on each one's own row,
 // stopping at captions that stay put (Shift lets them overlap), previewed on every row through capShift in the store.
+// How far a caption moved on the server while it was being dragged (an AI editing the same project shifted it):
+// the drag's result lands that much further, so the two edits add up instead of the drag undoing the other.
+function movedSince(cap) {
+  const live = ((getState().project || {}).captions || []).find((c) => c.id === cap.id);
+  return live ? round(Number(live.start) - Number(cap.start), 3) : 0;
+}
+
 export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = packCaptionLanes(rowCaptions(project, track)) }) {
   const [drag, setDrag] = useState(null);
   const [ktTip, setKtTip] = useState(null);
@@ -401,8 +408,10 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
           return;
         }
         if (cancelled || !dt) return;
-        ops(group.map((c) => ({ op: "caption.update", id: c.id,
-          patch: { start: round(Number(c.start) + dt, 3), end: round(Number(c.end) + dt, 3) } })),
+        ops(group.map((c) => {
+          const d = dt + movedSince(c);
+          return { op: "caption.update", id: c.id, patch: { start: round(Number(c.start) + d, 3), end: round(Number(c.end) + d, 3) } };
+        }),
         { label: `移動 ${group.length} 句字幕` });
       },
     });
@@ -448,7 +457,9 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
           return;
         }
         if (cancelled || !next || (next.start === cap.start && next.end === cap.end)) return;
-        ops([{ op: "caption.update", id: cap.id, patch: next }], { label: mode === "move" ? "移動字幕" : "調整字幕長度" });
+        const d = movedSince(cap);
+        const patch = d ? { start: round(next.start + d, 3), end: round(next.end + d, 3) } : next;
+        ops([{ op: "caption.update", id: cap.id, patch }], { label: mode === "move" ? "移動字幕" : "調整字幕長度" });
       },
     });
   };

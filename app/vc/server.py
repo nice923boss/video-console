@@ -26,6 +26,7 @@ from typing import Any, Callable, Iterable
 
 from .events import EventBus
 from .paths import WEB_DIR
+from .store import ACTOR
 from .util import AppError, is_within
 
 log = logging.getLogger("vc.server")
@@ -268,7 +269,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._static(path)
                 return
             query = dict(urllib.parse.parse_qsl(split.query, keep_blank_values=True))
-            self._respond(fn(Request(self, method, path, query, params)))
+            actor = ACTOR.set("ai" if self.headers.get("X-VC-Actor") == "ai" else "user")
+            try:
+                self._respond(fn(Request(self, method, path, query, params)))
+            finally:
+                ACTOR.reset(actor)
         except AppError as exc:
             self._error(exc.status, exc.message, exc.detail)
         except CLIENT_GONE:

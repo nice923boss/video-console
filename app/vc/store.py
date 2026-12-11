@@ -9,6 +9,7 @@ import re
 import shutil
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,10 @@ FLUSH_MAX = 10.0
 FLUSH_RETRY = 30.0
 
 BLANK_SHOT_NAME = "鏡頭 1"
+# Who made the edits of the request being served: "user" (the editor) or "ai" (an outside tool such as
+# vc_client, which sends X-VC-Actor: ai). Each keeps its own undo history, so the user can go on editing while
+# an AI works on the same project and Ctrl+Z still takes back only the user's own steps.
+ACTOR: ContextVar[str] = ContextVar("vc_actor", default="user")
 STARTER_SHOTS = [
     ("清晨海港", "清晨的海邊小鎮，薄霧籠罩，金色陽光灑在濕潤的石板路上，電影感構圖，寬景", "鏡頭緩慢推近，海鷗從畫面上方飛過"),
     ("黃色雨衣", "穿黃色雨衣的小女孩站在白色燈塔前，回頭微笑，柔和逆光，淺景深", "她轉身朝燈塔跑去，雨衣隨風擺動"),
@@ -53,8 +58,10 @@ class _Entry:
     def __init__(self, project: dict):
         self.project = project
         self.lock = threading.RLock()
-        self.undo: list[dict] = []
+        self.undo: list[dict] = []  # the user's history (what the editor's undo/redo buttons show)
         self.redo: list[dict] = []
+        self.ai_undo: list[dict] = []  # edits sent by an AI with X-VC-Actor: ai
+        self.ai_redo: list[dict] = []
         self.last_snapshot = 0.0
         self.save_lock = threading.Lock()  # one project.json write at a time, outside the edit lock
         self.journal: list[tuple[int, str]] = []  # journal lines not yet folded into project.json
@@ -63,6 +70,10 @@ class _Entry:
         self.last_edit = 0.0
         self.next_try = 0.0
         self.gone = False  # moved to the trash: nothing may write into its old folder again
+
+    def stacks(self) -> tuple[list[dict], list[dict]]:
+        """The undo and redo stacks of the request's actor."""
+        return (self.ai_undo, self.ai_redo) if ACTOR.get() == "ai" else (self.undo, self.redo)
 
 
 def _tree_size(root: Path) -> int:
@@ -343,21 +354,23 @@ class ProjectStore:
         return {"rev": rev, "changed": True}
 
     def _push_undo(self, entry: _Entry, inverse: list[dict], coalesce: str | None, label: str) -> None:
-        top = entry.undo[-1] if entry.undo else None
+        undo, redo = entry.stacks()
+        top = undo[-1] if undo else None
         t = time.time()
         if coalesce and top and top.get("coalesce") == coalesce and t - top["time"] < COALESCE_SEC:
             top["time"] = t
         else:
-            entry.undo.append({"ops": inverse, "label": label, "coalesce": coalesce, "time": t})
-            if len(entry.undo) > UNDO_LIMIT:
-                del entry.undo[0]
-        entry.redo.clear()
+            undo.append({"ops": inverse, "label": label, "coalesce": coalesce, "time": t})
+            if len(undo) > UNDO_LIMIT:
+                del undo[0]
+        redo.clear()
 
     def _step(self, pid: str, source: str) -> dict:
         entry = self._entry(pid)
         with entry.lock:
-            stack = entry.undo if source == "undo" else entry.redo
-            other = entry.redo if source == "undo" else entry.undo
+            undo, redo = entry.stacks()
+            stack = undo if source == "undo" else redo
+            other = redo if source == "undo" else undo
             if not stack:
                 raise AppError("沒有可以" + ("復原" if source == "undo" else "重做") + "的步驟", 409)
             item = stack.pop()
@@ -488,7 +501,7 @@ class ProjectStore:
             payload = {
                 "project": project,
                 "batch": batch,
-                "origin": origin,
+                "origin": "ai" if ACTOR.get() == "ai" else origin,
                 "undo": len(entry.undo),
                 "redo": len(entry.redo),
                 "undoLabel": entry.undo[-1]["label"] if entry.undo else "",
@@ -706,7 +719,7 @@ class ProjectStore:
                     shutil.rmtree(path) if path.is_dir() else path.unlink()
                 except OSError:
                     log.warning("Could not delete orphan %s", rel)
-            entry.undo.clear()
-            entry.redo.clear()
+            for stack in (entry.undo, entry.redo, entry.ai_undo, entry.ai_redo):
+                stack.clear()
         self._publish(entry, None, "purge")
         return info["unused"]
