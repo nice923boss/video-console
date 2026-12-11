@@ -51,6 +51,17 @@ export function packCaptionLanes(captions) {
   return { lane, count: Math.max(1, ends.length) };
 }
 
+// Captions on one lane that meet (the next starts where this one ends) are drawn as one bar, so the rounded corners
+// do not leave a notch that reads as a gap: { next: ids meeting the next line, prev: ids meeting the line before }.
+// at(c) gives the {start, end} a caption is drawn at (a dragged one where it is being dragged).
+export function captionSeams(captions, { lane }, at = (c) => c) {
+  const laneOf = (c) => lane[c.id] || 0;
+  const sorted = [...captions].sort((a, b) => laneOf(a) - laneOf(b) || num(at(a).start) - num(at(b).start));
+  const pairs = sorted.slice(1).map((c, i) => [sorted[i], c])
+    .filter(([a, b]) => laneOf(a) === laneOf(b) && Math.abs(num(at(b).start) - num(at(a).end)) < 1e-3);
+  return { next: new Set(pairs.map(([a]) => a.id)), prev: new Set(pairs.map(([, b]) => b.id)) };
+}
+
 // Every row that holds clips, top to bottom: {key, group, type, items: [{id, start, end}]}. type is the editSel
 // type a click on the row's clips sets; the 原聲 row selects the shot, like the picture row.
 export function trackRows(project, clips) {

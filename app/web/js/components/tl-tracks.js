@@ -11,7 +11,7 @@ import { buildSequence, audioLength, audioSpeed, audioMedia, audioTrack, clipSpe
 import { shiftKeys, keyPatch, takeKeys } from "../lib/keyframes.js";
 import { VOICE_STATES, voiceState, castMember } from "../lib/voice.js";
 import { fitStart, fitGap, edgeRoom, layerSpans, groupShift } from "../lib/track-fit.js";
-import { playsOwnSound, packCaptionLanes } from "../lib/track-select.js";
+import { playsOwnSound, packCaptionLanes, captionSeams } from "../lib/track-select.js";
 import { parseGlossary, glossaryHits, hitText } from "../lib/glossary.js";
 import { Icon } from "./icons.js";
 import { toast } from "./toast.js";
@@ -465,11 +465,13 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
   };
 
   const carried = (cap) => !!moving && moving.ids.has(cap.id);
+  const at = (cap) => (drag && drag.id === cap.id ? drag
+    : carried(cap) ? { start: cap.start + moving.dt, end: cap.end + moving.dt } : cap);
+  const seams = captionSeams(rowCaptions(project, track), lanes, at);
   const near = (cap) => (drag && drag.id === cap.id) || carried(cap)
     || inView(ctx.win, Number(cap.start), Number(cap.end) - Number(cap.start));
   return html`${rowCaptions(project, track).filter(near).map((cap) => {
-    const cur = drag && drag.id === cap.id ? drag
-      : carried(cap) ? { start: cap.start + moving.dt, end: cap.end + moving.dt } : cap;
+    const cur = at(cap);
     const one = !!editSel && editSel.type === "caption" && editSel.id === cap.id;
     const sel = many ? picked.has(cap.id) : one;
     const text = (cap.text || "").trim() || "（空白字幕）";
@@ -478,7 +480,8 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     const typos = glossary.length ? glossaryHits(cap.text, glossary) : [];
     const kt = wipeMarks(project, cap);
     const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", ((drag && drag.id === cap.id) || carried(cap)) && "is-dragging",
-      voice === "stale" && "is-stale", cap.disabled && "is-off", typos.length && "has-typo"].filter(Boolean).join(" ");
+      voice === "stale" && "is-stale", cap.disabled && "is-off", typos.length && "has-typo",
+      seams.next.has(cap.id) && "joins-next", seams.prev.has(cap.id) && "joins-prev"].filter(Boolean).join(" ");
     const who = member ? `${member.name || "未命名"}，${VOICE_STATES[voice].label}\n` : "";
     const bound = cap.shot ? project.shots.findIndex((s) => s.id === cap.shot) : -1;
     const link = bound >= 0 ? `\n綁定 ${shotLabel(project.shots[bound], bound)}` : "";

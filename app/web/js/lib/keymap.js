@@ -80,6 +80,7 @@ const BUILT_IN = [
   cmd("edit", "edit.overlayFull", "上方軌片段滿版開關（關掉回到原本的位置、大小、裁剪與旋轉）", ["alt+shift+f"]),
   cmd("edit", "edit.addCaption", "在播放頭新增字幕", ["alt+c"]),
   cmd("edit", "edit.extendCaption", "選取的字幕延長到下一句的開頭", ["e"]),
+  cmd("edit", "edit.joinCloseCaptions", "接上靠近的字幕：整列相距不到 0.5 秒的字幕接到下一句的開頭（選取字幕所在的列，沒選就是字幕列）", ["shift+e"]),
   cmd("edit", "edit.extendAllCaptions", "整列字幕延長到下一句的開頭（選取字幕所在的列，沒選就是字幕列）", []),
   cmd("edit", "edit.importSrt", "匯入 SRT 字幕", []),
   cmd("edit", "edit.importBilingual", "匯入雙語字幕", []),

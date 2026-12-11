@@ -32,7 +32,7 @@ import { splitAtPlayhead, splitAllAtPlayhead, closeSlideGap, trimAtPlayhead } fr
 import {
   MARKER_COLORS, toggleEnabled, nudgeVolume, markIn, markOut, rangeFromClip, playRange, clearRange, markerAdd, markerColor,
   markerJump, freezeFrame, detachAudio, reverseClip, focusSpeed, addKeyframe, toggleKeyPanel, notYet, slipFrame, muteRange, cutRange,
-  stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, trimJoinCaption, toggleFull, captionJump,
+  stabilizeSet, togglePictureHidden, transcribeShot, extendCaption, extendSelRow, joinCloseSelRow, trimJoinCaption, toggleFull, captionJump,
   mergeCaption,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
@@ -518,6 +518,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.addCaption": () => addCaption(),
     "edit.extendCaption": on(extendCaption),
     "edit.extendAllCaptions": on(extendSelRow),
+    "edit.joinCloseCaptions": on(joinCloseSelRow),
     "edit.mergeCaptionText": on(mergeCaption),
     "edit.markerAdd": on(markerAdd),
     "edit.markerColor": on(markerColor),

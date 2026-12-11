@@ -12,7 +12,9 @@ import { slipRange } from "../lib/roll.js";
 import { showQueued, submitJob, upsertJobs } from "../lib/jobs-actions.js";
 import { keyHint, undoKeyText } from "../lib/keymap.js";
 import { readPref } from "../lib/prefs.js";
-import { extendTarget, extendAllTargets, extendManyTargets, captionRow, trimJoinTarget, captionEdgeJump } from "../lib/caption-extend.js";
+import {
+  extendTarget, extendAllTargets, extendManyTargets, joinCloseTargets, JOIN, captionRow, trimJoinTarget, captionEdgeJump,
+} from "../lib/caption-extend.js";
 import { mergeSelTarget } from "../lib/caption-split.js";
 import { toast } from "./toast.js";
 import { confirmDialog } from "./overlay.js";
@@ -124,6 +126,22 @@ export async function extendRow(project, track) {
 
 export const extendSelRow = (project, clips, sel) =>
   extendRow(project, captionRow(project, sel && sel.type === "caption" ? sel.id : null));
+
+// 接上靠近的字幕: on one row, each caption ending less than JOIN from where the next one starts runs on (or is cut back)
+// to it, as one undo step; longer pauses stay. The row header button names the row; Shift+E takes the selected
+// caption's row, else the main 字幕 row.
+export async function joinCloseRow(project, track) {
+  const list = joinCloseTargets(project, track);
+  if (!list.length) return warn(`這一列沒有相距不到 ${JOIN} 秒的字幕要接上`);
+  const res = await ops(list.map(({ id, end }) => ({ op: "caption.update", id, patch: { end } })),
+    { label: `接上靠近的字幕（${list.length} 句）` });
+  const cut = list.filter((x) => x.shortened).length;
+  const what = [list.length - cut && `延長 ${list.length - cut} 句`, cut && `縮短 ${cut} 句重疊的`].filter(Boolean).join("、");
+  if (res) toast(`已接上相距不到 ${JOIN} 秒的字幕（${what}），${undoKeyText()}一次還原`, { level: "success" });
+}
+
+export const joinCloseSelRow = (project, clips, sel) =>
+  joinCloseRow(project, captionRow(project, sel && sel.type === "caption" ? sel.id : null));
 
 // 合併到上一句 (Ctrl+Enter) on the caption selected on the timeline, as the key does in its text box; the merged line stays selected.
 export async function mergeCaption(project, clips, sel) {
