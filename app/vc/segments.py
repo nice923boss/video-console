@@ -25,7 +25,7 @@ from typing import Callable
 from .export import (audio_bitrate, clip_runs, loudnorm_filter, measure_loudness, plan_audio_export, plan_export,
                      video_codec_args)
 from .framegrid import clip_frames, frame_at, frame_rate, frames_per_second
-from . import BUILD
+from . import BUILD, memfree
 from .media import Media
 from .sequence import total_duration
 from .util import AppError
@@ -231,6 +231,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
     temp = [*segs, *scripts, raw, wav, listing, *sound_files, *write_segment_ass(project_dir, plans, ass)]
     used: list[Path] = list(segs)  # what the listing joins: a cached segment or the one just rendered
     mixes: list[Path] = []  # the kept mix this export joins, once sound() has it
+    released: list[memfree.Stopped] = []  # idle helper apps closed for memory, started again when this ends
 
     def pictures(enc: str, side_by_side: int) -> None:
         stop.clear()
@@ -279,13 +280,17 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
             if exc.status == 499 or not out_of_memory(exc):
                 raise
             log.warning("分段輸出記憶體不足（%s）；未完成的段改成一次一段重新輸出", exc.message)
+            if not released:
+                released.extend(memfree.release())
             for f in segs:
                 f.unlink(missing_ok=True)
             try:
                 pictures(enc, 1)
             except AppError as again:
                 if again.status != 499 and out_of_memory(again):
-                    raise AppError("輸出失敗：電腦記憶體不足，一次輸出一段也不夠。請關閉其他佔用記憶體的程式"
+                    closed = "、".join(s.label for s in released)
+                    note = f"已暫時關閉閒置的 {closed}，仍然不夠。" if closed else ""
+                    raise AppError(f"輸出失敗：電腦記憶體不足，一次輸出一段也不夠。{note}請關閉其他佔用記憶體的程式"
                                    "（例如 ComfyUI、其他影像工具）後再輸出一次", 500, detail=again.detail) from again
                 raise
 
@@ -339,6 +344,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
             raise JoinFailed(exc.message) from exc
         return encoder, report
     finally:
+        memfree.restore(released)
         for f in temp:
             f.unlink(missing_ok=True)
         evict(store, {f for f in [*used, *mixes] if f.parent == store})
