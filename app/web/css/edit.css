@@ -627,6 +627,31 @@
 .tl-lane > .tl-drag-tip { bottom: auto; top: 2px; }
 .tl-drag-tip.is-blocked { background: var(--danger); color: #fff; }
 :is(.tl-clip, .tl-audio).is-blocked { opacity: .55; outline: 2px dashed var(--danger); outline-offset: -2px; cursor: not-allowed; }
+/* Alt+drag copies a clip: the copy's outline follows the pointer while the original stays where it is */
+:is(.tl-clip, .tl-cap, .tl-audio, .tl-adj).is-ghost {
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface-2));
+  box-shadow: var(--shadow-2);
+  outline: 2px dashed var(--accent-line);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.tl-ghost-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 600;
+  white-space: nowrap;
+}
+:is(.tl-clip, .tl-cap, .tl-audio, .tl-adj).is-ghost.is-blocked { outline-color: var(--danger); background: var(--danger-soft); }
 
 /* Captions */
 

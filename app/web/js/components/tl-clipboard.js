@@ -15,6 +15,7 @@ import { hasOwnSound } from "../lib/voice-stems.js";
 import { current, together } from "./tl-commands.js";
 import { captionHome } from "../lib/caption-paste.js";
 import { styleById } from "../lib/caption-style.js";
+import { ownMedia } from "../lib/own-media.js";
 
 const LISTS = { audio: "audio", overlay: "overlays", caption: "captions", adjust: "adjustments" };
 const NAMES = { shot: "鏡頭", audio: "音訊片段", overlay: "上方畫面", caption: "字幕", adjust: "調整圖層" };
@@ -60,7 +61,8 @@ function pasteShot(project, clips, t, { item }) {
   return ops([{ op: "shot.add", shot, index }], { label: "貼上鏡頭" }).then(done("shot", shot.id));
 }
 
-// On the same track while it is free there, otherwise on a new track above it.
+// On the same track while it is free there, otherwise on a new track above it. A p5 or name card copy gets its own
+// library item (lib/own-media.js).
 function pasteOverlay(project, clips, t, { item }) {
   if (!project.media[item.mediaId]) return warn("複製的畫面素材不在這個專案裡");
   const layers = project.layers || [];
@@ -73,8 +75,9 @@ function pasteOverlay(project, clips, t, { item }) {
     const above = layers.findIndex((l) => l.id === item.layer);
     list.push({ op: "layer.add", layer: { id: layer }, ...(above >= 0 ? { index: above + 1 } : {}) });
   }
+  const own = ownMedia(project, item.mediaId);
   const id = newId("o");
-  list.push({ op: "overlay.add", item: { ...item, id, layer, start: t } });
+  list.push(...own.ops, { op: "overlay.add", item: { ...item, id, layer, mediaId: own.mediaId, start: t } });
   return ops(list, { label: "貼上上方畫面" }).then(done("overlay", id));
 }
 

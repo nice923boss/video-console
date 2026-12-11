@@ -13,6 +13,7 @@ import { shiftKeys, keyPatch } from "../lib/keyframes.js";
 import { Icon } from "./icons.js";
 import { dragPointer, snapRange, Tip, Handles, KeyMarks, clipActions } from "./tl-tracks.js";
 import { clickClip, multiClip } from "./tl-clip-sel.js";
+import { COPY, copySnapper, Ghost, copyAdjust } from "./tl-copy.js";
 
 export const ADJUST_H = 30;
 
@@ -73,7 +74,8 @@ export function AdjustTrack({ project, ctx, editSel }) {
   const { pps } = ctx;
 
   const begin = (e, item, mode) => {
-    const snap = ctx.snapper({ adjust: item.id });
+    const copy = mode === "move" && e.altKey; // Alt+drag leaves the layer in place and puts a copy where it is let go
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ adjust: item.id });
     const base = { start: Number(item.start || 0), length: Number(item.length || MIN_ITEM) };
     const end = base.start + base.length;
     let next = null;
@@ -89,8 +91,8 @@ export function AdjustTrack({ project, ctx, editSel }) {
         } else {
           next = { start: base.start, length: round(clamp(snap(end + shift, ev) - base.start, MIN_ITEM, MAX_TIME), 3) };
         }
-        const text = mode === "move" ? `開始 ${next.start.toFixed(2)} 秒` : `長度 ${next.length.toFixed(2)} 秒`;
-        setDrag({ id: item.id, mode, ...next, tip: { t: mode === "r" ? next.start + next.length : next.start, text } });
+        const text = mode === "move" ? `${copy ? COPY : ""}開始 ${next.start.toFixed(2)} 秒` : `長度 ${next.length.toFixed(2)} 秒`;
+        setDrag({ id: item.id, mode, ...next, copy, tip: { t: mode === "r" ? next.start + next.length : next.start, text } });
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
@@ -99,6 +101,10 @@ export function AdjustTrack({ project, ctx, editSel }) {
           return;
         }
         if (cancelled || !next) return;
+        if (copy) {
+          if (next.start !== base.start) copyAdjust(item, next.start);
+          return;
+        }
         const patch = {};
         for (const k of ["start", "length"]) if (next[k] !== base[k]) patch[k] = next[k];
         if (mode === "l" && patch.start != null) Object.assign(patch, keyPatch(item, shiftKeys(item, patch.start - base.start)));
@@ -112,16 +118,16 @@ export function AdjustTrack({ project, ctx, editSel }) {
   const items = [...(project.adjustments || [])].sort((a, b) => Number(a.start || 0) - Number(b.start || 0));
   return html`${items.map((item) => {
     const base = { start: Number(item.start || 0), length: Number(item.length || MIN_ITEM) };
-    const mine = drag && drag.id === item.id ? drag : null;
+    const mine = drag && drag.id === item.id && !drag.copy ? drag : null;
     const cur = mine || base;
     const sel = !!editSel && editSel.type === "adjust" && (together ? together.includes(item.id) : editSel.id === item.id);
     const plain = isNeutral(item.grade);
-    const cls = ["tl-adj", sel && "is-selected", item.hidden && "is-off", drag && drag.id === item.id && "is-dragging"]
+    const cls = ["tl-adj", sel && "is-selected", item.hidden && "is-off", mine && "is-dragging"]
       .filter(Boolean).join(" ");
     return html`<div key=${item.id} class=${cls} style=${`left:${cur.start * pps}px;width:${Math.max(4, cur.length * pps)}px`}
       data-sel=${`adjust:${item.id}`}
       title=${`${adjustName(item)}${item.hidden ? "（已停用）" : ""}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(cur.length, 2)}\n調色套用到下方所有畫面；${
-        clipActions(ctx, "拖曳移動，拖曳左右邊緣改長度，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取中間的調整圖層", "雙擊跳到開頭")}`}
+        clipActions(ctx, "拖曳移動，按住 Alt 拖曳複製一份，拖曳左右邊緣改長度，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取中間的調整圖層", "雙擊跳到開頭")}`}
       onPointerDown=${(e) => begin(e, item, "move")} onDblClick=${() => setTime(cur.start)}>
       <${Icon} name=${item.hidden ? "eye-off" : "palette"} size=${12} class="tl-adj-icon" />
       <span class="tl-adj-name">${adjustName(item)}</span>
@@ -130,5 +136,7 @@ export function AdjustTrack({ project, ctx, editSel }) {
       <${Handles} onDown=${(e, side) => begin(e, item, side)} />
     </div>`;
   })}
+  ${drag && drag.copy && html`<${Ghost} cls="tl-adj" left=${drag.start * pps} width=${drag.length * pps}
+    label=${`${adjustName(items.find((x) => x.id === drag.id) || {})} 副本`} />`}
   <${Tip} tip=${drag && drag.tip} pps=${pps} />`;
 }

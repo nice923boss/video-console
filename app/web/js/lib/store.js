@@ -40,7 +40,7 @@ const INITIAL = {
   solo: null,               // {pid, keys}: timeline rows heard alone in the preview; never saved or exported (MX-03)
   audioSel: null,           // audio clip ids Ctrl+clicked together; counts only while it holds editSel (tl-tracks.js)
   clipSel: null,            // upper-track clip, adjustment layer or caption ids selected together, the same way (tl-clip-sel.js)
-  capShift: null,           // {ids: Set, dt}: captions selected together while one of them is dragged, previewed on every row
+  capShift: null,           // {ids: Set, dt, copy}: captions selected together while one of them is dragged, previewed on every row (copy: Alt+drag copies them)
   editTool: "select",       // timeline click tool: "select" | "trim" | "blade"
   keyPanel: false,          // the keyframe list in the edit properties panel is open
   keyShiftAll: false,       // 整組平移: a keyed slider moves all of that field's keys, not the one at the playhead

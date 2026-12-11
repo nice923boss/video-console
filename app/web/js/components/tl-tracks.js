@@ -3,7 +3,7 @@
 // single op on release, so every drag is one undo step.
 import { html, useState, useEffect, useRef, useMemo } from "../lib/h.js";
 import { useStore, setState, getState } from "../lib/store.js";
-import { ops, updateShot, moveShot, focusShot, clickShot } from "../lib/actions.js";
+import { ops, updateShot, moveShot, copyShotTo, focusShot, clickShot } from "../lib/actions.js";
 import { setTime } from "../lib/clock.js";
 import { releaseFocus } from "../lib/keys.js";
 import { fileUrl, fmtSeconds, shotLabel, newId, round, clamp } from "../lib/format.js";
@@ -22,6 +22,7 @@ import { clickClip, multiClip } from "./tl-clip-sel.js";
 import { trimDown } from "./tl-roll.js";
 import { liftShot, overlayToShot } from "./tl-lift.js";
 import { inView } from "./tl-view.js";
+import { COPY, copySnapper, Ghost, copyOverlay, copyCaptions, copyAudio } from "./tl-copy.js";
 import { KtvMarks, wipeMarks } from "./tl-ktv.js";
 
 // Row heights in CSS pixels; timeline.js uses the same numbers for the label column.
@@ -207,10 +208,11 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
 
   const beginMove = (e, clip) => {
     const id = clip.shot.id;
+    const copy = e.altKey; // a copy goes in between shots; it doesn't go onto an upper track
     const ci = clips.findIndex((c) => c.shot.id === id);
-    const rest = clips.filter((c) => c.shot.id !== id);
+    const rest = copy ? clips : clips.filter((c) => c.shot.id !== id);
     const home = e.currentTarget.closest(".tl-lane");
-    const snap = ctx.snapper({ shot: id });
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ shot: id });
     let k = ci;
     let lift = null; // dragged onto an upper track: { target, start }
     let blocked = false; // over an upper track with no room there: dropping it changes nothing
@@ -218,7 +220,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       threshold: 4,
       axis: "xy",
       onMove: (dx, ev) => {
-        const hit = pipLaneAt(ev);
+        const hit = copy ? null : pipLaneAt(ev);
         if (hit && hit.target !== "video") {
           const want = round(Math.max(0, snapRange(clip.start + dx / pps, clip.length, snap, ev)), 3);
           const fit = hit.target.startsWith("layer:") ? fitGap(want, clip.length, layerSpans(project.overlays, hit.target.slice(6))) : want;
@@ -239,13 +241,15 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
         blocked = false;
         const center = clip.start + clip.length / 2 + dx / pps;
         k = rest.filter((c) => c.start + c.length / 2 < center).length;
-        const at = !rest.length || k === ci ? null : k < rest.length ? rest[k].start : rest[k - 1].start + rest[k - 1].length;
-        setDrag({ id, dx, insert: at });
+        const at = !rest.length || (!copy && k === ci) ? null : k < rest.length ? rest[k].start : rest[k - 1].start + rest[k - 1].length;
+        const ghost = copy && { from: clip.start, len: clip.length, label: `${shotLabel(clip.shot, clip.index)} 副本` };
+        setDrag({ id, dx, insert: at, copy: ghost, tip: copy ? { t: at, text: `${COPY}放開就把副本插在這裡` } : null });
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
         if (!moved) clickShot(e, id, clips.map((c) => c.shot.id));
         else if (cancelled || blocked) return;
+        else if (copy) copyShotTo(id, k < clips.length ? clips[k].index : project.shots.length);
         else if (lift) liftShot(project, clip, lift);
         else if (rest.length && k !== ci) moveShot(id, moveTarget(project, id, rest, k));
       },
@@ -322,7 +326,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
   return html`${shown.filter((c) => (drag && drag.id === c.shot.id) || inView(ctx.win, c.start, c.length)).map((clip) => {
     const id = clip.shot.id;
     const geo = drag && drag.geo && drag.id === id ? drag.geo : { start: clip.start, length: clip.length, in: clip.in };
-    const moving = drag && drag.dx != null && drag.id === id;
+    const moving = drag && drag.dx != null && drag.id === id && !drag.copy;
     const cls = ["tl-clip", `is-${clip.source}`, shotSel && (focus === id || picked.includes(id)) && "is-selected", moving && "is-dragging",
       moving && drag.blocked && "is-blocked", clip.shot.color && "has-color", (clip.shot.disabled || clip.shot.pictureHidden) && "is-off"].filter(Boolean).join(" ");
     const label = shotLabel(clip.shot, clip.index);
@@ -331,7 +335,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       + (clip.shot.color ? `;--shot-color:${clip.shot.color}` : "")
       + (moving ? `;transform:translate(${drag.dx}px,${drag.dy || 0}px)` : "");
     return html`<div key=${id} class=${cls} style=${style} data-sel=${`shot:${id}`}
-      title=${`${label}，${state}${fmtSeconds(clip.length, 2)}${clip.shot.notes ? `\n${clip.shot.notes}` : ""}\n${trim ? "修剪模式：拖曳左右邊緣滾動剪接點，拖曳中間滑動內容，按住 Shift 拖曳滑移鏡頭" : clipActions(ctx, "拖曳左右邊緣修剪，拖曳中間調整順序，往上拖到上層軌變成上層片段，雙擊跳到該處，右鍵看更多操作與標籤顏色", "雙擊跳到該處")}`}
+      title=${`${label}，${state}${fmtSeconds(clip.length, 2)}${clip.shot.notes ? `\n${clip.shot.notes}` : ""}\n${trim ? "修剪模式：拖曳左右邊緣滾動剪接點，拖曳中間滑動內容，按住 Shift 拖曳滑移鏡頭" : clipActions(ctx, "拖曳左右邊緣修剪，拖曳中間調整順序，按住 Alt 拖曳複製一份，往上拖到上層軌變成上層片段，雙擊跳到該處，右鍵看更多操作與標籤顏色", "雙擊跳到該處")}`}
       onPointerDown=${(e) => (trim ? trimDown(e, { clips, clip, side: null, ctx, setDrag }) : beginMove(e, clip))} onDblClick=${(e) => setTime(laneTime(e, pps))}>
       <${Tiles} clip=${clip} geo=${geo} pid=${project.id} pps=${pps} ar=${ctx.ar} scale=${ctx.scale} />
       <div class="tl-clip-label"><${Icon} name=${clip.shot.pictureHidden ? "eye-off" : SOURCE_ICON[clip.source]} size=${12} /><span>${label}</span></div>
@@ -341,6 +345,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
     </div>`;
   })}
   ${marks}
+  ${drag && drag.copy && html`<${Ghost} cls="tl-clip" left=${drag.copy.from * pps + drag.dx} width=${drag.copy.len * pps} label=${drag.copy.label} />`}
   ${drag && drag.insert != null && html`<i class="tl-insert" style=${`left:${drag.insert * pps}px`}></i>`}
   <${Tip} tip=${drag && drag.tip} pps=${pps} />`;
 }
@@ -384,21 +389,22 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
 
   const beginGroup = (e, cap, group) => {
     const ids = new Set(group.map((c) => c.id));
-    const snap = ctx.snapper({ caps: ids });
+    const copy = e.altKey;
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ caps: ids });
     const len = cap.end - cap.start;
     const rows = new Set((project.captionTracks || []).map((t) => t.id));
     const span = (c) => ({ s: Number(c.start), e: Number(c.end), row: rows.has(c.track) ? c.track : "main" });
-    const shiftBy = groupShift(group.map(span), (project.captions || []).filter((c) => !ids.has(c.id)).map(span));
+    const shiftBy = groupShift(group.map(span), (project.captions || []).filter((c) => copy || !ids.has(c.id)).map(span));
     let dt = 0;
     dragPointer(e, {
       onMove: (dx, ev) => {
         const want = snapRange(cap.start + dx / pps, len, snap, ev) - cap.start;
         dt = round(shiftBy(want, ev.shiftKey), 3);
-        let text = `${group.length} 句一起移動 ${dt < 0 ? "" : "+"}${dt.toFixed(2)} 秒`;
+        let text = `${copy ? COPY : ""}${group.length} 句一起${copy ? "複製到" : "移動"} ${dt < 0 ? "" : "+"}${dt.toFixed(2)} 秒`;
         if (!ev.shiftKey && Math.abs(dt - shiftBy(want, true)) > 1e-3) text += "，碰到相鄰字幕（按住 Shift 可重疊）";
         const start = round(cap.start + dt, 3);
-        setDrag({ id: cap.id, mode: "move", start, end: round(start + len, 3), tip: { t: start, text } });
-        setState({ capShift: { ids, dt } });
+        setDrag({ id: cap.id, mode: "move", start, end: round(start + len, 3), copy, tip: { t: start, text } });
+        setState({ capShift: { ids, dt, copy } });
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
@@ -408,6 +414,10 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
           return;
         }
         if (cancelled || !dt) return;
+        if (copy) {
+          copyCaptions(project, group, dt, cap.id);
+          return;
+        }
         ops(group.map((c) => {
           const d = dt + movedSince(c);
           return { op: "caption.update", id: c.id, patch: { start: round(Number(c.start) + d, 3), end: round(Number(c.end) + d, 3) } };
@@ -422,10 +432,11 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
   const begin = (e, cap, mode) => {
     const group = mode === "move" && captionGroup(project, cap);
     if (group) return beginGroup(e, cap, group);
-    const snap = ctx.snapper({ cap: cap.id });
+    const copy = mode === "move" && e.altKey;
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ cap: cap.id });
     const len = cap.end - cap.start;
-    // The other captions on this row: a dragged caption stops at them, unless Shift is held.
-    const taken = rowCaptions(project, track).filter((c) => c.id !== cap.id).map((c) => ({ s: c.start, e: c.end }));
+    // The other captions on this row (and the original, for a copy): a dragged caption stops at them, unless Shift is held.
+    const taken = rowCaptions(project, track).filter((c) => copy || c.id !== cap.id).map((c) => ({ s: c.start, e: c.end }));
     const room = edgeRoom(cap.start, cap.end, taken);
     let next = null;
     dragPointer(e, {
@@ -444,11 +455,11 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
           end = clamp(snap(cap.end + shift, ev), cap.start + MIN_ITEM, free ? MAX_TIME : Math.min(MAX_TIME, room.hi));
         }
         next = { start: round(start, 3), end: round(end, 3) };
-        let text = mode === "move" ? `${next.start.toFixed(2)} 到 ${next.end.toFixed(2)} 秒` : `長度 ${(next.end - next.start).toFixed(2)} 秒`;
+        let text = mode === "move" ? `${copy ? COPY : ""}${next.start.toFixed(2)} 到 ${next.end.toFixed(2)} 秒` : `長度 ${(next.end - next.start).toFixed(2)} 秒`;
         if (!free && taken.some((sp) => Math.abs(sp.e - next.start) < 1e-3 || Math.abs(sp.s - next.end) < 1e-3)) {
           text += "，碰到相鄰字幕（按住 Shift 可重疊）";
         }
-        setDrag({ id: cap.id, mode, ...next, tip: { t: mode === "r" ? next.end : next.start, text } });
+        setDrag({ id: cap.id, mode, ...next, copy, tip: { t: mode === "r" ? next.end : next.start, text } });
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
@@ -457,6 +468,10 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
           return;
         }
         if (cancelled || !next || (next.start === cap.start && next.end === cap.end)) return;
+        if (copy) {
+          copyCaptions(project, [cap], next.start - cap.start, cap.id);
+          return;
+        }
         const d = movedSince(cap);
         const patch = d ? { start: round(next.start + d, 3), end: round(next.end + d, 3) } : next;
         ops([{ op: "caption.update", id: cap.id, patch }], { label: mode === "move" ? "移動字幕" : "調整字幕長度" });
@@ -464,11 +479,15 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     });
   };
 
+  // A copy's drag leaves the originals in place and shows the copies as outlines.
   const carried = (cap) => !!moving && moving.ids.has(cap.id);
-  const at = (cap) => (drag && drag.id === cap.id ? drag
-    : carried(cap) ? { start: cap.start + moving.dt, end: cap.end + moving.dt } : cap);
+  const dragged = (cap) => !!drag && drag.id === cap.id;
+  const live = (cap) => (dragged(cap) && !drag.copy) || (carried(cap) && !moving.copy);
+  const at = (cap) => (!live(cap) ? cap : dragged(cap) ? drag : { start: cap.start + moving.dt, end: cap.end + moving.dt });
+  const ghost = (cap) => (dragged(cap) && drag.copy ? drag : carried(cap) && moving.copy
+    ? { start: cap.start + moving.dt, end: cap.end + moving.dt } : null);
   const seams = captionSeams(rowCaptions(project, track), lanes, at);
-  const near = (cap) => (drag && drag.id === cap.id) || carried(cap)
+  const near = (cap) => dragged(cap) || carried(cap)
     || inView(ctx.win, Number(cap.start), Number(cap.end) - Number(cap.start));
   return html`${rowCaptions(project, track).filter(near).map((cap) => {
     const cur = at(cap);
@@ -479,7 +498,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     const voice = member ? voiceState(project, cap) : null;
     const typos = glossary.length ? glossaryHits(cap.text, glossary) : [];
     const kt = wipeMarks(project, cap);
-    const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", ((drag && drag.id === cap.id) || carried(cap)) && "is-dragging",
+    const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", live(cap) && "is-dragging",
       voice === "stale" && "is-stale", cap.disabled && "is-off", typos.length && "has-typo",
       seams.next.has(cap.id) && "joins-next", seams.prev.has(cap.id) && "joins-prev"].filter(Boolean).join(" ");
     const who = member ? `${member.name || "未命名"}，${VOICE_STATES[voice].label}\n` : "";
@@ -488,7 +507,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     const typo = typos.length ? `\n可能的錯字：${hitText(typos)}` : "";
     return html`<div key=${cap.id} class=${cls} data-sel=${`caption:${cap.id}`}
       style=${`left:${cur.start * pps}px;width:${Math.max(4, (cur.end - cur.start) * pps)}px${laneCss(lanes, cap.id)}`}
-      title=${`${who}${text}\n${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}，${clipActions(ctx, "拖曳碰到相鄰字幕會停住，按住 Shift 拖曳可重疊，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一列中間的字幕，選了多句時拖曳其中一句會一起移動", "雙擊跳到開頭")}${link}${typo}`}
+      title=${`${who}${text}\n${fmtSeconds(cap.start, 2)} 到 ${fmtSeconds(cap.end, 2)}，${clipActions(ctx, "拖曳碰到相鄰字幕會停住，按住 Shift 拖曳可重疊，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一列中間的字幕，按住 Alt 拖曳複製一份（連同配音），選了多句時拖曳其中一句會一起移動", "雙擊跳到開頭")}${link}${typo}`}
       onPointerDown=${(e) => begin(e, cap, "move")} onDblClick=${() => setTime(cap.start)}>
       ${bound >= 0 && html`<${Icon} name="link" size=${11} class="tl-cap-link" />`}
       ${typos.length > 0 && html`<${Icon} name="alert" size=${11} class="tl-cap-typo" />`}
@@ -498,6 +517,11 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
         active=${one && !many && ctx.tool === "select"} snapper=${ctx.snapper} onTip=${setKtTip} />`}
       <${Handles} onDown=${(e, side) => begin(e, cap, side)} />
     </div>`;
+  })}
+  ${rowCaptions(project, track).filter(ghost).map((cap) => {
+    const g = ghost(cap);
+    return html`<${Ghost} key=${`copy-${cap.id}`} cls="tl-cap" left=${g.start * pps} width=${(g.end - g.start) * pps}
+      style=${laneCss(lanes, cap.id)} label=${(cap.text || "").trim() || "（空白字幕）"} />`;
   })}
   <${Tip} tip=${(drag && drag.tip) || ktTip} pps=${pps} />`;
 }
@@ -512,9 +536,9 @@ function audioLaneAt(ev) {
   return drop.startsWith("audio:") ? { lane, track: drop.slice(6) } : null;
 }
 
-// The clips other than `item` on music track `key`, as spans { id, s, e }.
-function trackSpans(project, item, key) {
-  return (project.audio || []).filter((a) => a.id !== item.id && audioTrack(a) === key)
+// The clips other than the one with id `skip` on music track `key`, as spans { id, s, e }.
+function trackSpans(project, skip, key) {
+  return (project.audio || []).filter((a) => a.id !== skip && audioTrack(a) === key)
     .map((a) => ({ id: a.id, s: Number(a.start || 0), e: Number(a.start || 0) + audioLength(a, audioMedia(project, a)) }));
 }
 
@@ -526,23 +550,25 @@ export function AudioClip({ project, item, ctx, selected }) {
   // Drags work in timeline seconds; in and out are source seconds, sp of them per timeline second.
   const sp = audioSpeed(item);
   const base = { start: Number(item.start || 0), in: Number(item.in || 0), out: item.out == null ? null : Number(item.out), speed: sp };
-  const cur = drag || base;
+  const live = drag && !drag.copy ? drag : null; // an Alt+drag copy leaves the clip in place
+  const cur = live || base;
   const len = audioLength(cur, media);
   // A caption's voice-over stays on the voice rows; every other clip can be dragged onto another track.
   const free = !item.captionId;
 
   const begin = (e, mode) => {
-    const snap = ctx.snapper({ audio: item.id });
+    const copy = mode === "move" && e.altKey;
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ audio: item.id });
     const a0 = base.in;
     const b0 = base.out == null ? a0 + audioLength(base, media) * sp : base.out;
     const span = (b0 - a0) / sp;
     const cap = full > 0 ? full : MAX_TIME;
     const own = audioTrack(item);
     const home = e.currentTarget.closest(".tl-lane");
-    const vertical = mode === "move" && free;
+    const vertical = mode === "move" && (free || copy);
     // An edge stops at the clips beside it on its music track; with Ctrl held it pushes them (and the ones beyond,
     // gaps kept) along instead. The voice rows pack themselves, so their edges never stop.
-    const mates = own === VOICE_TRACK ? [] : trackSpans(project, item, own);
+    const mates = own === VOICE_TRACK ? [] : trackSpans(project, copy ? null : item.id, own);
     const after = mates.filter((m) => m.s >= base.start + span - 1e-3);
     const before = mates.filter((m) => m.e <= base.start + 1e-3);
     const nextStart = Math.min(Infinity, ...after.map((m) => m.s));
@@ -575,17 +601,17 @@ export function AudioClip({ project, item, ctx, selected }) {
           // over to another music track, only the free stretch under it will do.
           const dest = target || own;
           const fit = dest === VOICE_TRACK || dest === "new" ? want
-            : dest === own ? fitStart(want, span, mates) : fitGap(want, span, trackSpans(project, item, dest));
+            : dest === own ? fitStart(want, span, mates) : fitGap(want, span, trackSpans(project, item.id, dest));
           if (fit == null) {
             next = null;
             patch = null;
-            setDrag({ ...base, start: want, mode, dy, blocked: true, tip: { t: want, text: BLOCKED } });
+            setDrag({ ...base, start: want, mode, dy, copy, blocked: true, tip: { t: want, text: BLOCKED } });
             return;
           }
           const start = round(fit, 3);
           next = { ...base, start };
           patch = { start };
-          text = `開始 ${start.toFixed(2)} 秒`;
+          text = `${copy ? COPY : ""}開始 ${start.toFixed(2)} 秒`;
           if (start !== want) text += "，對齊相鄰片段";
           if (target === "new") text += "，放到新的音軌";
           else if (target === VOICE_TRACK) text += "，移到配音軌";
@@ -615,7 +641,7 @@ export function AudioClip({ project, item, ctx, selected }) {
           else if (Math.abs(end - nextStart) < 1e-3) text += "，碰到相鄰片段（按住 Ctrl 推開）";
         }
         const t = mode === "r" ? next.start + audioLength(next, media) : next.start;
-        setDrag({ ...next, mode, dy, tip: { t, text } });
+        setDrag({ ...next, mode, dy, copy, tip: { t, text } });
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
@@ -627,6 +653,10 @@ export function AudioClip({ project, item, ctx, selected }) {
           return;
         }
         if (cancelled || !patch) return;
+        if (copy) {
+          copyAudio(item, patch.start, target === "new" ? newId("t") : target || own);
+          return;
+        }
         let label = mode === "move" ? "移動音軌" : mode === "l" ? "修改音軌入點" : "修改音軌出點";
         if (mode === "l") Object.assign(patch, keyPatch(item, shiftKeys(item, patch.start - base.start)));
         if (target === "new") {
@@ -669,14 +699,15 @@ export function AudioClip({ project, item, ctx, selected }) {
 
   const width = Math.max(4, len * pps);
   const name = item.name || (media && media.name) || "音訊";
-  const cls = ["tl-audio", selected && "is-selected", item.muted && "is-muted", !media && "is-missing", drag && "is-dragging",
-    drag && drag.blocked && "is-blocked"].filter(Boolean).join(" ");
+  const cls = ["tl-audio", selected && "is-selected", item.muted && "is-muted", !media && "is-missing", live && "is-dragging",
+    live && live.blocked && "is-blocked"].filter(Boolean).join(" ");
   const fi = Math.min(Number(shown.fadeIn || 0), len / 2) * pps;
   const fo = Math.min(Number(shown.fadeOut || 0), len / 2) * pps;
-  const style = `left:${cur.start * pps}px;width:${width}px` + (drag && drag.dy ? `;transform:translateY(${drag.dy}px)` : "");
+  const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "");
+  const ghost = drag && drag.copy ? drag : null;
   return html`<div class=${cls} style=${style} data-sel=${`audio:${item.id}`}
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(len, 2)}\n${clipActions(ctx,
-      `${free ? "上下拖曳換音軌，" : ""}雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段`, "雙擊跳到開頭")}`}
+      `${free ? "上下拖曳換音軌，" : ""}按住 Alt 拖曳複製一份，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段`, "雙擊跳到開頭")}`}
     onPointerDown=${(e) => begin(e, "move")} onDblClick=${() => setTime(cur.start)}>
     ${media && html`<${Wave} pid=${project.id} media=${media} tIn=${cur.in} len=${len} speed=${sp} width=${width} item=${shown}
       start=${cur.start} win=${ctx.win} />`}
@@ -688,11 +719,14 @@ export function AudioClip({ project, item, ctx, selected }) {
         style=${`right:${Math.max(fo, 12)}px`} title="拖曳調整淡出" onPointerDown=${(e) => beginFade(e, "fadeOut")}></i>`}
     <div class="tl-audio-label"><${Icon} name=${item.muted ? "volume-x" : "music"} size=${12} />
       <span>${media ? `${sp !== 1 ? `${sp}x · ` : ""}${name}` : "找不到音訊檔"}</span></div>
-    <${KeyMarks} item=${item} pps=${pps} drag=${drag} base=${base} length=${len} />
+    <${KeyMarks} item=${item} pps=${pps} drag=${live} base=${base} length=${len} />
     ${!drag && html`<${AudioVolumeLine} item=${item} length=${len} pps=${pps} active=${selected} start=${cur.start} />`}
     <${Handles} onDown=${begin} />
-    <${Tip} tip=${drag && drag.tip ? { ...drag.tip, t: drag.tip.t - cur.start } : null} pps=${pps} />
-  </div>`;
+    <${Tip} tip=${live && live.tip ? { ...live.tip, t: live.tip.t - cur.start } : null} pps=${pps} />
+  </div>
+  ${ghost && html`<${Ghost} cls="tl-audio" left=${ghost.start * pps} width=${width} dy=${ghost.dy} blocked=${ghost.blocked} label=${name}>
+    <${Tip} tip=${ghost.tip ? { ...ghost.tip, t: ghost.tip.t - ghost.start } : null} pps=${pps} />
+  </${Ghost}>`}`;
 }
 
 // The picture clips' own sound, one block per clip whose video take has sound, with its waveform when the
@@ -749,14 +783,16 @@ export function OverlayClip({ project, item, ctx, selected }) {
   const full = !still && media && media.duration ? Number(media.duration) : 0;
   const sp = still ? 1 : clipSpeed(item, "video"); // file seconds per timeline second
   const base = { start: Number(item.start || 0), in: Number(item.in || 0), length: Number(item.length || MIN_ITEM) };
-  const cur = drag || base;
+  const live = drag && !drag.copy ? drag : null; // an Alt+drag copy leaves the clip in place
+  const cur = live || base;
 
   const begin = (e, mode) => {
-    const snap = ctx.snapper({ overlay: item.id });
+    const copy = mode === "move" && e.altKey; // a copy stays an upper-track clip: it doesn't go in as a shot
+    const snap = copy ? copySnapper(ctx) : ctx.snapper({ overlay: item.id });
     const home = e.currentTarget.closest(".tl-lane");
     const minLen = still ? MIN_STILL : MIN_ITEM;
-    // The other clips on a picture track: a clip never overlaps them.
-    const spansOn = (layer) => layerSpans(project.overlays, layer, item.id);
+    // The other clips on a picture track (and the original, for a copy): a clip never overlaps them.
+    const spansOn = (layer) => layerSpans(project.overlays, layer, copy ? null : item.id);
     const room = edgeRoom(base.start, base.start + base.length, spansOn(item.layer));
     let next = null;
     let target = null;
@@ -772,19 +808,19 @@ export function OverlayClip({ project, item, ctx, selected }) {
         if (mode === "move") {
           const want = round(Math.max(0, snapRange(base.start + shift, base.length, snap, ev)), 3);
           const hit = pipLaneAt(ev);
-          target = hit && hit.lane !== home && (hit.target !== "video" || media) ? hit.target : null;
+          target = hit && hit.lane !== home && (hit.target !== "video" || (media && !copy)) ? hit.target : null;
           const layer = !target ? item.layer : target.startsWith("layer:") ? target.slice(6) : null;
           const fit = !layer ? want : target ? fitGap(want, base.length, spansOn(layer)) : fitStart(want, base.length, spansOn(layer));
           if (fit == null) {
             next = null;
             dy = hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top;
-            setDrag({ ...base, start: want, mode, dy, insert: null, blocked: true, tip: { t: want, text: BLOCKED } });
+            setDrag({ ...base, start: want, mode, dy, copy, insert: null, blocked: true, tip: { t: want, text: BLOCKED } });
             ctx.onPipGap(null);
             return;
           }
           const start = round(fit, 3);
           next = { ...base, start };
-          text = `開始 ${start.toFixed(2)} 秒`;
+          text = `${copy ? COPY : ""}開始 ${start.toFixed(2)} 秒`;
           if (start !== want) text += "，對齊相鄰片段";
           if (target) {
             dy = hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top;
@@ -809,7 +845,7 @@ export function OverlayClip({ project, item, ctx, selected }) {
           if (Math.abs(base.start + length - room.hi) < 1e-3) text += "，碰到相鄰片段";
         }
         const t = insert ? insert.at : mode === "r" ? next.start + next.length : next.start;
-        setDrag({ ...next, mode, dy, insert, tip: { t, text } });
+        setDrag({ ...next, mode, dy, copy, insert, tip: { t, text } });
         if (mode === "move") ctx.onPipGap(insert && { at: insert.at, length: base.length });
       },
       onEnd: (moved, ev, cancelled) => {
@@ -820,6 +856,11 @@ export function OverlayClip({ project, item, ctx, selected }) {
           return;
         }
         if (cancelled || !next) return;
+        if (copy) {
+          const layer = target === "new-layer" ? "new" : target ? target.slice(6) : item.layer;
+          copyOverlay(getState().project, item, { start: next.start, layer });
+          return;
+        }
         if (insert) {
           overlayToShot(getState().project, item, media, insert.index);
           return;
@@ -846,19 +887,22 @@ export function OverlayClip({ project, item, ctx, selected }) {
   const name = item.name || (media && media.name) || "片段";
   const thumb = media ? media.thumb || (still ? media.file : "") : "";
   const cls = ["tl-clip", "tl-pip", still ? "is-image" : "is-video", selected && "is-selected", !media && "is-missing",
-    drag && "is-dragging", drag && drag.blocked && "is-blocked", item.disabled && "is-off"].filter(Boolean).join(" ");
-  const style = `left:${cur.start * pps}px;width:${width}px` + (drag && drag.dy ? `;transform:translateY(${drag.dy}px)` : "");
+    live && "is-dragging", live && live.blocked && "is-blocked", item.disabled && "is-off"].filter(Boolean).join(" ");
+  const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "");
+  const ghost = drag && drag.copy ? drag : null;
   return html`<div class=${cls} style=${style} data-sel=${`overlay:${item.id}`}
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(cur.length, 2)}\n${clipActions(ctx,
-      "拖曳移動，上下拖曳換軌道，拖進「畫面」軌可穿插成鏡頭，拖曳左右邊緣修剪，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段",
+      "拖曳移動，按住 Alt 拖曳複製一份（p5 與人名字卡會另存獨立的素材），上下拖曳換軌道，拖進「畫面」軌可穿插成鏡頭，拖曳左右邊緣修剪，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段",
       "雙擊跳到開頭")}`}
     onPointerDown=${(e) => begin(e, "move")} onDblClick=${() => setTime(cur.start)}>
     ${thumb && html`<div class="tl-tiles" style=${`background-image:url("${fileUrl(project.id, thumb)}");background-size:auto 100%`}></div>`}
     <div class="tl-clip-label"><${Icon} name=${still ? "image" : "video"} size=${12} /><span>${media ? name : "找不到素材檔"}</span></div>
     <span class="tl-clip-dur mono">${sp !== 1 ? `${sp}x · ` : ""}${fmtSeconds(cur.length, 1)}</span>
-    <${KeyMarks} item=${item} pps=${pps} drag=${drag} base=${base} length=${cur.length} />
+    <${KeyMarks} item=${item} pps=${pps} drag=${live} base=${base} length=${cur.length} />
     <${Handles} onDown=${begin} />
   </div>
+  ${ghost && html`<${Ghost} cls="tl-clip tl-pip" left=${ghost.start * pps} width=${width} dy=${ghost.dy} blocked=${ghost.blocked}
+    label=${`${name} 副本`} />`}
   ${drag && drag.insert && html`<i class="tl-insert"
     style=${`left:${drag.insert.at * pps}px;top:${drag.dy}px;bottom:auto;height:${VIDEO_H}px`}></i>`}
   <${Tip} tip=${drag && drag.tip} pps=${pps} />`;

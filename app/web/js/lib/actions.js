@@ -458,6 +458,12 @@ export async function deleteShots(ids, { ripple = false } = {}) {
   if (res) setState({ selected: next ? [next.id] : [], focus: next ? next.id : null });
 }
 
+// A shot's copy: what the original holds stays with it.
+function shotCopy(shot) {
+  const { parked, ...rest } = shot;
+  return { ...rest, id: newId("s"), name: shot.name ? `${shot.name} 副本` : "" };
+}
+
 export async function duplicateShots(ids) {
   const s = getState();
   if (!s.project || !ids.length) return;
@@ -466,13 +472,21 @@ export async function duplicateShots(ids) {
   const copies = [];
   // Insert from the back so earlier indexes stay valid while the server applies the list in order.
   const list = [...picked].reverse().map(({ shot, i }) => {
-    const { parked, ...rest } = shot; // what the original holds stays with it
-    const copy = { ...rest, id: newId("s"), name: shot.name ? `${shot.name} 副本` : "" };
+    const copy = shotCopy(shot);
     copies.unshift(copy.id);
     return { op: "shot.add", shot: copy, index: i + 1 };
   });
   const res = await ops(list, { label: picked.length > 1 ? `複製 ${picked.length} 個鏡頭` : "複製鏡頭" });
   if (res) setState({ selected: copies, focus: copies[0] });
+}
+
+// Alt+drag on the picture lane: a copy of the shot goes in at `index`, the original stays.
+export async function copyShotTo(id, index) {
+  const shot = ((getState().project || {}).shots || []).find((x) => x.id === id);
+  if (!shot) return;
+  const copy = shotCopy(shot);
+  const res = await ops([{ op: "shot.add", shot: copy, index }], { label: "複製鏡頭" });
+  if (res) setState({ selected: [copy.id], focus: copy.id, editSel: { type: "shot", id: copy.id } });
 }
 
 export function moveShot(id, index) {
