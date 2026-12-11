@@ -90,8 +90,6 @@ def export_options(project: dict, settings_export: dict, overrides: dict | None)
             opts[key] = value
     if opts["quality"] not in ("high", "standard", "compact", "draft"):
         opts["quality"] = "high"
-    if opts["quality"] == "compact":
-        opts["encoder"] = "libx264"  # its file sizes hold for x264 only (media.QUALITY)
     if opts["fit"] not in ("contain", "cover"):
         opts["fit"] = "contain"
     if opts["format"] not in ("mp4", *AUDIO_CODECS):

@@ -642,7 +642,7 @@ path = vc.export(pid, quality="high", burnCaptions=False)
 
 | 欄位 | 值 |
 |---|---|
-| `quality` | `high`、`standard`、`compact`、`draft`。`compact` 是 x264 CRF 22、preset fast、Main profile、AAC 160k，檔案小、適合上傳；這個畫質一律用 `libx264`，`encoder` 會被忽略 |
+| `quality` | `high`、`standard`、`compact`、`draft`。`compact` 是 Main profile、AAC 160k（x264 CRF 22 preset fast，NVENC cq 26 preset p5，兩者檔案大小相近），檔案小、適合上傳 |
 | `encoder` | `auto`、`libx264`、`h264_nvenc`、`h264_amf`、`h264_qsv` |
 | `burnCaptions` | 字幕燒進畫面（沒給時用設定，預設開） |
 | `captionSize` | 沒有套用字幕樣式的字幕大小 16~160 px；沒給時用設定的「內建字幕大小」，和預覽畫面相同（預設 52） |

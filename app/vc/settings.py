@@ -85,7 +85,7 @@ DEFAULTS: dict[str, Any] = {
         },
     ],
     "providers": {},
-    "ffmpeg": {"path": "", "encoder": "auto"},
+    "ffmpeg": {"path": "", "encoder": "h264_nvenc"},
     # folder: where every project's videos and ZIP files go; empty means <data>/exports
     # segmented: 分段平行輸出, on by default (segments.py)
     "export": {"quality": "high", "burnCaptions": True, "captionSize": 52, "fadeIn": 0.0, "fadeOut": 0.0,
