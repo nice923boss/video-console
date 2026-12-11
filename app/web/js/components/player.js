@@ -16,6 +16,7 @@ import { wakeMix } from "../lib/audio-mix.js";
 import { speedKey, speedCopy } from "../lib/audio-sched.js";
 import { editPointFrom } from "../lib/track-select.js";
 import { selectedRow } from "./tl-track-pick.js";
+import { multiClip } from "./tl-clip-sel.js";
 import { seekShown } from "./tl-view.js";
 import { createEngine } from "./player-engine.js";
 import { keyedPatch } from "./key-panel.js";
@@ -223,19 +224,28 @@ function jumpEdit(project, clips, dir) {
   seekShown(t ?? (dir < 0 ? 0 : clock.duration));
 }
 
-// Captions dragged in the preview: just that caption, or every caption of its style (the scope picked in
-// the caption panel).
+// Captions dragged in the preview: just that caption (or the captions selected together with it, all to the same
+// place), or every caption of its style (the scope picked in the caption panel).
+const togetherWith = (st, cap) => {
+  const ids = st.editSel && st.editSel.type === "caption" ? multiClip(st) : null;
+  return ids && ids.includes(cap.id) ? ids : null;
+};
 const captionHooks = {
   onCaptionMove(cap, point) {
     const st = getState();
     if (!st.project) return null;
     const scope = dragScope(st);
-    return ops(moveOps(st.project, cap, point, scope, legacySize(st.settings)),
-      { label: scope === "style" ? "移動同樣式字幕位置" : "移動字幕位置" });
+    const together = scope === "style" ? null : togetherWith(st, cap);
+    return ops(moveOps(st.project, cap, point, scope, legacySize(st.settings), together),
+      { label: scope === "style" ? "移動同樣式字幕位置" : together ? `移動 ${together.length} 句字幕位置` : "移動字幕位置" });
   },
   captionDragLabel(cap) {
     const st = getState();
-    if (!st.project || dragScope(st) !== "style") return "只移動這句";
+    if (!st.project) return "只移動這句";
+    if (dragScope(st) !== "style") {
+      const together = togetherWith(st, cap);
+      return together ? `選取的 ${together.length} 句一起移到這裡` : "只移動這句";
+    }
     const legacy = legacySize(st.settings);
     const id = resolveStyle(st.project, cap, legacy).id;
     const n = (st.project.captions || []).filter((c) => usesStyle(st.project, c, id, legacy)).length;

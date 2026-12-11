@@ -235,11 +235,15 @@ export function useForAllOps(project, id) {
   ];
 }
 
-// A caption dropped at point: just this caption, or every caption of its style (their own drags cleared).
-export function moveOps(project, cap, point, scope, legacy) {
+// A caption dropped at point: just this caption (with the captions selected together with it, when it is one of
+// them: ids `together`), or every caption of its style (their own drags cleared).
+export function moveOps(project, cap, point, scope, legacy, together = null) {
   const x = round(point.x, 4);
   const y = round(point.y, 4);
-  if (scope !== "style") return [{ op: "caption.update", id: cap.id, patch: { x, y } }];
+  if (scope !== "style") {
+    const ids = together && together.includes(cap.id) ? together : [cap.id];
+    return ids.map((id) => ({ op: "caption.update", id, patch: { x, y } }));
+  }
   const styleId = resolveStyle(project, cap, legacy).id;
   const followers = (project.captions || [])
     .filter((c) => (c.x != null || c.y != null) && usesStyle(project, c, styleId, legacy))
