@@ -27,7 +27,7 @@ from .util import AppError, clamp, kind_of, new_id
 
 log = logging.getLogger("vc.localjobs")
 
-LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package")
+LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package", "duplicate")
 UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
 
@@ -665,6 +665,21 @@ class LocalJobs:
                             "includeExport": bool(payload.get("includeExport", True)),
                             "fullBackup": full, "includeP5": bool(payload.get("includeP5", True)),
                             "folder": folder}}
+
+    # ---------------------------------------------------------------- duplicate
+    # 建立副本 as a queued job: a project with 4K footage is tens of GB, minutes of copying the queue shows.
+    def _prepare_duplicate(self, project: dict, shot_id: str | None, payload: dict) -> dict:
+        name = str(payload.get("name") or "").strip()[:120] or f"{project['name']}（副本）"
+        size = self._store.duplicate_size(project["id"])
+        return {"title": f"建立副本：{name}", "lane": "local:copy", "shotId": None,
+                "payload": {"name": name, "bytes": size}}
+
+    def _run_duplicate(self, ctl: JobControl, work: Path) -> dict:
+        def tick(done: int, total: int) -> None:
+            ctl.progress(done / total if total else 1.0, f"已複製 {done / (1 << 30):.1f} / {total / (1 << 30):.1f} GB")
+
+        copy = self._store.duplicate(ctl.pid, ctl.payload.get("name") or "", on_progress=tick, cancelled=ctl.cancelled)
+        return {"projectId": copy["id"], "message": f"已建立「{copy['name']}」"}
 
     def _run_package(self, ctl: JobControl, work: Path) -> dict:
         ctl.progress(0.0, "打包中")

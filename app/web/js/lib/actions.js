@@ -6,11 +6,12 @@ import { applyTheme } from "./theme.js";
 import { newId, shotLabel, fmtBytes } from "./format.js";
 import { toast, updateToast, dismissToast, toastError } from "../components/toast.js";
 import { confirmDialog, promptDialog } from "../components/overlay.js";
-import { readPref } from "./prefs.js";
+import { readPref, writePref } from "./prefs.js";
 import { watchRefuses } from "./watch.js";
 import { openDefaultUpdates } from "../dialogs/default-updates.js";
 import { maybeOpenTour } from "../dialogs/tour.js";
 import { announceRelease } from "./release.js";
+import { upsertJobs } from "./jobs-actions.js"; // a cycle (jobs-actions imports this file); only called at run time
 import { undoKeyText } from "./keymap.js";
 
 const EMPTY_UNDO = { undo: 0, redo: 0, undoLabel: "", redoLabel: "" };
@@ -135,14 +136,72 @@ export async function duplicateProject(pid) {
     validate: (v) => (v.trim() ? "" : "名稱不能是空白"),
   });
   if (!name) return null;
+  const job = await queueDuplicate(pid, name);
+  if (job) followCopy(job, `「${name}」`);
+  return job;
+}
+
+// A notice with a progress bar that follows the copy job until it ends; the finished-job notice (notify.js) then
+// says how it went. Closing it leaves the job running; the queue page still shows it.
+export function followCopy(job, label, title = "建立副本") {
+  const id = `copy-${job.id}`;
+  const text = (j) => (j.status === "running" ? `${label}${j.message}` : `${label}排隊中，要複製約 ${fmtBytes(job.payload.bytes || 0)}`);
+  toast(text(job), { title, progress: 0, id, action: { label: "查看進度", fn: () => showInQueue(job) } });
+  let seen = job;
+  const off = subscribe((s) => {
+    const now = s.jobs.find((j) => j.id === job.id);
+    if (!now || (now.status !== "queued" && now.status !== "running")) {
+      off();
+      dismissToast(id);
+    } else if (now !== seen) {
+      seen = now;
+      updateToast(id, { message: text(now), progress: now.progress || 0 });
+    }
+  });
+}
+
+// The queue page, set so it lists `job`: a copy started from the home page belongs to a project that need not be
+// the open one, which the page's 目前專案 scope (or a 完成 / 失敗 filter) would hide.
+export function showInQueue(job) {
+  if (job.pid !== getState().pid) writePref("vc.queue.scope", "all");
+  if (!["all", "active"].includes(readPref("vc.queue.filter", "all", (v) => typeof v === "string"))) {
+    writePref("vc.queue.filter", "all");
+  }
+  return navigate("queue");
+}
+
+// The copy runs as a "duplicate" job (a project with 4K footage is tens of GB), so the queue shows its progress
+// and the finished-job toast's 查看 opens it. Resolves to the job, or null once the refusal is shown.
+export async function queueDuplicate(pid, name, failTitle = "無法建立副本") {
   try {
-    const { project } = await api.post(`/api/projects/${enc(pid)}/duplicate`, { name });
-    toast(`已建立「${project.name}」`, { level: "success", action: { label: "開啟", fn: () => openProject(project.id) } });
-    return project;
+    const { job } = await api.post(`/api/projects/${enc(pid)}/duplicate`, { name, background: true });
+    upsertJobs([job]);
+    return job;
   } catch (err) {
-    toastError(err, "無法複製專案");
+    toastError(err, failTitle);
     return null;
   }
+}
+
+// Resolves with the job once it has finished (done, failed, canceled, interrupted) as the SSE stream reports it,
+// or null if it leaves the list first (the queue was cleared).
+export function jobEnded(jobId) {
+  const ended = (s) => {
+    const job = s.jobs.find((j) => j.id === jobId);
+    if (!job) return null;
+    return job.status === "queued" || job.status === "running" ? undefined : job;
+  };
+  const now = ended(getState());
+  if (now !== undefined) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    const off = subscribe((s) => {
+      const res = ended(s);
+      if (res !== undefined) {
+        off();
+        resolve(res);
+      }
+    });
+  });
 }
 
 async function openImported(res) {
@@ -483,6 +542,7 @@ export async function revealJob(jobId) {
   const s = getState();
   const job = s.jobs.find((j) => j.id === jobId);
   if (!job) return navigate("queue");
+  if (job.kind === "duplicate") return job.status === "done" ? openProject(job.result.projectId) : showInQueue(job);
   if (job.pid && job.pid !== s.pid && !(await openProject(job.pid))) return undefined;
   if (job.kind === "export" || job.kind === "package") return navigate("library", { libraryTab: "exports" });
   const project = getState().project;

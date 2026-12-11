@@ -14,7 +14,8 @@ from .util import AppError
 
 log = logging.getLogger("vc.notify")
 
-NOTIFY_KINDS = {"image", "video", "upscale", "upscalevideo", "kenburns", "export", "package", "transcribe", "align", "lyrics"}
+NOTIFY_KINDS = {"image", "video", "upscale", "upscalevideo", "kenburns", "export", "package", "duplicate", "transcribe",
+                "align", "lyrics"}
 NTFY_TOKEN = "ntfy.token"
 PUSH_TITLE = "Video Console"
 MAX_LISTED = 5

@@ -36,6 +36,11 @@ COALESCE_SEC = 2.5
 # pause for FLUSH_IDLE seconds, or every FLUSH_MAX seconds while they keep coming. Loading replays what the
 # journal holds beyond project.json, so a crash between the two loses nothing.
 JOURNAL = "project.journal"
+# What a duplicate leaves behind, at any depth; it copies into "<new id>.copying" and renames that when done.
+_COPY_SKIP = ("history", "exports", "cache", JOURNAL)
+_COPYING = ".copying"
+_COPY_CHUNK = 16 << 20
+_COPY_SPARE = 1 << 30  # free space kept on the disk after a copy
 FLUSH_IDLE = 1.0
 FLUSH_MAX = 10.0
 FLUSH_RETRY = 30.0
@@ -93,6 +98,22 @@ def _tree_size(root: Path) -> int:
     return total
 
 
+def _copy_plan(src_dir: Path) -> tuple[list[Path], list[tuple[Path, int]]]:
+    """The folders and files (with sizes) a duplicate copies, relative to src_dir."""
+    dirs: list[Path] = []
+    files: list[tuple[Path, int]] = []
+    for root, subdirs, names in os.walk(src_dir):
+        subdirs[:] = sorted(d for d in subdirs if d not in _COPY_SKIP)
+        rel = Path(root).relative_to(src_dir)
+        dirs.append(rel)
+        files += [(rel / n, (Path(root) / n).stat().st_size) for n in sorted(names) if n not in _COPY_SKIP]
+    return dirs, files
+
+
+def _gb(size: int) -> str:
+    return f"{size / (1 << 30):.1f} GB"
+
+
 class ProjectStore:
     def __init__(self, paths: Paths, bus: EventBus, settings: SettingsStore):
         self.paths = paths
@@ -109,7 +130,10 @@ class ProjectStore:
     def _scan(self) -> None:
         self.paths.projects.mkdir(parents=True, exist_ok=True)
         for d in sorted(self.paths.projects.iterdir()):
-            if d.is_dir() and _PID_RE.match(d.name):
+            if d.is_dir() and d.name.endswith(_COPYING):  # a copy the app stopped in the middle of
+                shutil.rmtree(d, ignore_errors=True)
+                log.warning("Removed unfinished project copy %s%s", d.name, " (partly left)" if d.exists() else "")
+            elif d.is_dir() and _PID_RE.match(d.name):
                 project = self._load_file(d)
                 if project:
                     self._entries[d.name] = _Entry(project)
@@ -549,24 +573,67 @@ class ProjectStore:
         return {"rev": new_rev}
 
     # ------------------------------------------------------------ project files
-    def duplicate(self, pid: str, name: str = "") -> dict:
-        """A copy in the same folder, named name (default: the original's name with （副本）)."""
+    def duplicate_size(self, pid: str) -> int:
+        """Bytes a copy of the project writes; refuses (AppError) when the disk has not that much room."""
+        _, files = _copy_plan(self.project_dir(pid))
+        return self._room_for(sum(size for _, size in files))
+
+    def _room_for(self, need: int) -> int:
+        free = shutil.disk_usage(self.paths.projects).free
+        if need + _COPY_SPARE > free:
+            raise AppError(f"磁碟空間不足：副本需要約 {_gb(need)}，專案資料夾所在的磁碟只剩 {_gb(free)}", 409)
+        return need
+
+    def duplicate(self, pid: str, name: str = "", on_progress: Any = None, cancelled: Any = None) -> dict:
+        """A copy in the same folder, named name (default: the original's name with （副本）).
+        on_progress(done_bytes, total_bytes) follows the copy; cancelled() returning True stops it (AppError 499).
+        The files go into "<new id>.copying" first, so a half-made copy never shows up as a project."""
         src = self.get(pid)
         new_pid = new_id("p")
         src_dir = self.project_dir(pid)
         dst_dir = self.paths.projects / new_pid
-        shutil.copytree(src_dir, dst_dir, ignore=shutil.ignore_patterns("history", "exports", "cache", JOURNAL))
-        for sub in _SUBDIRS:
-            (dst_dir / sub).mkdir(parents=True, exist_ok=True)
-        name = str(name or "").strip()[:120] or f"{src['name']}（副本）"
-        src.update({"id": new_pid, "name": name, "rev": 0, "created": now(), "updated": now()})
-        p5src.rebase_pages(src, dst_dir, src_dir)  # a backup's own p5 copy came along
-        write_json_atomic(dst_dir / "project.json", src)
+        staging = self.paths.projects / f"{new_pid}{_COPYING}"
+        dirs, files = _copy_plan(src_dir)
+        total = self._room_for(sum(size for _, size in files))
+        done = 0
+        try:
+            for rel in dirs:
+                (staging / rel).mkdir(parents=True, exist_ok=True)
+            for rel, _size in files:
+                with open(src_dir / rel, "rb") as fin, open(staging / rel, "wb") as fout:
+                    while chunk := fin.read(_COPY_CHUNK):
+                        if cancelled and cancelled():
+                            raise AppError("已取消", 499)
+                        fout.write(chunk)
+                        done += len(chunk)
+                        if on_progress:
+                            on_progress(done, total)
+                shutil.copystat(src_dir / rel, staging / rel)
+            for sub in _SUBDIRS:
+                (staging / sub).mkdir(parents=True, exist_ok=True)
+            name = str(name or "").strip()[:120] or f"{src['name']}（副本）"
+            src.update({"id": new_pid, "name": name, "rev": 0, "created": now(), "updated": now()})
+            p5src.rebase_pages(src, dst_dir, src_dir)  # a backup's own p5 copy came along
+            write_json_atomic(staging / "project.json", src)
+            staging.rename(dst_dir)
+        except OSError as exc:
+            log.warning("Duplicating project %s failed: %s", pid, exc)
+            self._drop_staging(staging)
+            raise AppError(f"建立副本失敗：{exc.strerror or exc}", 500) from None
+        except BaseException:
+            self._drop_staging(staging)
+            raise
         with self._lock:
             self._entries[new_pid] = _Entry(src)
             self._summaries[new_pid] = self._summary(src)
         self._publish_list()
         return copy.deepcopy(src)
+
+    @staticmethod
+    def _drop_staging(staging: Path) -> None:
+        shutil.rmtree(staging, ignore_errors=True)
+        if staging.exists():
+            log.warning("Could not remove the unfinished copy %s; it goes at the next start", staging)
 
     def adopt(self, folder: Path, project: dict) -> dict:
         """Move an unpacked project folder (see unpack.py) in as a new project with a fresh id."""

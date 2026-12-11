@@ -195,8 +195,13 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/projects/{pid}/duplicate")
     def project_duplicate(req: Request) -> dict:
-        """body.name: the copy's name (optional), e.g. a delivery version such as 第一版交稿."""
-        return {"project": store.duplicate(req.params["pid"], str(req.json_object().get("name") or ""))}
+        """body.name: the copy's name (optional), e.g. a delivery version such as 第一版交稿. body.background: queue
+        it as a "duplicate" job, which shows the copy's progress, and reply {"job"} at once instead of {"project"}."""
+        data = req.json_object()
+        name = str(data.get("name") or "")
+        if data.get("background"):
+            return {"job": app.jobs.submit("duplicate", req.params["pid"], None, {"name": name})}
+        return {"project": store.duplicate(req.params["pid"], name)}
 
     # ------------------------------------------------------------------ editing
     @router.route("POST", "/api/projects/{pid}/ops")

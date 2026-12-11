@@ -43,6 +43,7 @@ export function laneLabel(job, { providers = NONE, workflows = NONE, comfy = NON
     return ["ComfyUI", server && server.name, wf && wf.name].filter(Boolean).join(" · ");
   }
   if (job.lane === "local:export") return "本機輸出";
+  if (job.kind === "duplicate") return "本機複製";
   return "本機 ffmpeg";
 }
 
@@ -51,8 +52,9 @@ function timing(job) {
   if (job.status === "running") {
     const elapsed = Math.max(0, nowSec() - (job.started || nowSec()));
     const p = job.progress || 0;
-    // Export progress follows the rendered time, so it runs close to linear; other kinds jump by steps.
-    const eta = job.kind === "export" && p >= 0.02 && p < 1 && elapsed >= 5
+    // Export progress follows the rendered time and a copy the bytes, so both run close to linear; other kinds
+    // jump by steps.
+    const eta = (job.kind === "export" || job.kind === "duplicate") && p >= 0.02 && p < 1 && elapsed >= 5
       ? `，剩餘約 ${fmtDuration((elapsed * (1 - p)) / p)}` : "";
     return `已執行 ${fmtDuration(elapsed)}${eta}`;
   }

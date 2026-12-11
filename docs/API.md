@@ -530,6 +530,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `lyrics` | 歌詞對齊（KTV，6.3 節） | `{"text": 歌詞, "language"}`，不需要 `shotId` |
 | `export` | 輸出影片 | 見第 7 節 |
 | `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改匯出資料夾設定，相對路徑 400），省略時存到匯出資料夾 |
+| `duplicate` | 建立副本（同 `POST /api/projects/{pid}/duplicate` 加 `"background": true`） | `{"name"}`，不需要 `shotId`；完成後 `result.projectId` 是副本代號，取消時刪掉複製到一半的檔案 |
 | `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字放到配音軌（片段 `volume` 等於這段原聲修正前的音量，壓縮器設定一併沿用，不做響度比對）；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
 | `image`、`video` | ComfyUI 或雲端生成 | 依工作流程設定。`image` 可帶 `chainVideo: true`（完成後接著生影片）與 `chainUpscale: true`（先用 ComfyUI 放大範本放大，放大後的圖片成為鏡頭圖片再生影片，只在 `chainVideo` 時有效） |
 | `upscale`、`upscalevideo` | 放大 | 需要 video2x |
@@ -540,7 +541,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `p5render` | 用改過的文字重算 p5 動畫，完成後換上（4.1 節） | `{"media", "texts": [{"at", "text"}]}`，不需要 `shotId` |
 | `namecard` | 人名字卡：用 Edge 或 Chrome 無頭模式開 `web/namecard.html?card=<JSON>&w=&h=` 畫成透明 WebM（VP9 alpha，專案尺寸與影格率），放進素材庫 | `{"card", "start"}` 加新字卡：放在 `start` 秒、最上層畫面軌（那段有片段時先 `layer.add` 一條新軌），一個復原步驟「加入人名字卡」。`{"card", "media"}` 重畫：素材要有 `namecard`，重新連結檔案並更新 `namecard` 與名稱，`in` 為 0 且長度等於舊長度的片段改成新長度，一個復原步驟「修改人名字卡」。`card` 是 `{"unit", "name", "title", "unitFill", "unitInk", "nameFill", "nameInk", "strip", "len"}`：文字上限 60、30、30 字，`name` 必填，顏色 `#RRGGBB`，`len` 1 到 30 秒；格式不對 400，重畫的素材不存在 404，找不到瀏覽器或 ffmpeg 沒有 libvpx-vp9 時 503。素材的 `namecard` 也能用 `media.update` 改（同樣檢查），但只改資料不重畫 |
 
-同時執行數量：ComfyUI 與語音轉字幕共用 1 個、雲端服務 2 個、ffmpeg 類 2 個、輸出 1 個。
+同時執行數量：ComfyUI 與語音轉字幕共用 1 個、雲端服務 2 個、ffmpeg 類 2 個、輸出 1 個、建立副本 1 個。
 
 雲端生成：
 - 供應商設定的 `price`（美元，0 表示不估算）是影片每秒或圖片每張的單價。有單價時工作的 `payload.cost` 是預估金額，`notes` 寫出預估費用，完成後記進本月累計（`GET /api/costs` 回 `{"month", "usd", "jobs", "byProvider"}`，`/api/bootstrap` 的 `costs` 與 SSE 的 `costs` 事件同一格式）。
@@ -715,7 +716,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/import-file` | 匯入這台電腦上的 ZIP `{"path": 完整路徑}`，不另外複製上傳，原檔留在原處；回傳同 `/api/projects/import`。不是 .zip 時 415，相對路徑或找不到時 404 |
 | GET／DELETE | `/api/projects/{pid}` | 讀取／移到垃圾桶（有工作時 409）。DELETE 加 `?exports=1` 一併刪掉匯出資料夾裡這個專案輸出的檔，回 `{"removedExports", "exportsInUse"}`（被其他程式開著刪不掉的檔數），這些檔無法從垃圾桶還原 |
 | POST | `/api/projects/{pid}/open` | 設為最近開啟的專案 |
-| POST | `/api/projects/{pid}/duplicate` | 複製專案 `{"name": "第一版交稿"}`（可省略，最多 120 字，預設原名加「（副本）」），回傳 `{"project": {...}}`，鏡頭與字幕代號和原專案相同，`folder` 與原專案相同；輸出檔、版本紀錄與快取不複製 |
+| POST | `/api/projects/{pid}/duplicate` | 複製專案 `{"name": "第一版交稿"}`（可省略，最多 120 字，預設原名加「（副本）」），回傳 `{"project": {...}}`，鏡頭與字幕代號和原專案相同，`folder` 與原專案相同；輸出檔、版本紀錄與快取不複製。加 `"background": true` 改排成 `duplicate` 工作（lane `local:copy`），立刻回傳 `{"job": {...}}`，進度是已複製的位元組比例，`payload.bytes` 是要複製的大小，完成後 `result.projectId` 是副本代號；磁碟剩餘空間不足（副本大小加 1 GB）時回 409 |
 | POST | `/api/projects/{pid}/ops` | 修改（第 3 節） |
 | GET | `/api/projects/{pid}/timeline` | 時間軸位置（3.7 節） |
 | POST | `/api/projects/{pid}/edit` | 剪輯指令（3.7 節） |

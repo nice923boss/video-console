@@ -22,10 +22,10 @@ from .util import AppError, new_id, now, random_seed, read_json, write_json_atom
 log = logging.getLogger("vc.jobs")
 
 KINDS = ("image", "video", "upscale", "upscalevideo", "kenburns", "lastframe", "reverse", "ingest", "export", "package",
-         "stabilize", "erase", "voice", "transcribe", "align", "lyrics", "p5render", "namecard")
+         "stabilize", "erase", "voice", "transcribe", "align", "lyrics", "p5render", "namecard", "duplicate")
 ACTIVE = ("queued", "running")
 FINISHED = ("done", "failed", "canceled", "interrupted")
-LANE_LIMITS = {"comfy": 1, "provider": 2, "local:ffmpeg": 2, "local:export": 1}
+LANE_LIMITS = {"comfy": 1, "provider": 2, "local:ffmpeg": 2, "local:export": 1, "local:copy": 1}
 KEEP_FINISHED = 300
 MAX_ACTIVE = 500
 PUBLISH_INTERVAL = 0.25

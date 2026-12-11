@@ -5,7 +5,7 @@
 import { html, useState, useEffect, useRef } from "../lib/h.js";
 import { getState } from "../lib/store.js";
 import { api, request, upload } from "../lib/api.js";
-import { openProject } from "../lib/actions.js";
+import { openProject, queueDuplicate, jobEnded, followCopy } from "../lib/actions.js";
 import { fmtTime, fmtDateTime } from "../lib/format.js";
 import { openModal, Modal, confirmDialog } from "../components/overlay.js";
 import { Button, Badge, DraftText, Empty, Progress, Segmented, Select, Spinner } from "../components/ui.js";
@@ -253,24 +253,26 @@ function RevisionsBody({ pid, close }) {
   };
 
   // The copy takes the round along (store.duplicate copies revisions/), and this project drops it, so the
-  // original keeps no trace of the notes.
+  // original keeps no trace of the notes. The copy is a queued job (minutes for 4K footage): this dialog closes
+  // so no note lands on the original meanwhile, and the copy opens with the notes once the job is done.
   const moveToCopy = async (r) => {
     const name = `${getState().project.name}（${r.by || "客戶"}修改）`;
-    let project;
-    try {
-      ({ project } = await api.post(`/api/projects/${enc(pid)}/duplicate`, { name }));
-    } catch (err) {
-      toastError(err, "無法建立副本，修改意見留在這個專案");
-      return false;
+    const job = await queueDuplicate(pid, name, "無法建立副本，修改意見留在這個專案");
+    if (!job) return false;
+    close(null);
+    followCopy(job, `「${name}」`, "建立副本，完成後開啟副本並顯示修改意見");
+    const ended = await jobEnded(job.id);
+    if (!ended || ended.status !== "done") {
+      toast(`副本沒有建立${ended && ended.error ? `：${ended.error}` : ""}；修改意見留在原專案`, { level: "error" });
+      return true;
     }
     try {
       await api.del(`${base}/${enc(r.id)}`);
     } catch (err) {
       toastError(err, "副本已建立，但沒能從原專案移除這一輪修改意見");
     }
-    close(null);
-    if (await openProject(project.id, getState().view)) {
-      toast(`已開啟副本「${project.name}」，修改意見會套用在這裡`, { level: "success" });
+    if (await openProject(ended.result.projectId, getState().view)) {
+      toast(`已開啟副本「${name}」，修改意見會套用在這裡`, { level: "success" });
       openRevisions();
     }
     return true;
