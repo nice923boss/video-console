@@ -47,6 +47,12 @@ def workers() -> int:
     return max(2, min(4, (os.cpu_count() or 8) // 4))
 
 
+def out_of_memory(exc: AppError) -> bool:
+    """Whether ffmpeg failed for want of memory: several 4K encoders side by side can use up what Windows commits."""
+    text = f"{exc.message}\n{exc.detail or ''}".lower()
+    return any(s in text for s in ("malloc of size", "cannot allocate memory", "out of memory"))
+
+
 def cut_frames(project: dict, clips: list[dict], count: int) -> list[int]:
     """The first frame of each segment after the first: for each even split of the timeline into `count`, the run
     start (a cut, never inside a transition) that costs least. Moving a cut a second from its even split costs 0.2; a
@@ -226,7 +232,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
     used: list[Path] = list(segs)  # what the listing joins: a cached segment or the one just rendered
     mixes: list[Path] = []  # the kept mix this export joins, once sound() has it
 
-    def pictures(enc: str) -> None:
+    def pictures(enc: str, side_by_side: int) -> None:
         stop.clear()
         errors: list[AppError] = []
         codec = video_codec_args(media, project, opts, enc)
@@ -256,7 +262,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
                 errors.append(exc)
                 stop.set()
 
-        with ThreadPoolExecutor(max_workers=workers()) as pool:
+        with ThreadPoolExecutor(max_workers=side_by_side) as pool:
             list(pool.map(one, range(len(plans))))
         if user_cancelled():
             raise AppError("已取消", 499)
@@ -264,6 +270,24 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
         if failed:
             raise failed[0]
         log.info("分段快取：%d 段沿用上次輸出、%d 段重新輸出", len(reused), len(plans) - len(reused))
+
+    def pictures_fitting(enc: str) -> None:
+        """pictures() side by side; when memory ran out, the segments not yet kept again one at a time."""
+        try:
+            pictures(enc, workers())
+        except AppError as exc:
+            if exc.status == 499 or not out_of_memory(exc):
+                raise
+            log.warning("分段輸出記憶體不足（%s）；未完成的段改成一次一段重新輸出", exc.message)
+            for f in segs:
+                f.unlink(missing_ok=True)
+            try:
+                pictures(enc, 1)
+            except AppError as again:
+                if again.status != 499 and out_of_memory(again):
+                    raise AppError("輸出失敗：電腦記憶體不足，一次輸出一段也不夠。請關閉其他佔用記憶體的程式"
+                                   "（例如 ComfyUI、其他影像工具）後再輸出一次", 500, detail=again.detail) from again
+                raise
 
     def sound() -> tuple[Path, dict | None]:
         """The mix to join and loudnorm's report: kept from an earlier export under the same key, or mixed now."""
@@ -292,7 +316,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
         with ThreadPoolExecutor(max_workers=1) as side:
             mixed = side.submit(sound)
             try:
-                pictures(encoder)
+                pictures_fitting(encoder)
             except AppError as exc:
                 if exc.status == 499 or encoder == "libx264" or mixed.done() and mixed.exception():
                     raise
@@ -301,7 +325,7 @@ def render_segments(media: Media, project: dict, project_dir: Path, clips: list[
                 encoder = "libx264"
                 for f in segs:
                     f.unlink(missing_ok=True)
-                pictures(encoder)
+                pictures_fitting(encoder)
             mix, report = mixed.result()
         listing.write_text(join_listing(used, counts, plans[0]["fps"], cache), encoding="utf-8")
         tail = ["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", audio_bitrate(opts),
