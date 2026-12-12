@@ -18,7 +18,7 @@ log = logging.getLogger("vc.soundvault")
 
 BASE = "http://127.0.0.1:8766"
 TIMEOUT = 5.0
-DOWN = "SoundVault 沒有開啟，請先執行 F:\\AI Project\\SoundVault\\start.bat"
+DOWN = "SoundVault 沒有開啟，請先執行 SoundVault 資料夾裡的 start.bat（下載與安裝見 README「搭配工具：SoundVault 音樂音效庫」）"
 SFX_GAIN = 0.2  # sound effects sit under the music and voices
 SEARCH_KEYS = ("q", "kind", "sort", "tag", "project", "limit", "offset")
 

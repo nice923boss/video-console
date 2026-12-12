@@ -111,6 +111,31 @@
 
 之後 Audio8Voice 沒開著時，開人物表或生成配音會自動從同一層的資料夾啟動它，等模型載入完再開始。放在其他位置時不會自動啟動，要先自己執行它的 `start.bat`。
 
+## 搭配工具：SoundVault 音樂音效庫
+
+[**SoundVault**](https://github.com/nice923boss/SoundVault) 是作者另一個開源專案（MIT），集中管理從 Envato Elements 下載的音樂與音效的 Windows 桌面工具。Video Console 素材清單的「音效庫」就是讀它的資料；它也可以單獨開視窗瀏覽、試聽、整理素材。
+
+- 內建 Envato Elements 瀏覽器，下載的 zip 或音檔自動建檔，可排程依序背景下載。
+- 波形預覽、中英雙語名稱、標籤與用法備註；設定 OpenAI 相容的 LLM 時自動產生中文名稱與標籤。
+- 記錄 Envato 的 Claim Clear 標示（上傳 YouTube 免申訴／需申訴）。
+- 使用紀錄：哪個專案、哪個時間點用了哪個素材，可以依專案列出用過的素材。
+- 本機 API 只接受 `127.0.0.1:8766` 的連線。Video Console 從這裡搜尋素材、取得檔案路徑，加入時間軸後把使用紀錄寫回 SoundVault。
+- 需要 Python 3.12 與 ffmpeg（ffprobe），不需要顯示卡。
+
+搭配 Video Console 的設定方式：
+
+1. 下載 SoundVault：
+
+   ```bash
+   git clone https://github.com/nice923boss/SoundVault.git
+   ```
+
+   不用 git 的話，在 GitHub 頁面按 **Code › Download ZIP** 解壓縮。
+2. 照 SoundVault 的 README 安裝相依套件，執行 `start.bat`，看到主視窗即完成。
+3. 回到 Video Console，素材清單上方切到「音效庫」就會列出 SoundVault 的素材。
+
+Video Console 不會自動啟動 SoundVault，用音效庫前要先執行它的 `start.bat`（關閉主視窗只會縮到托盤，服務仍在）。
+
 ## 需求
 
 | 項目 | 說明 |
