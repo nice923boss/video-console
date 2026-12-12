@@ -274,3 +274,20 @@
 .tour-card > h2 { margin: 0; font-size: calc(15px * var(--text-scale)); }
 .tour-card > p { margin: 0; line-height: 1.6; }
 .tour-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+
+/* 自動防抖 report (components/auto-stab.js) */
+.autostab-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.autostab-list { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.autostab-list li {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) 56px auto; grid-template-rows: auto auto;
+  column-gap: 10px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--border);
+}
+.autostab-list li:last-child { border-bottom: 0; }
+.autostab-list li.hot { background: var(--warn-soft); }
+.autostab-list li.off { opacity: .6; }
+label.autostab-time { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+label.autostab-time input { margin: 0; accent-color: var(--accent); }
+.autostab-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.autostab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autostab-jitter { text-align: right; font-variant-numeric: tabular-nums; }
+.autostab-reason { grid-column: 2 / -1; color: var(--muted); font-size: calc(12px * var(--text-scale)); line-height: 1.5; }

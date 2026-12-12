@@ -332,6 +332,7 @@ class Media:
         self.exe = exe
         self._encoders: dict[str, bool] = {}
         self._filters: set[str] | None = None
+        self._hwaccels: set[str] | None = None
         self._lock = threading.Lock()
         self._version: str | None = None
 
@@ -546,6 +547,26 @@ class Media:
                 self._filters = names
         return name in names
 
+    def hw_decode(self) -> list[str]:
+        """Input options that decode on the NVIDIA GPU (NVDEC) when this ffmpeg can, else []: offered only when
+        h264_nvenc encodes, which shows the driver works. Frames come back to system memory, so the filters after
+        it are unchanged; a stream NVDEC cannot take (H.264 4:2:2 10-bit) ffmpeg decodes in software by itself.
+        On a 4K59.94 clip the shake reading went from about 11 CPU cores to 3."""
+        with self._lock:
+            known = self._hwaccels
+        if known is None:
+            known = set()
+            if self.exe and self.has_encoder("h264_nvenc"):
+                try:
+                    proc = subprocess.run([self.exe, "-hide_banner", "-nostdin", "-hwaccels"], capture_output=True,
+                                          timeout=30, creationflags=NO_WINDOW)
+                    known = {line.strip() for line in proc.stdout.decode("utf-8", "replace").splitlines()[1:]}
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    log.warning("Listing ffmpeg hardware decoders failed: %s", exc)
+            with self._lock:
+                self._hwaccels = known
+        return ["-hwaccel", "cuda"] if "cuda" in known else []
+
     def pick_encoder(self, preference: str = "auto") -> str:
         if preference not in ("auto", "", None):
             if preference == "libx264" or self.has_encoder(preference):
@@ -744,10 +765,11 @@ class Media:
         cancelled: Callable[[], bool] | None = None,
         on_progress: Callable[[float], None] | None = None,
         settings: dict | None = None,
-    ) -> None:
+    ) -> float | None:
         """Steady [start, start + length) of a shaky video with libvidstab: a first pass measures the camera's
         shake, a second smooths it away and (by default) zooms in just enough to hide the moving edges; settings
-        are the STAB_DEFAULTS keys (clean_stab). The motion file
+        are the STAB_DEFAULTS keys (clean_stab). Returns how far the copy is zoomed in, in percent (None when the
+        zoom follows the shake, optzoom 2, or could not be read). The motion file
         is named relative to dst's folder (the working directory), as filter options cannot take a Windows path.
         "copy" hands vidstabtransform a fresh frame every time: given a mix of writable and shared decoder frames
         it keeps reading a released buffer, and every second or so a frame from further on shows up."""
@@ -756,14 +778,56 @@ class Media:
         def part(base: float, share: float) -> Callable[[float], None] | None:
             return (lambda f: on_progress(base + f * share)) if on_progress else None
 
-        detect, transform = stab_filters(clean_stab(settings))
+        s = clean_stab(settings)
+        detect, transform = stab_filters(s)
         work = dst.parent
+        hw = self.hw_decode()
         cut = ["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(src)]
-        self.run_progress([*cut, "-vf", detect, "-an", "-f", "null", "-"], length, part(0.0, 0.35), cancelled,
+        self.run_progress([*hw, *cut, "-vf", detect, "-an", "-f", "null", "-"], length, part(0.0, 0.35), cancelled,
                           cwd=work)
-        args = [*cut, "-vf", transform, *self.encoder_args("libx264", "high")]
-        args += ["-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]
-        self.run_progress([*args, "-movflags", "+faststart", dst.name], length, part(0.35, 0.65), cancelled, cwd=work)
+        zoom = float(s["zoom"]) if s["optzoom"] == 0 else None
+        if s["optzoom"] == 1:
+            info = self.probe(src)
+            zoom = self.stab_zoom(work, transform, int(info.get("width") or 0), int(info.get("height") or 0))
+        audio = ["-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"]
+        # libvidstab has no GPU version and sets the pace either way; a hardware encoder takes the 4K encode off
+        # the CPU (4K59.94: x264 slow kept 3.7 cores busy, NVENC 1.4, at about the import file's bitrate). A failed
+        # one is retried with x264, decoding in software too.
+        encoder = self.pick_encoder("auto")
+        while True:
+            args = [*(hw if encoder != "libx264" else []), *cut, "-vf", transform,
+                    *self.encoder_args(encoder, "high"), *audio, "-movflags", "+faststart", dst.name]
+            try:
+                self.run_progress(args, length, part(0.35, 0.65), cancelled, cwd=work)
+                return zoom
+            except AppError as exc:
+                if exc.status == 499 or encoder == "libx264":
+                    raise
+                log.warning("Stabilizing %s with %s failed (%s); retrying with libx264", src.name, encoder,
+                            exc.message)
+                dst.unlink(missing_ok=True)
+                encoder = "libx264"
+
+    def stab_zoom(self, work: Path, transform: str, width: int, height: int) -> float | None:
+        """The zoom in percent vidstabtransform settles on for the motion file in work, at this picture size. It
+        is worked out from the motion file alone and logged only at verbose ("Final zoom"), so a 0.1 s black
+        clip of the same size reads it in well under a second. None (logged) when it cannot be read."""
+        step = next(p for p in transform.split(",") if p.startswith("vidstabtransform="))
+        if width <= 0 or height <= 0:
+            log.warning("Stabilize zoom not read: picture size unknown")
+            return None
+        cmd = self._base("verbose") + ["-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r=30:d=0.1",
+                                       "-vf", step, "-f", "null", "-"]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120, cwd=work, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            log.warning("Stabilize zoom not read: ffmpeg timed out")
+            return None
+        found = re.findall(r"Final zoom: (-?[\d.]+)", proc.stderr.decode("utf-8", "replace"))
+        if proc.returncode != 0 or not found:
+            log.warning("Stabilize zoom not read (ffmpeg exit %s)", proc.returncode)
+            return None
+        return round(float(found[-1]), 1)
 
     def to_web_video(self, src: Path, dst: Path, cancelled: Callable[[], bool] | None = None,
                      colour: str | None = None, on_progress: Callable[[float], None] | None = None) -> None:

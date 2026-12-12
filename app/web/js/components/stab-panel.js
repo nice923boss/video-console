@@ -4,6 +4,7 @@
 // project's camera folder (settings.gyroFolder).
 import { html, useState, useEffect } from "../lib/h.js";
 import { Field, NumberInput, Select, Toggle, Slider, Button, DraftText } from "./ui.js";
+import { Icon } from "./icons.js";
 import { round } from "../lib/format.js";
 import { useStore } from "../lib/store.js";
 import { ops, pickSystemFolder } from "../lib/actions.js";
@@ -70,7 +71,22 @@ function GyroFolder() {
 }
 
 // current: the settings the clip's copy was made with (null when the clip is not stabilized).
-export function StabilizeSettings({ current, disabled, onApply }) {
+// How far the current copy is zoomed in (source.zoom, read from vidstab when it was made); over this it shows as a warning.
+const ZOOM_WARN = 10;
+
+function ZoomNote({ zoom, settings }) {
+  if (zoom == null) {
+    if (settings.engine === "gyro" || settings.optzoom === 2) return null;
+    return html`<div class="note note-info"><${Icon} name="info" size=${15} />
+      <span class="note-text">這份防抖沒有記錄放大倍率（較早的版本做的）；重新套用設定後會顯示</span></div>`;
+  }
+  const big = zoom > ZOOM_WARN;
+  return html`<div class=${`note ${big ? "note-warn" : "note-info"}`}><${Icon} name=${big ? "alert" : "info"} size=${15} />
+    <span class="note-text">這份防抖放大 ${round(zoom, 1)}%${big
+      ? "：畫面明顯變大，可能裁到人。鏡頭在搖或跟拍時，降低平滑度（例如 15 或 8 格）再套用，或取消防抖" : ""}</span></div>`;
+}
+
+export function StabilizeSettings({ current, zoom, disabled, onApply }) {
   const base = { ...STAB_DEFAULTS, ...(current || {}) };
   const key = JSON.stringify(base);
   const [draft, setDraft] = useState(base);
@@ -88,6 +104,7 @@ export function StabilizeSettings({ current, disabled, onApply }) {
   return html`<details class="grade-sec">
     <summary>防抖設定${current && !same(base, STAB_DEFAULTS) && html`<span class="grade-dot" title="不是預設值"></span>`}</summary>
     <div class="grade-sec-body">
+      ${current && html`<${ZoomNote} zoom=${zoom} settings=${base} />`}
       <${Field} label="防抖方式" hint=${gyro
         ? "讀相機原始檔記下的晃動來修正（Sony FX6 等有陀螺儀資料的機種），輸出符合專案畫面大小；需先到「設定 › 依賴元件」安裝 Gyroflow"
         : "從畫面內容分析晃動，任何影片都能用"}>

@@ -22,6 +22,7 @@ import { openRevisions } from "./dialogs/revisions-dialog.js";
 import { openRevisionReport } from "./dialogs/revision-report.js";
 import { downloadReviewPage, pickReviewFile } from "./lib/review.js";
 import { generateMissing } from "./lib/voice.js";
+import { autoStabilize, autoStabTarget } from "./components/auto-stab.js";
 import { defineCommands, keysOf } from "./lib/keymap.js";
 
 const ENGINE_TABS = [
@@ -145,6 +146,8 @@ function appCommands(s, commands) {
       keywords: "審稿 客戶 意見 留言 review comment html", run: () => downloadReviewPage() },
     s.project && { id: "review:import", group: "輸出", label: "匯入審稿意見…", icon: "upload",
       keywords: "審稿 客戶 意見 留言 review comment json", run: () => pickReviewFile() },
+    s.project && { id: "edit:autoStabilize", group: "剪輯", label: "自動防抖…", icon: "activity",
+      keywords: "防抖 晃動 手持 穩定 量測 stabilize shake vidstab gyro", run: () => autoStabilize(autoStabTarget(s.editSel)) },
     s.project && { id: "voice:cast", group: "配音", label: "人物表…", icon: "users", keywords: "cast 人物 角色 聲音 audio8voice voai",
       run: () => openCastDialog() },
     s.project && { id: "voice:generate", group: "配音", label: "生成缺少或過期的配音", icon: "mic", keywords: "tts 語音 字幕 audio8voice voai",

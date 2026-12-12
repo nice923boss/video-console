@@ -354,6 +354,16 @@ export function updateProject(patch, { label = "修改專案", coalesce = null }
   return ops([{ op: "project.update", patch }], { label, coalesce });
 }
 
+// Measure each clip's shake over the part it plays and, unless body.dryRun, stabilize those at or past the
+// threshold in one undo step (POST /auto-stabilize, app/vc/shake.py). Errors reach the caller; null while watching.
+export async function autoStabilizeReq(body) {
+  const { pid } = getState();
+  if (!pid || watchRefuses()) return null;
+  const res = await api.post(`/api/projects/${enc(pid)}/auto-stabilize`, body);
+  if (res && res.changed) ensureRev(pid, res.rev);
+  return res;
+}
+
 // A named edit (POST /edit, app/vc/edits.py): the server works out the ops, the same ones Claude's edits get.
 // Resolves to the response ({label, changed, by, id, level, partial, job}) or null once the failure is shown;
 // an edit the server refuses (playhead too near an edge, a clip with no sound...) shows as a warning.

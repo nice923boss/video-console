@@ -19,6 +19,7 @@ import { GenerateTab, RouteChips, kenburnsFor } from "./insp-generate.js";
 import { TakesTab } from "./insp-takes.js";
 import { EditTab } from "./insp-edit.js";
 import { isStabilized, stabilizeShots } from "./tl-commands.js";
+import { autoStabilize } from "./auto-stab.js";
 import { StyleLibrary } from "./style-library.js";
 import { ReviewSection } from "./review-list.js";
 
@@ -272,6 +273,9 @@ function BatchPanel({ project, ids }) {
           <${Button} size="sm" icon="x" disabled=${!stabbed.length}
             onClick=${() => stabilizeShots(stabbed.map((x) => x.id), false)}>全部取消防抖<//>
         </div>
+      <//>
+      <${Field} hint="逐段量實際用到範圍的手持晃動，先列出結果再決定；只有晃動達畫面寬度 0.30% 的鏡頭才防抖，平移、推軌不算晃">
+        <${Button} size="sm" icon="activity" onClick=${() => autoStabilize({ ids: videoShots.map((x) => x.id) })}>自動判斷晃動<//>
       <//>
     <//>`}
     <${Section} title="批次生成" icon="sparkles">

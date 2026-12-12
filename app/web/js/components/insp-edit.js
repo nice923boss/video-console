@@ -254,7 +254,8 @@ function StabilizeSection({ shot, vid, busy }) {
       label=${rendering ? "防抖處理中" : "防抖"}
       hint=${`只處理目前的剪輯範圍，前後各多留 1 秒；畫面會稍微放大來裁掉晃動的黑邊。之後剪輯範圍拉長超過多留的部分，要取消再重新勾選${
         keyLabel("edit.stabilize") ? `。按 ${keyLabel("edit.stabilize")} 只開不關，已防抖的鏡頭按了不變` : ""}`} />
-    <${StabilizeSettings} current=${isStabilized(vid) ? vid.source.settings || {} : null} disabled=${rendering}
+    <${StabilizeSettings} current=${isStabilized(vid) ? vid.source.settings || {} : null}
+      zoom=${isStabilized(vid) ? vid.source.zoom : null} disabled=${rendering}
       onApply=${(settings) => stabilizeClip(shot.id, "shot", settings)} />
   <//>`;
 }

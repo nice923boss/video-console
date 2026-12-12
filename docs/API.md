@@ -314,7 +314,9 @@ POST /api/projects/{pid}/edit
 
 #### 3.7.1 防抖設定
 
-`stabilize`、`stabilizeShots` 的 `settings`（預設用 FFmpeg 的 libvidstab 兩段處理：先分析晃動，再平滑鏡頭路徑；`engine` 為 `gyro` 時改用 Gyroflow，見表格後的說明）。缺的欄位用預設值補上，數字超出範圍會被夾住；欄位名稱打錯或選項不在清單裡回 400。做好的版本把完整設定記在 `source.settings`（版本或素材上），之前沒有設定就做好的版本視同預設值。
+`stabilize`、`stabilizeShots` 的 `settings`（預設用 FFmpeg 的 libvidstab 兩段處理：先分析晃動，再平滑鏡頭路徑；`engine` 為 `gyro` 時改用 Gyroflow，見表格後的說明）。缺的欄位用預設值補上，數字超出範圍會被夾住；欄位名稱打錯或選項不在清單裡回 400。做好的版本把完整設定記在 `source.settings`（版本或素材上），之前沒有設定就做好的版本視同預設值。畫面分析做的版本另記 `source.zoom`：整段放大了幾 %（`optzoom` 為 1 時讀 libvidstab 自己算的 Final zoom，為 0 時就是 `zoom`；`optzoom` 為 2、陀螺儀版本與舊版做的版本沒有這個欄位）。APP 的防抖設定區顯示這個值，超過 10% 時提醒降低平滑度或取消防抖。
+
+畫面分析的兩段與 3.7.2 的晃動量測：ffmpeg 有 h264_nvenc 又列得出 `cuda` 硬體解碼時，輸入加 `-hwaccel cuda`（NVDEC 解碼，影格回到系統記憶體，濾鏡不變；NVDEC 不支援的串流如 H.264 4:2:2 10 位元由 ffmpeg 自動改軟體解碼）。防抖版本用「設定 › 系統」的編碼器（`auto`，預設 NVENC）以 `high` 畫質編碼，硬體編碼失敗時改用 libx264 slow CRF 18、軟體解碼重做。libvidstab 沒有 GPU 版，處理時間由它決定；GPU 只減少 CPU 用量（4K 59.94 實測 8 秒：量晃動 36.1 → 7.4 CPU 秒，產生防抖版本 484.6 → 162.9 CPU 秒），NVENC 版本的位元率約等於匯入檔（實測約 117 Mbps）。GPU 與 CPU 解碼量到的每格位移相同。
 
 | 欄位 | 範圍 | 預設 | 說明 |
 |---|---|---|---|
@@ -366,25 +368,35 @@ vc.edit(pid, "keyframe", type="overlay", id=logo["id"], t=30, values={"opacity":
 
 #### 3.7.2 自動防抖
 
-`POST /api/projects/{pid}/auto-stabilize` 量每個影片鏡頭的晃動，達門檻的自動防抖，一個復原步驟：
+`POST /api/projects/{pid}/auto-stabilize` 量每個影片鏡頭與上層攝影機片段實際用到那段的晃動，達門檻的自動防抖，一個復原步驟：
 
 | 欄位 | 說明 |
 |---|---|
 | `ids` | 鏡頭 id 陣列；不給時是序列上每個影片鏡頭（圖片、生成圖卡不算） |
+| `overlays` | 上層片段 id 陣列，或 `true`（每個顯示中的上層攝影機片段：媒體是影片、有長度、沒有透明通道，片段沒停用、所在圖層沒隱藏）。`ids` 與 `overlays` 都不給時量全部鏡頭與全部上層攝影機片段；只給 `overlays` 不量鏡頭；只給 `ids` 不量上層片段；`false` 不量上層片段。清單裡有不存在或不是攝影機影片的片段回 404 |
 | `threshold` | 晃動門檻（畫面寬度的百分比，預設 0.3，範圍 0.05~5） |
+| `maxZoom` | 防抖最多放大幾 %（預設 10，範圍 0~100），見下方〈放大上限〉 |
 | `settings` | 選填：3.7.1 的防抖設定，蓋在自動算出的 `smoothing` 上 |
 | `engine` | `vidstab`（預設，畫面分析）、`gyro`（Gyroflow，從相機原始檔）或 `auto`（找得到原始檔的鏡頭用 `gyro`，其他用 `vidstab`；沒裝 Gyroflow 時全部用 `vidstab`） |
 | `gyroFolder` | 選填：相機原始檔資料夾，同時存成專案的 `settings.gyroFolder`（同一個復原步驟）；不給時用專案已存的 |
 | `dryRun` | `true` 時只回報告，不改專案、不送工作 |
 | `label` | 復原步驟名稱（預設「自動防抖」） |
 
+APP 的「自動防抖：晃動量測結果」視窗先用 `dryRun` 量，套用時把仍勾選的片段分成 `ids`（鏡頭）與 `overlays`（上層片段）兩個清單送出，兩個都空時不送。
+
 晃動的量法：用 libvidstab 的動態分析（640 寬）讀鏡頭用到的那段，每格的局部位移去掉頭尾各四分之一再平均（走過畫面的人影響較小），累加成鏡頭路徑，和前後各約 0.5 秒的平均路徑相比，取差值的均方根。穩定的平移、推軌讀成 0，只算手持的抖動。這組活動 4K 素材量到的參考值：腳架 0.03~0.2%、穩定手持 0.3~0.5%、邊走邊拍 0.6~1.2%。
 
 達門檻的鏡頭用 `smoothing` = 每秒格數（前後各約 1 秒）防抖：試拍時 1.19% 的鏡頭降到 0.16%，預設 15 格只降到 0.57%。已經防抖的鏡頭量原始素材，另回 `residual`（防抖版本自己的晃動）；設定相同時不重做，設定不同時改用新設定重做。
 
+放大上限：`optzoom` 為 1 時整段用同一個放大倍率裁掉黑邊，倍率由鏡頭路徑離平滑路徑最遠的地方決定，所以搖鏡、跟拍時放大得多（實測一鏡到底的跟拍放大到 25%～150%，人物被裁）。量晃動時順便用同一份動態資料預估每個平滑度要放大多少（鏡頭路徑減去高斯平滑路徑，去掉頭尾各 1% 的格，取最大位移的兩倍；8 段手持與跟拍、24 組設定和 libvidstab 自己算的 Final zoom 差 1 個百分點以內，一次差 2 點），預估用的是防抖版本實際要做的範圍（鏡頭用到的部分前後各多 1 秒，libvidstab 的放大倍率是整個版本一起算，前後多出的這段在搖鏡也算），晃動仍只看用到的部分。依序試前後各 1 秒、0.5 秒、0.25 秒（29.97 fps 是 30、15、7 格），用第一個加上 `settings.zoom` 後不超過 `maxZoom` 的；都超過時不防抖（`decision` 為 `pan`），已防抖的換回原始素材（`reason` 結尾「取消現有防抖」）。`settings` 指定 `smoothing` 或 `tripod` 時只試那一個；`optzoom` 不是 1、陀螺儀防抖不預估。預估只看鏡頭路徑的平移，不含旋轉。
+
+已防抖的鏡頭看現有版本的放大（`zoomNow`：有 `source.zoom` 用它，沒有時用同樣方法估現有版本自己的範圍）。修剪前做的長版本放大可能遠超過新版本：設定相同且 `zoomNow` 不超過 `maxZoom` 才算 `done`；超過時從原始素材重做一個只涵蓋用到範圍的版本（`reason` 有「現有防抖放大 X%，重做」）；現有版本範圍已經剛好、設定也相同時不重做，`done` 的 `reason` 寫明超過上限。低於門檻的已防抖鏡頭保留現有版本，放大超過上限時 `reason` 寫明。
+
+量過的範圍記在記憶體裡（依檔案路徑、修改時間、大小、起點與長度，最多 2048 段，重開 APP 清空），先 `dryRun` 再套用不會量第二次；檔案換了（例如重新匯入）會重量。
+
 量測解析度：libvidstab 的局部位移是整數像素（640 寬時 1 格 = 畫面寬 0.16%），一半以上的位移欄位是 0 時，該格讀成 0。防抖後每格位移不到 1 像素的鏡頭，`residual` 會是 0.00，代表「低於量測解析度」，不是完全靜止。門檻 0.3% 約等於 2 像素，判斷不受影響。
 
-回 `{"changed", "rev"?, "label"?, "jobs": [...], "shots": [{"id", "name", "decision", "reason", "jitter", "speed", "frames", "fps", "threshold", "stabilized", "residual"?, "settings"?, "original"?, "job"?}]}`。`decision`：`stabilize`（防抖，`job` 為 `true` 時版本還在背景產生，片段先播原始素材）、`steady`（低於門檻）、`done`（已用這組設定防抖）、`short`（少於 8 格，無法判斷）、`nogyro`（`engine` 為 `gyro` 但這個鏡頭找不到可用的相機原始檔，`reason` 是原因，鏡頭不動）。`original` 是陀螺儀防抖用到的原始檔路徑。`engine` 為 `auto` 時找不到原始檔的鏡頭改用畫面分析，`reason` 後面附註原因。`threshold` 不是數字或 `engine` 不在清單時回 400；ffmpeg 沒有 libvidstab 時回 501；`engine` 為 `gyro` 但沒裝 Gyroflow 時回 503。
+回 `{"changed", "rev"?, "label"?, "jobs": [...], "shots": [{"id", "name", "overlay"?, "decision", "reason", "jitter", "speed", "frames", "fps", "threshold", "maxZoom", "zooms", "zoom"?, "zoomNow"?, "stabilized", "residual"?, "settings"?, "original"?, "job"?}]}`。`zooms` 是每個試過的平滑度預估要放大的 %（`[{"smoothing", "zoom"}]`，長的在前），`zoom` 是用到那組的預估放大（含 `settings.zoom`；`pan` 時是最短平滑度仍要的放大；`done` 時是現有版本的放大）。`zoomNow` 是已防抖鏡頭現有版本的放大（`optzoom` 不是 1 或陀螺儀版本時為 `null`）。`decision`：`stabilize`（防抖，`job` 為 `true` 時版本還在背景產生，片段先播原始素材）、`steady`（低於門檻）、`done`（已用這組設定防抖）、`pan`（鏡頭在搖或跟拍，平滑度最短仍超過 `maxZoom`，不防抖；`stabilized` 為 `true` 的換回原始素材）、`short`（少於 8 格，無法判斷）、`nogyro`（`engine` 為 `gyro` 但這個鏡頭找不到可用的相機原始檔，`reason` 是原因，鏡頭不動）。`overlay` 為 `true` 的是上層片段（`id` 是上層片段 id，防抖版本放進素材庫，同 3.7.1 的上層片段防抖）。`original` 是陀螺儀防抖用到的原始檔路徑。`engine` 為 `auto` 時找不到原始檔的鏡頭改用畫面分析，`reason` 後面附註原因。`threshold`、`maxZoom` 不是數字或 `engine` 不在清單時回 400；ffmpeg 沒有 libvidstab 時回 501；`engine` 為 `gyro` 但沒裝 Gyroflow 時回 503。
 
 晃動一律從畫面量（兩種引擎同一個門檻）；已用畫面分析防抖的鏡頭以 `gyro` 執行時改用陀螺儀重做（`reason` 結尾「改用陀螺儀重做」）。陀螺儀版本的 `residual` 也是用畫面量的：鏡頭 17（FX6 4K 邊走邊拍，原始 0.99%）的 Gyroflow 版本剩 0.13%，畫面分析版本剩 0.11%。
 
@@ -849,7 +861,7 @@ print(out["reply"])
 | `edit` | 一個剪輯指令（3.7 節），含 `stabilize` 的 `on`、`settings`、`stabilizeShots`，以及 `declip`、`lift`、`drop`、`rippleDelete`、`title`、`glossaryFix`、`place`、`moveShots`、`erase` |
 | `analyze_picture` | 量一格畫面（3.8 節），回亮度、過曝、平均色的一行說明、測光方式（`metered`：以人物或整體畫面）與建議的白平衡 |
 | `auto_color` | 自動白平衡與曝光（3.8 節），一個復原步驟，標籤「AI 助理：自動調色」。`wb` 是 `auto`（預設，自動判斷）、`on`（一律校正）、`off`；不給 `target` 時用 `"auto"`；`subject` 同 3.8 節；每個鏡頭回 `metered` 一行說明測光方式 |
-| `auto_stabilize` | 量晃動，自動防抖（3.7.2 節），一個復原步驟，標籤「AI 助理：自動防抖」，回每個鏡頭的 `decision`、`jitter`、`reason` 與工作 id |
+| `auto_stabilize` | 量晃動，自動防抖（3.7.2 節，可給 `maxZoom`），一個復原步驟，標籤「AI 助理：自動防抖」，回每個鏡頭的 `decision`、`jitter`、`zoom`、`reason` 與工作 id |
 | `import_bilingual` | 匯入中英對照（6.1 節）。`doc` 指定一份專案文件；`text`、`doc` 都不給時用附件或訊息提到的唯一一份文字文件 |
 | `align_captions`、`transcribe` | 送出語音對齊、語音轉字幕工作 |
 | `align_lyrics` | 送出歌詞對齊（KTV）工作：`text` 歌詞、`doc` 專案文件名稱（讀文件內容當歌詞）、`language`；都沒給時用使用者附加的檔案 |

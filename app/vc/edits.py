@@ -453,28 +453,43 @@ def _is_stab(take: dict | None) -> bool:
     return bool(take and (take.get("source") or {}).get("tool") == "stabilize")
 
 
-def _stab_copy(pool: dict, parent_id: str, t_in: float, end: float, want: dict | None) -> dict | None:
+def stab_range(t_in: float, end: float, dur: float) -> tuple[float, float]:
+    """The footage range a new stabilized copy of [t_in, end] renders: STAB_HANDLE seconds more each side."""
+    return r3(max(0.0, t_in - STAB_HANDLE)), r3(min(dur, end + STAB_HANDLE))
+
+
+def _same_range(copy: dict, span: tuple[float, float]) -> bool:
+    src = copy.get("source") or {}
+    return abs(float(src.get("start") or 0.0) - span[0]) <= 1e-3 and abs(float(src.get("end") or 0.0) - span[1]) <= 1e-3
+
+
+def _stab_copy(pool: dict, parent_id: str, t_in: float, end: float, want: dict | None,
+               span: tuple[float, float] | None = None) -> dict | None:
     """The newest stabilized copy of parent_id covering [t_in, end] (want: rendered with exactly those settings;
-    None: any)."""
+    None: any; span: rendered over exactly that range, as a new copy would be)."""
     fits = [x for x in pool.values() if x.get("parent") == parent_id and _is_stab(x) and x.get("kind") == "video"
             and x.get("duration") and float(x["source"].get("start") or 0.0) <= t_in + 1e-3
             and float(x["source"].get("end") or 0.0) >= end - 1e-3
-            and (want is None or clean_stab(x["source"].get("settings")) == want)]
+            and (want is None or clean_stab(x["source"].get("settings")) == want)
+            and (span is None or _same_range(x, span))]
     return fits[-1] if fits else None
 
 
 def _stab_payload(source: str, t_in: float, end: float, dur: float, want: dict | None) -> dict:
-    payload = {"source": source, "from": r3(max(0.0, t_in - STAB_HANDLE)), "to": r3(min(dur, end + STAB_HANDLE))}
+    lo, hi = stab_range(t_in, end, dur)
+    payload = {"source": source, "from": lo, "to": hi}
     return {**payload, "settings": want} if want is not None else payload
 
 
 def stabilize(project: dict, shot_id: str | None = None, t: float | None = None, on: bool | None = None,
-              settings: dict | None = None) -> dict:
+              settings: dict | None = None, renew: bool = False) -> dict:
     """Switch to a stabilized copy of the part the clip uses (or back). on None toggles, True makes sure it is
     stabilized, False that it is not. settings (media.STAB_DEFAULTS keys) picks how: a clip already stabilized
     another way goes back to its footage and on to a copy made with these settings. The copy starts at
     source["start"] of the footage it was made from, so trims shift by that much; when no copy fits, a "stabilize"
-    job renders the clip's range plus STAB_HANDLE seconds each side (the clip plays the footage meanwhile)."""
+    job renders the clip's range plus STAB_HANDLE seconds each side (the clip plays the footage meanwhile). renew
+    (with settings) takes only a copy over exactly that range (stab_range), as auto-stabilize predicts its zoom:
+    one made before the clip was trimmed is rendered again."""
     shot = (next((s for s in project["shots"] if s["id"] == shot_id), None) if shot_id
             else (_clip_at(_clips(project), t) or {}).get("shot") if t is not None else None)
     take = shot and video_take(project, shot)
@@ -496,14 +511,15 @@ def stabilize(project: dict, shot_id: str | None = None, t: float | None = None,
                           "trimOut": None if reaches_end else r3(out)}}
         if on is False or (on is None and want is None):
             return {"ops": [back], "label": "取消防抖"}
-        if want is None or clean_stab(take["source"].get("settings")) == want:
+        span = stab_range(start + t_in, out, float(parent.get("duration") or 0.0))
+        if want is None or (clean_stab(take["source"].get("settings")) == want and (not renew or _same_range(take, span))):
             return {"ops": [], "label": "防抖"}
         take, t_in, t_out, lead = parent, start + t_in, back["patch"]["trimOut"], [back]
     elif on is False:
         raise AppError("這個鏡頭沒有防抖")
     dur = float(take["duration"])
     end = float(t_out) if t_out is not None else dur
-    have = _stab_copy(takes, take["id"], t_in, end, want)
+    have = _stab_copy(takes, take["id"], t_in, end, want, stab_range(t_in, end, dur) if renew and want else None)
     if have:
         start = float(have["source"].get("start") or 0.0)
         trims = {"trimIn": r3(max(0.0, t_in - start)),
@@ -539,9 +555,10 @@ def stabilize_shots(project: dict, ids: list[str], on: bool, settings: dict | No
 
 
 def stabilize_overlay(project: dict, item_id: str | None = None, t: float | None = None, on: bool | None = None,
-                      settings: dict | None = None) -> dict:
+                      settings: dict | None = None, renew: bool = False) -> dict:
     """stabilize for an upper-track clip: the copy is a media item (parent, source like a shot's copy) and "in"
-    shifts by its start. The length stays, so a clip that ran past the footage's end runs past the copy's."""
+    shifts by its start. The length stays, so a clip that ran past the footage's end runs past the copy's. renew as
+    for stabilize."""
     item = _target(project, [], "overlay", item_id, 0.0 if t is None else t)["item"]
     media = project["media"].get(item.get("mediaId")) or {}
     if media.get("kind") != "video" or not media.get("duration"):
@@ -556,14 +573,19 @@ def stabilize_overlay(project: dict, item_id: str | None = None, t: float | None
             "mediaId": media["parent"], "in": r3(float(media["source"].get("start") or 0.0) + t_in)}}
         if on is False or (on is None and want is None):
             return {"ops": [back], "label": "取消防抖"}
-        if want is None or clean_stab(media["source"].get("settings")) == want:
+        parent = project["media"][media["parent"]]
+        at = back["patch"]["in"]
+        span = stab_range(at, min(float(parent.get("duration") or 0.0),
+                                  at + float(item.get("length") or 0.0) * overlay_speed(project, item)),
+                          float(parent.get("duration") or 0.0))
+        if want is None or (clean_stab(media["source"].get("settings")) == want and (not renew or _same_range(media, span))):
             return {"ops": [], "label": "防抖"}
-        media, t_in, lead = project["media"][media["parent"]], back["patch"]["in"], [back]
+        media, t_in, lead = parent, at, [back]
     elif on is False:
         raise AppError("這個片段沒有防抖")
     dur = float(media["duration"])
     end = min(dur, t_in + float(item.get("length") or 0.0) * overlay_speed(project, item))
-    have = _stab_copy(project["media"], media["id"], t_in, end, want)
+    have = _stab_copy(project["media"], media["id"], t_in, end, want, stab_range(t_in, end, dur) if renew and want else None)
     if have:
         start = float(have["source"].get("start") or 0.0)
         return {"ops": [{"op": "overlay.update", "id": item["id"],

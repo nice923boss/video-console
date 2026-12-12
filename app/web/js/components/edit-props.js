@@ -369,7 +369,8 @@ function StabilizeField({ item, media }) {
     keyLabel("edit.stabilize") ? `。按 ${keyLabel("edit.stabilize")} 只開不關，已防抖的片段按了不變` : ""}`}>
     <${Toggle} checked=${isStabilized(media) || rendering} disabled=${rendering}
       label=${rendering ? "防抖處理中" : "防抖"} onChange=${() => stabilizeClip(item.id, "overlay")} />
-    <${StabilizeSettings} current=${isStabilized(media) ? media.source.settings || {} : null} disabled=${rendering}
+    <${StabilizeSettings} current=${isStabilized(media) ? media.source.settings || {} : null}
+      zoom=${isStabilized(media) ? media.source.zoom : null} disabled=${rendering}
       onApply=${(settings) => stabilizeClip(item.id, "overlay", settings)} />
   <//>`;
 }

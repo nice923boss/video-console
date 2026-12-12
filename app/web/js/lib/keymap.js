@@ -109,6 +109,7 @@ const BUILT_IN = [
   cmd("edit", "edit.reverseClip", "倒放選取的鏡頭", ["alt+r"], []),
   cmd("edit", "edit.stabilize", "防抖：開啟選取鏡頭或播放頭所在鏡頭的防抖（已防抖就不變）", ["alt+a"]),
   cmd("edit", "edit.unstabilize", "取消防抖：選取鏡頭或播放頭所在鏡頭改回原始影片", []),
+  cmd("edit", "edit.autoStabilize", "自動防抖：量每段實際用到範圍的晃動，只有達門檻的鏡頭與上層片段才防抖", []),
   cmd("edit", "edit.autoBalance", "自動白平衡與曝光：選取鏡頭或播放頭所在鏡頭", []),
   cmd("edit", "edit.autoWb", "自動白平衡：選取鏡頭或播放頭所在鏡頭", []),
   cmd("edit", "edit.autoExposure", "自動曝光：選取鏡頭或播放頭所在鏡頭", []),

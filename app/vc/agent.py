@@ -174,14 +174,17 @@ TOOLS = [
            "subject": {"type": "string", "enum": ["auto", "scene"]}}),
     _tool("auto_stabilize", "Measure how much each video shot shakes (jitter, % of the picture width; a steady "
           "pan reads 0) and stabilize those at or past threshold (default 0.3), as one undo step; the copies render "
-          "as background jobs. ids: shot ids (omit for every video shot in the sequence). dryRun true only "
-          "reports. settings: stabilize settings on top of the automatic smoothing. engine: vidstab (from the "
-          "picture, default), gyro (Gyroflow from the camera originals' gyro data, found by file name in the "
-          "project's camera folder) or auto (gyro where the original is found, else vidstab); gyroFolder sets "
-          "that folder.",
-          {"ids": {"type": "array", "items": STR}, "threshold": NUM, "dryRun": {"type": "boolean"},
-           "settings": {"type": "object"}, "engine": {"type": "string", "enum": ["vidstab", "gyro", "auto"]},
-           "gyroFolder": STR}),
+          "as background jobs. ids: shot ids; overlays: upper-track clip ids (a second camera cut over the main "
+          "one; [] for none); omit both for every video shot and every upper-track video clip, each judged over "
+          "the part of its footage it plays. dryRun true only reports. settings: stabilize settings on top of the "
+          "automatic smoothing. engine: vidstab (from the picture, default), gyro (Gyroflow from the camera "
+          "originals' gyro data, found by file name in the project's camera folder) or auto (gyro where the "
+          "original is found, else vidstab); gyroFolder sets that folder. Stabilizing zooms in to hide the edges, "
+          "more on pans and follow shots: smoothing is shortened until the zoom (row zoom, %) is within maxZoom "
+          "(default 10); a shot nothing fits is left alone (decision pan, an earlier copy switched back).",
+          {"ids": {"type": "array", "items": STR}, "overlays": {"type": "array", "items": STR},
+           "threshold": NUM, "maxZoom": NUM, "dryRun": {"type": "boolean"}, "settings": {"type": "object"},
+           "engine": {"type": "string", "enum": ["vidstab", "gyro", "auto"]}, "gyroFolder": STR}),
     _tool("import_bilingual", "Import a Chinese/English parallel text as captions on two rows (中文 above, English "
           "below), one after another from start. text: omit to use the user's attachment or the one document they "
           "mentioned; doc: a project document's name. replace: clear those two rows first. align: then queue "
@@ -578,7 +581,8 @@ class Agent:
         out = self._route("POST", f"/api/projects/{turn.pid}/auto-stabilize", {**args, "label": LABEL + "自動防抖"})
         if out.get("changed"):
             turn.made.append(LABEL + "自動防抖")
-        shots = [{k: r[k] for k in ("id", "decision", "jitter", "reason") if k in r} for r in out["shots"][:MAX_ROWS]]
+        shots = [{k: r[k] for k in ("id", "overlay", "decision", "jitter", "zoom", "reason") if k in r}
+                 for r in out["shots"][:MAX_ROWS]]
         return {"changed": out.get("changed"), "shots": shots, "jobs": [j["id"] for j in out.get("jobs") or []]}
 
     def _t_import_bilingual(self, turn: _Turn, args: dict) -> dict:

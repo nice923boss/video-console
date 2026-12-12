@@ -36,6 +36,7 @@ import {
   mergeCaption,
 } from "./tl-commands.js";
 import { autoGradeShot } from "./grade-panel.js";
+import { autoStabilize, autoStabTarget } from "./auto-stab.js";
 import { liftSelected, dropSelected, shotIndexAt } from "./tl-lift.js";
 import { openMenu, openModal, Modal, promptDialog } from "./overlay.js";
 import { Button, IconButton, Field, Select, Segmented, Toggle } from "./ui.js";
@@ -553,6 +554,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.link": () => setLinkOn(!dataRef.current.linkOn),
     "edit.stabilize": on((p, c, sel) => stabilizeSet(p, c, sel, true)),
     "edit.unstabilize": on((p, c, sel) => stabilizeSet(p, c, sel, false)),
+    "edit.autoStabilize": () => autoStabilize(autoStabTarget(selRef.current)),
     "edit.autoBalance": on((p, c, sel) => autoGradeShot(p, c, sel, "both")),
     "edit.autoWb": on((p, c, sel) => autoGradeShot(p, c, sel, "wb")),
     "edit.autoExposure": on((p, c, sel) => autoGradeShot(p, c, sel, "exposure")),

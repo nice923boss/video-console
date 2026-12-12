@@ -305,9 +305,11 @@ class LocalJobs:
             start = self._gyro_stabilize(ctl, work, media, project, item, p, out)
             source = {**source, "start": start, "original": p["original"]}
         else:
-            media.stabilize(item_path(pdir, item), out, start, end - start, bool(item.get("hasAudio")),
-                            cancelled=ctl.cancelled, on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "防抖"),
-                            settings=settings)
+            zoom = media.stabilize(item_path(pdir, item), out, start, end - start, bool(item.get("hasAudio")),
+                                   cancelled=ctl.cancelled, on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "防抖"),
+                                   settings=settings)
+            if zoom is not None:
+                source = {**source, "zoom": zoom}
         ctl.check()
         if p.get("overlay"):
             return self._stabilized_overlay(ctl, pdir, media, out, item, source)
