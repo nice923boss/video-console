@@ -6,6 +6,7 @@
 import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { focusShot } from "../lib/actions.js";
+import { showEditCat } from "../lib/edit-panes.js";
 import { trackRows, selRow, pickGroup, stepRow, stepFrom } from "../lib/track-select.js";
 import { readPref } from "../lib/prefs.js";
 import { SHY_PREF, validShyPrefs, shyOf, unfoldedRows } from "../lib/shy.js";
@@ -53,6 +54,7 @@ function select({ row, item }, typeIn = false) {
   const sel = { type: row.type, id: item.id };
   lastRow = { key: row.key, ...sel };
   setState({ editSel: sel, audioSel: null, clipSel: null });
+  if (row.type === "shot" && row.key === "source-audio") showEditCat("sound");
   if (row.type === "shot") focusShot(item.id, row.key === "source-audio" ? { tab: "edit" } : {});
   const css = `${row.key === "source-audio" ? ".tl-source" : ""}[data-sel="${sel.type}:${sel.id}"]`;
   requestAnimationFrame(() => showRow(css));

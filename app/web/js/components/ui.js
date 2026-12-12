@@ -242,7 +242,7 @@ export function Slider({ value, onChange, onCommit, min = 0, max = 1, step = 0.0
 export function Tabs({ value, onChange, tabs, class: cls = "" }) {
   return html`<div class=${cx("tabs", cls)} role="tablist">
     ${tabs.map((t) => html`<button type="button" role="tab" aria-selected=${t.id === value ? "true" : "false"} title=${t.title}
-        class=${cx("tab", t.id === value && "active")} onClick=${() => onChange(t.id)}>
+        class=${cx("tab", t.id === value && "active", t.class)} onClick=${() => onChange(t.id)}>
       ${t.icon && html`<${Icon} name=${t.icon} size=${15} />`}
       <span>${t.label}</span>
       ${t.badge != null && t.badge !== 0 && t.badge !== "" && html`<span class="tab-badge">${t.badge}</span>`}

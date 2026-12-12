@@ -25,6 +25,7 @@ const INITIAL = {
   focus: null,              // shot id the inspector shows
   editSel: null,            // timeline selection: {type: "shot"|"audio"|"caption", id}
   inspectorTab: "content",
+  editPanes: null,          // {top, bottom, ratio}: the 剪輯 tab's two category panes; null: the viewer's saved choice (lib/edit-panes.js)
   libraryTab: "media",      // media | exports
   enginesTab: "routes",
   providerSel: null,        // provider id shown in the engines page cloud API tab

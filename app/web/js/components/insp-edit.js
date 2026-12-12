@@ -1,7 +1,7 @@
-// Shot inspector, "剪輯" tab: where the shot sits in the output sequence, which part of its video
-// plays (in/out points) and the transition into the next shot. Numbers here follow sequence.js,
-// so they match what the timeline draws and what the export renders.
-import { html, useMemo } from "../lib/h.js";
+// Shot inspector, "剪輯" tab: the shot's picture, colour, masks, own sound, timing (in/out points, speed,
+// transition, place in the output sequence) and marks, in six categories shown two at a time. Numbers here follow
+// sequence.js, so they match what the timeline draws and what the export renders.
+import { html, useMemo, useRef } from "../lib/h.js";
 import { setState, useStore } from "../lib/store.js";
 import { ops, updateShot } from "../lib/actions.js";
 import { submitJob } from "../lib/jobs-actions.js";
@@ -10,7 +10,7 @@ import { fmtTime, fmtDuration, round } from "../lib/format.js";
 import { buildSequence, clipBounds, videoTake, imageTake } from "../lib/sequence.js";
 import { speedOptions } from "../lib/overlay-speed.js";
 import { Icon } from "./icons.js";
-import { Field, NumberInput, Select, Toggle, Section, Button, Badge, DraftText, Slider } from "./ui.js";
+import { Field, NumberInput, Select, Toggle, Section, Button, Badge, DraftText, Slider, Tabs } from "./ui.js";
 import { ColorSwatches } from "./insp-content.js";
 import { toast } from "./toast.js";
 import { seekShown } from "./tl-view.js";
@@ -28,6 +28,7 @@ import { fullGrade, isNeutral } from "../lib/grade.js";
 import { findLoud } from "./tl-wave.js";
 import { VoicePanel } from "./voice-panel.js";
 import { hasOwnSound, shotSound } from "../lib/voice-stems.js";
+import { editPanes, pickEditCat, setEditRatio, RATIO_MIN, RATIO_MAX } from "../lib/edit-panes.js";
 
 const NONE = [];
 const MIN_LEN = 0.1;
@@ -149,18 +150,15 @@ function repairLevel(project, shotId) {
   return media ? round(Math.min(4, Number(media.source.repair.level) || 1), 2) : null;
 }
 
-// Speed, reverse, the shot's own sound volume and fades, and detached sound. The same commands sit on edit.speed,
-// edit.reverseClip and edit.detachAudio (tl-commands.js); edit.speed focuses the select here.
+// Speed and reverse. The same commands sit on edit.speed and edit.reverseClip (tl-commands.js); edit.speed shows
+// the 時間 category and focuses the select here.
 function SpeedSection({ project, shot, vid, clips, busy }) {
   const speed = Number(shot.speed || 1);
   const detached = !!shot.audioDetached;
   const reversed = isReverse(vid);
   const rendering = busy.some((j) => j.kind === "reverse");
   const sel = { type: "shot", id: shot.id };
-  const clip = clips.find((c) => c.shot.id === shot.id);
   const options = speedOptions(speed);
-  let note = null;
-  if (detached) note = `原聲已分離到音訊軌，要先還原原聲${keyHint("edit.detachAudio")}才能變速；倒放只換畫面，原聲照常順向播放。`;
 
   return html`<${Section} title="速度與方向" icon="clock">
     <div class="row-2">
@@ -177,11 +175,18 @@ function SpeedSection({ project, shot, vid, clips, busy }) {
     ${speed < 1 && html`<${Toggle} checked=${!!shot.smoothSlow} label="慢動作補幀"
       hint="匯出時用動態補幀做出中間畫面，慢動作不會一格一格頓；預覽看不到效果，匯出會變慢，快速晃動或交錯的物體可能拉出殘影"
       onChange=${(on) => updateShot(shot.id, { smoothSlow: on }, { label: on ? "開啟慢動作補幀" : "關閉慢動作補幀" })} />`}
-    ${vid.hasAudio && shot.disabled && html`<${Hint} icon="volume-x" tone="warn-text">
-      這個鏡頭已停用${keyHint("edit.toggleEnabled")}：畫面變黑、原聲不出聲，調原聲音量也聽不到。
-      <${Button} size="sm" icon="eye" onClick=${() => updateShot(shot.id, { disabled: false }, { label: "啟用鏡頭" })}>啟用鏡頭<//>
-    <//>`}
-    ${vid.hasAudio && !detached && html`<${Toggle} checked=${Number(shot.volume ?? 1) <= 0} label="原聲靜音"
+    ${detached && html`<${Hint}>原聲已分離到音訊軌，要先還原原聲${keyHint("edit.detachAudio")}（在「聲音」分類）才能變速；倒放只換畫面，原聲照常順向播放。<//>`}
+  <//>`;
+}
+
+// The shot's own sound: volume, keys and fades, and detaching it to an audio clip (edit.detachAudio, tl-commands.js).
+function SourceSoundSection({ project, shot, vid, clips }) {
+  const detached = !!shot.audioDetached;
+  const sel = { type: "shot", id: shot.id };
+  const clip = clips.find((c) => c.shot.id === shot.id);
+
+  return html`<${Section} title="原聲" icon="volume">
+    ${!detached && html`<${Toggle} checked=${Number(shot.volume ?? 1) <= 0} label="原聲靜音"
       hint=${repairLevel(project, shot.id) != null ? "用講師原聲修正時靜音了這段原聲；關掉就恢復成修正前的音量，配音軌上的 AI 配音要另外靜音或移除"
         : "預覽與匯出都不播放這個鏡頭的原聲；關掉恢復成 100%"}
       onChange=${(on) => updateShot(shot.id, { volume: on ? 0 : repairLevel(project, shot.id) ?? 1 },
@@ -209,12 +214,14 @@ function SpeedSection({ project, shot, vid, clips, busy }) {
           onCommit=${(v) => updateShot(shot.id, { fadeOut: v }, { label: "原聲淡出" })} />
       <//>
     </div>`}
-    ${vid.hasAudio && html`<${Button} icon="music"
-      title=${`${detached ? "刪除分離出的音訊，鏡頭改回播放自己的聲音" : "把原聲移到音訊軌，可以單獨修剪、移動、加音量關鍵幀；原聲的淡入淡出、聲道、降噪、去回音會一起帶過去"}${keyHint("edit.detachAudio")}`}
-      onClick=${() => detachAudio(project, clips, sel)}>${detached ? "還原原聲" : "分離原聲"}<//>`}
-    ${vid.hasAudio && detached && html`<${Button} icon="wand" title="原聲已分離：聲道、降噪、去回音改在分離出的音訊上調整"
-      onClick=${() => voiceTools(project, shot)}>降噪／去回音<//>`}
-    ${note && html`<${Hint}>${note}<//>`}
+    <div class="row">
+      <${Button} icon="music"
+        title=${`${detached ? "刪除分離出的音訊，鏡頭改回播放自己的聲音" : "把原聲移到音訊軌，可以單獨修剪、移動、加音量關鍵幀；原聲的淡入淡出、聲道、降噪、去回音會一起帶過去"}${keyHint("edit.detachAudio")}`}
+        onClick=${() => detachAudio(project, clips, sel)}>${detached ? "還原原聲" : "分離原聲"}<//>
+      ${detached && html`<${Button} icon="wand" title="原聲已分離：聲道、降噪、去回音改在分離出的音訊上調整"
+        onClick=${() => voiceTools(project, shot)}>降噪／去回音<//>`}
+    </div>
+    ${detached && html`<${Hint}>原聲已分離到音訊軌：音量、淡入淡出、聲道、降噪、去回音改在那段音訊上調整（按「降噪／去回音」選取它）。<//>`}
   <//>`;
 }
 
@@ -339,7 +346,7 @@ function GradeSection({ shot, clip }) {
     const t = clock.time - clip.start;
     return { shot: shot.id, t: t >= 0 && t < clip.length ? t : clip.length / 2 };
   } : null;
-  return html`<${Section} title="鏡頭調色" icon="palette" collapsible defaultOpen=${false} id="shot-grade"
+  return html`<${Section} title="鏡頭調色" icon="palette" collapsible id="shot-grade"
       actions=${!isNeutral(shot.grade) && html`<${Badge} tone="blue">已調色<//>`}>
     <${GradeEditor} id=${shot.id} saved=${fullGrade(shot.grade)} probe=${probe}
       onSave=${(grade, label) => updateShot(shot.id, { grade }, { label: `鏡頭${label}` })} />
@@ -349,7 +356,7 @@ function GradeSection({ shot, clip }) {
 
 function MaskSection({ shot, clip }) {
   const count = (shot.masks || []).length;
-  return html`<${Section} title="遮罩（模糊／馬賽克／圖片／文字／擦除）" icon="eye-off" collapsible defaultOpen=${false} id="shot-masks"
+  return html`<${Section} title="遮罩（模糊／馬賽克／圖片／文字／擦除）" icon="eye-off" collapsible id="shot-masks"
       actions=${count > 0 && html`<${Badge} tone="blue">${count} 個<//>`}>
     <${MaskEditor} shot=${shot} clip=${clip} />
     <${Hint}>遮住人臉或商標。框預設固定在畫面上；影片鏡頭按「追蹤移動」，框會跟著它遮的東西走（手持晃動、慢慢平移）。不蓋到子母畫面與字幕。影片鏡頭的「擦除」框不模糊，而是逐格把框裡的文字或雜物去掉、補上周圍的畫面。<//>
@@ -393,8 +400,98 @@ function TranscribeSection({ project, shot, vid, clip, busy }) {
   <//>`;
 }
 
+// ---------------------------------------------------------------- categories, two panes
+// The tab shows two categories at once, one above the other, each in its own scroll (lib/edit-panes.js keeps
+// which two and the split), so a control is found by its category instead of scrolling one long column.
+const CATS = [
+  { id: "picture", label: "畫面", icon: "image", title: "隱藏畫面、複合、變換、裁剪、變形、防抖" },
+  { id: "color", label: "調色", icon: "palette", title: "鏡頭調色、綠幕去背" },
+  { id: "mask", label: "遮罩", icon: "eye-off", title: "模糊、馬賽克、圖片、文字、擦除" },
+  { id: "sound", label: "聲音", icon: "volume", title: "原聲音量、關鍵幀、淡入淡出、分離原聲、聲道、降噪、去回音、語音轉字幕" },
+  { id: "time", label: "時間", icon: "clock", title: "剪輯點、速度與方向、接到下一鏡、輸出序列" },
+  { id: "mark", label: "標記", icon: "message", title: "客戶意見、標籤顏色、備註" },
+];
+
+const NO_PICTURE = "這個鏡頭還沒有圖片或影片，生成或加入版本後才能調整畫面。";
+
+const BODY = {
+  picture: ({ shot, project, vid, img, busy }) => (vid || img ? html`
+    <${SourceInfo} vid=${vid} img=${img} />
+    <${PictureSection} shot=${shot} />
+    <${TransformSections} shot=${shot} project=${project} />
+    ${vid && html`<${StabilizeSection} shot=${shot} vid=${vid} busy=${busy} />`}`
+    : html`<${Hint}>${NO_PICTURE}<//>`),
+  color: ({ shot, project, clip, vid, img }) => (vid || img ? html`
+    <${GradeSection} shot=${shot} clip=${clip} />
+    <${KeySection} project=${project} shot=${shot} />`
+    : html`<${Hint}>${NO_PICTURE}<//>`),
+  mask: ({ shot, clip, vid, img }) => (vid || img
+    ? html`<${MaskSection} shot=${shot} clip=${clip} />`
+    : html`<${Hint}>${NO_PICTURE}<//>`),
+  sound: ({ project, shot, clips, clip, vid, own, busy }) => html`
+    ${vid && vid.hasAudio
+      ? html`<${SourceSoundSection} project=${project} shot=${shot} vid=${vid} clips=${clips} />
+        ${own && html`<${VoicePanel} project=${project} item=${shotSound(clip)} media=${clip.take} op="shot.update" />`}
+        ${own && Number(shot.speed || 1) !== 1 && html`<${Hint}>變速的鏡頭，預覽播放的是還沒套用聲道、降噪、去回音的原聲；匯出會套用。<//>`}`
+      : html`<${Hint} icon="volume-x">${vid ? "這段影片沒有聲音，沒有原聲可以調整。"
+        : "這個鏡頭沒有影片，沒有原聲可以調整；旁白或配樂放在時間軸的音訊軌上。"}<//>`}
+    <${TranscribeSection} project=${project} shot=${shot} vid=${vid} clip=${clip} busy=${busy} />`,
+  time: ({ project, shot, clips, pos, clip, vid, img, busy, transitions }) => html`
+    ${vid
+      ? html`<${TrimSection} project=${project} shot=${shot} vid=${vid} clip=${clip} />
+        <${SpeedSection} project=${project} shot=${shot} vid=${vid} clips=${clips} busy=${busy} />`
+      : html`<${StillSection} shot=${shot} img=${img} />`}
+    <${TransitionSection} shot=${shot} clip=${clip} isLast=${pos >= 0 && pos === clips.length - 1} transitions=${transitions} />
+    <${SequenceSection} shot=${shot} clip=${clip} position=${pos + 1} total=${clips.length} />`,
+  mark: ({ shot }) => html`
+    <${ReviewSection} id="insp-review" items=${shot.review}
+      onChange=${(review) => updateShot(shot.id, { review }, { label: "刪除客戶意見" })} />
+    <${MarkSection} shot=${shot} />`,
+};
+
+// The bar between the panes: drag it (or focus it and press the up and down arrows) to share the height; a
+// double-click splits it evenly again. A drag only restyles the panes until the button is let go.
+function Splitter({ box, ratio }) {
+  const drag = (e) => {
+    if (e.button !== 0 || !box.current) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const r = box.current.getBoundingClientRect();
+    let next = ratio;
+    const move = (ev) => {
+      next = Math.min(RATIO_MAX, Math.max(RATIO_MIN, (ev.clientY - r.top) / r.height));
+      box.current.style.setProperty("--top", String(next));
+    };
+    const end = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
+      el.classList.remove("is-dragging");
+      if (next !== ratio) setEditRatio(next);
+    };
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("is-dragging");
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  };
+  const key = (e) => {
+    const step = { ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation(); // the arrows also move the playhead (lib/keys.js)
+    setEditRatio(ratio + step);
+  };
+  return html`<div class="insp-splitter" role="separator" aria-orientation="horizontal" tabindex="0"
+    aria-valuenow=${Math.round(ratio * 100)} aria-valuemin=${Math.round(RATIO_MIN * 100)} aria-valuemax=${Math.round(RATIO_MAX * 100)}
+    title="拖曳調整上下兩欄的高度；按兩下恢復各一半"
+    onPointerDown=${drag} onKeyDown=${key} onDblClick=${() => setEditRatio(0.5)}></div>`;
+}
+
 export function EditTab({ project, shot, busy = NONE }) {
   const transitions = useStore((s) => s.presets.transitions || NONE);
+  const panes = useStore(editPanes);
+  const box = useRef(null);
   const clips = useMemo(() => buildSequence(project), [project]);
   const pos = clips.findIndex((c) => c.shot.id === shot.id);
   const clip = pos >= 0 ? clips[pos] : null;
@@ -402,25 +499,28 @@ export function EditTab({ project, shot, busy = NONE }) {
   const img = vid ? null : imageTake(project, shot);
   // the shot's own sound takes 聲道 / 降噪 / 去回音 like an audio clip, until it is detached to one
   const own = !!clip && hasOwnSound(clip);
+  const ctx = { project, shot, busy, clips, pos, clip, vid, img, own, transitions };
+  const badge = { mask: (shot.masks || []).length || null, mark: (shot.review || []).length || null };
 
-  return html`
-    <${SourceInfo} vid=${vid} img=${img} />
-    ${(vid || img) && html`<${PictureSection} shot=${shot} />`}
-    ${(vid || img) && html`<${TransformSections} shot=${shot} project=${project} />`}
-    ${(vid || img) && html`<${GradeSection} shot=${shot} clip=${clip} />`}
-    ${(vid || img) && html`<${KeySection} project=${project} shot=${shot} />`}
-    ${vid
-      ? html`<${StabilizeSection} shot=${shot} vid=${vid} busy=${busy} />
-        <${SpeedSection} project=${project} shot=${shot} vid=${vid} clips=${clips} busy=${busy} />
-        ${own && html`<${VoicePanel} project=${project} item=${shotSound(clip)} media=${clip.take} op="shot.update" />`}
-        ${own && Number(shot.speed || 1) !== 1 && html`<${Hint}>變速的鏡頭，預覽播放的是還沒套用聲道、降噪、去回音的原聲；匯出會套用。<//>`}`
-      : html`<${StillSection} shot=${shot} img=${img} />`}
-    <${ReviewSection} id="insp-review" items=${shot.review}
-      onChange=${(review) => updateShot(shot.id, { review }, { label: "刪除客戶意見" })} />
-    ${(vid || img) && html`<${MaskSection} shot=${shot} clip=${clip} />`}
-    <${TransitionSection} shot=${shot} clip=${clip} isLast=${pos >= 0 && pos === clips.length - 1} transitions=${transitions} />
-    <${TranscribeSection} project=${project} shot=${shot} vid=${vid} clip=${clip} busy=${busy} />
-    <${SequenceSection} shot=${shot} clip=${clip} position=${pos + 1} total=${clips.length} />
-    <${MarkSection} shot=${shot} />
-    ${vid && html`<${TrimSection} project=${project} shot=${shot} vid=${vid} clip=${clip} />`}`;
+  const pane = (which) => {
+    const other = which === "top" ? "bottom" : "top";
+    const tabs = CATS.map((c) => (c.id === panes[other]
+      ? { ...c, badge: badge[c.id], class: "is-other", title: `${c.title}（在${other === "top" ? "上" : "下"}欄，點一下上下對調）` }
+      : { ...c, badge: badge[c.id] }));
+    return html`<section class=${`insp-pane is-${which}`} aria-label=${which === "top" ? "上欄" : "下欄"}>
+      <${Tabs} class="insp-cats" value=${panes[which]} tabs=${tabs} onChange=${(cat) => pickEditCat(which, cat)} />
+      <div class="insp-scroll" key=${`${shot.id}:${panes[which]}`}>${BODY[panes[which]](ctx)}</div>
+    </section>`;
+  };
+
+  // a disabled shot shows black and silent whatever the panes show, so the way back sits above both
+  return html`<div class="insp-split" ref=${box} style=${`--top:${panes.ratio}`}>
+    ${shot.disabled && html`<div class="insp-alert"><${Hint} icon="volume-x" tone="warn-text">
+      這個鏡頭已停用${keyHint("edit.toggleEnabled")}：畫面變黑、原聲不出聲，調畫面與原聲音量都看不到、聽不到。
+      <${Button} size="sm" icon="eye" onClick=${() => updateShot(shot.id, { disabled: false }, { label: "啟用鏡頭" })}>啟用鏡頭<//>
+    <//></div>`}
+    ${pane("top")}
+    <${Splitter} box=${box} ratio=${panes.ratio} />
+    ${pane("bottom")}
+  </div>`;
 }

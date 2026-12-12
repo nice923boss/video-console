@@ -361,7 +361,7 @@ function ShotPanel({ project, shot, index, tab }) {
     const next = shots[index + d];
     if (next) focusShot(next.id);
   };
-  const Body = { content: ContentTab, generate: GenerateTab, takes: TakesTab, edit: EditTab }[tab] || ContentTab;
+  const Body = { content: ContentTab, generate: GenerateTab, takes: TakesTab }[tab] || ContentTab;
   const tabs = TABS.map((t) => (t.id === "takes" ? { ...t, badge: takes.length || null } : t));
 
   return html`<div class="insp-shot">
@@ -389,9 +389,11 @@ function ShotPanel({ project, shot, index, tab }) {
       <${Icon} name="arrow-right" size=${14} />
     </button>`}
     <${Tabs} class="insp-tabs" value=${tab} tabs=${tabs} onChange=${(inspectorTab) => setState({ inspectorTab })} />
-    <div class="insp-scroll" key=${`${shot.id}:${tab}`}>
-      <${Body} project=${project} shot=${shot} index=${index} takes=${takes} busy=${busy} />
-    </div>
+    ${tab === "edit"
+      ? html`<${EditTab} project=${project} shot=${shot} busy=${busy} />`
+      : html`<div class="insp-scroll" key=${`${shot.id}:${tab}`}>
+        <${Body} project=${project} shot=${shot} index=${index} takes=${takes} busy=${busy} />
+      </div>`}
   </div>`;
 }
 

@@ -4,6 +4,7 @@
 // server works out the volume, freeze, detach, reverse and keyframe edits (POST /edit, vc/edits.py), the same
 // ones Claude's edits get; it also refuses what cannot be done there (an image has no sound...).
 import { ops, editCmd, focusShot, updateShot, LINK_PREF } from "../lib/actions.js";
+import { showEditCat } from "../lib/edit-panes.js";
 import { getState, setState } from "../lib/store.js";
 import { clock, setTime, setPlaying, onClock } from "../lib/clock.js";
 import { newId, round, clamp, fmtTime } from "../lib/format.js";
@@ -480,6 +481,7 @@ export function focusSpeed(project, clips, sel) {
     const cur = currentShot(project, clips, sel);
     if (!cur || cur.type !== "shot" || !videoTake(project, cur.item)) return warn("變速只能用在影片鏡頭");
     setState({ editSel: { type: "shot", id: cur.item.id } });
+    showEditCat("time");
     focusShot(cur.item.id, { tab: "edit" });
   }
   requestAnimationFrame(() => requestAnimationFrame(() => {

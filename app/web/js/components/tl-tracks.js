@@ -4,6 +4,7 @@
 import { html, useState, useEffect, useRef, useMemo } from "../lib/h.js";
 import { useStore, setState, getState } from "../lib/store.js";
 import { ops, updateShot, moveShot, copyShotTo, focusShot, clickShot } from "../lib/actions.js";
+import { showEditCat } from "../lib/edit-panes.js";
 import { setTime } from "../lib/clock.js";
 import { releaseFocus } from "../lib/keys.js";
 import { fileUrl, fmtSeconds, shotLabel, newId, round, clamp } from "../lib/format.js";
@@ -317,6 +318,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       onPointerDown=${(e) => e.stopPropagation()}
       onClick=${() => {
         setState({ editSel: { type: "shot", id: clip.shot.id } });
+        showEditCat("time");
         focusShot(clip.shot.id, { tab: "edit" });
       }}></button>`);
   });
@@ -754,7 +756,10 @@ export function SourceAudioTrack({ project, clips, ctx, editSel, picked }) {
       style=${`left:${c.start * pps}px;width:${width}px`}
       title=${`${name} 的原聲，${state}\n${fmtSeconds(c.start, 2)} 開始，長 ${fmtSeconds(c.length, 2)}，雙擊跳到開頭\nCtrl + 點擊逐一加選或取消，Shift + 點擊選取中間所有片段，一起調原聲音量`}
       onPointerDown=${(e) => e.stopPropagation()} onDblClick=${() => setTime(c.start)}
-      onClick=${(e) => clickShot(e, c.shot.id, sounding, "edit")}>
+      onClick=${(e) => {
+        showEditCat("sound");
+        clickShot(e, c.shot.id, sounding, "edit");
+      }}>
       <${Wave} pid=${project.id} media=${c.take} tIn=${c.in} len=${c.length} speed=${c.speed} width=${width} item=${c.shot}
         start=${c.start} win=${ctx.win} keys=${takeKeys(c.take)} />
       <div class="tl-audio-label"><${Icon} name=${off || pct <= 0 ? "volume-x" : "volume"} size=${12} />
