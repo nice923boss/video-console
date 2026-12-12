@@ -250,18 +250,25 @@ def clean_dereverb(v: Any) -> dict:
 
 
 def clean_channel(v: Any) -> dict | None:
-    """The one channel of its file an audio clip plays, {"stream": which audio stream of the file, "index": which
-    channel of it}, or None to play the first stream mixed to stereo."""
+    """What of its file an audio clip plays: {"stream": which audio stream of the file, "index": which channel of
+    it} for that channel alone, {"stream", "mono": True} for every channel of the stream averaged to one (two
+    people's mics on left and right then sound the same on both sides), or None to play the first stream mixed to
+    stereo."""
     if v is None:
         return None
-    if (not isinstance(v, dict) or set(v) != {"stream", "index"}
-            or any(isinstance(n, bool) or not isinstance(n, int) or not 0 <= n < 64 for n in v.values())):
+    if isinstance(v, dict) and set(v) == {"stream", "mono"} and v["mono"] is True:
+        keys: tuple[str, ...] = ("stream",)
+    elif isinstance(v, dict) and set(v) == {"stream", "index"}:
+        keys = ("stream", "index")
+    else:
         raise AppError("聲道設定格式不正確")
-    return {"stream": v["stream"], "index": v["index"]}
+    if any(isinstance(v[k], bool) or not isinstance(v[k], int) or not 0 <= v[k] < 64 for k in keys):
+        raise AppError("聲道設定格式不正確")
+    return {"stream": v["stream"], "mono": True} if len(keys) == 1 else {"stream": v["stream"], "index": v["index"]}
 
 
 def stem_channels(item: dict) -> int:
-    """Channels per stem: 1 when the clip plays one channel of its file, else 2."""
+    """Channels per stem: 1 when the clip plays one channel of its file or its channels mixed to mono, else 2."""
     return 1 if item.get("channel") else 2
 
 
@@ -362,7 +369,7 @@ def _biquad_filter(coef: tuple[float, ...], gain: float = 1.0) -> str:
 
 def mix_lines(item: dict, src: str, out: str) -> list[str]:
     """ffmpeg filtergraph lines turning the stems at [src] into the clip's stereo sound at [out] (one picked
-    channel plays in the middle)."""
+    channel, or the channels mixed to mono, plays in the middle)."""
     p = mix_plan(item)
     gr, gl, gm, gh = p["gr"], p["gl"], p["gm"], p["gh"]
     c = stem_channels(item)
@@ -494,8 +501,11 @@ def _pcm(media: Media, path: Path, start: float, length: float, stream: int, *, 
 
 def _source(media: Media, path: Path, start: float, length: float, channel: dict | None,
             cancelled: Callable[[], bool] | None = None) -> Iterator[Any]:
-    """The clip's sound as the pass takes it: the picked channel alone, or the first audio stream (the one the
-    export plays) as stereo."""
+    """The clip's sound as the pass takes it: the picked channel alone, the picked stream's channels averaged to
+    one, or the first audio stream (the one the export plays) as stereo."""
+    if channel and channel.get("mono"):
+        blocks = _pcm(media, path, start, length, channel["stream"], cancelled=cancelled)
+        return (x.mean(axis=1, keepdims=True, dtype="float32") for x in blocks)
     if channel:
         return _pcm(media, path, start, length, channel["stream"], index=channel["index"], cancelled=cancelled)
     return _pcm(media, path, start, length, 0, stereo=True, cancelled=cancelled)

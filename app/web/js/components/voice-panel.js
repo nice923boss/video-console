@@ -79,7 +79,8 @@ function ChannelRow({ label, on, onPick, children }) {
   </button>`;
 }
 
-// Every channel of the clip's file with its level over the clip; picking one plays only that channel.
+// Every channel of the clip's file with its level over the clip; picking one plays only that channel, and 混成單聲道
+// plays the first stream's channels averaged to one, the same on both sides.
 function ChannelSection({ pid, item, media, op, status }) {
   const key = JSON.stringify([pid, item.id, media.file, item.in ?? 0, item.out ?? null]);
   const [got, setGot] = useState({ key: "", streams: null, error: "" });
@@ -103,6 +104,7 @@ function ChannelSection({ pid, item, media, op, status }) {
   const pick = item.channel;
   const total = streams ? streams.reduce((n, s) => n + s.channels.length, 0) : 0;
   const set = (channel, label) => update(op, item.id, { channel }, label);
+  const monoOf = streams && streams[0] && (streams[0].channels.length > 1 || (pick && pick.mono)) ? streams[0] : null;
 
   let body;
   if (error) body = html`<div class="insp-hint warn-text"><${Icon} name="alert" size=${14} />無法讀取聲道音量：${error}</div>`;
@@ -112,9 +114,11 @@ function ChannelSection({ pid, item, media, op, status }) {
     body = html`<div class="vch-list" role="radiogroup" aria-label="播放的聲道">
       <${ChannelRow} label=${streams.length > 1 ? "第一條音軌（混成立體聲）" : "全部聲道（混成立體聲）"} on=${!pick}
         onPick=${() => pick && set(null, "播放全部聲道")} />
+      ${monoOf && html`<${ChannelRow} label=${streams.length > 1 ? "第一條音軌（混成單聲道）" : "全部聲道（混成單聲道）"}
+        on=${!!pick && !!pick.mono} onPick=${() => !(pick && pick.mono) && set({ stream: monoOf.stream, mono: true }, "混成單聲道")} />`}
       ${streams.map((s) => s.channels.map((c, index) => {
         const label = channelLabel(streams, s, index);
-        const on = !!pick && pick.stream === s.stream && pick.index === index;
+        const on = !!pick && !pick.mono && pick.stream === s.stream && pick.index === index;
         return html`<${ChannelRow} key=${`${s.stream}-${index}`} label=${label} on=${on}
           onPick=${() => !on && set({ stream: s.stream, index }, `只播放${label}`)}>
           <${Bars} peaks=${c.peaks} />
@@ -126,7 +130,7 @@ function ChannelSection({ pid, item, media, op, status }) {
   return html`<${Section} title="聲道" icon="rows" collapsible id="voice-channel">
     ${body}
     ${status}
-    <div class="insp-hint">只選一個聲道時，其他聲道不播放也不匯出，降噪與去回音只處理這個聲道；選的聲道放在左右正中央。</div>
+    <div class="insp-hint">混成單聲道：各聲道平均成一個，左右兩邊一樣大，兩支麥克風分在左右時聽起來不會一邊大一邊小。只選一個聲道時，其他聲道不播放也不匯出，降噪與去回音只處理這個聲道；選的聲道放在左右正中央。</div>
   <//>`;
 }
 

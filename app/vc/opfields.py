@@ -450,7 +450,7 @@ AUDIO_FIELDS = {
     "denoise": clean_denoise,  # noise reduction learned from a sample of the clip (voiceclean.py)
     "dereverb": clean_dereverb,  # the classic echo remover
     "comp": clean_comp,  # 壓縮器 after the Logic Compressor (compressor.py)
-    "channel": clean_channel,  # the one channel of its file the clip plays; None: all of them
+    "channel": clean_channel,  # the one channel of its file the clip plays, or them all mixed to mono; None: all of them
 }
 CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _str(500), "position": _str(10),
                   "speaker": _opt_id,

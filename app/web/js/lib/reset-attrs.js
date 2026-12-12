@@ -35,7 +35,7 @@ function soundRows(item, own) {
       patch: { volume: 1 }, dropKeys: ["volume"] },
     Number(item.fadeIn || 0) > 0 && { key: id("fadeIn"), label: `${name}淡入`, detail: `${Number(item.fadeIn)} 秒`, patch: { fadeIn: 0 } },
     Number(item.fadeOut || 0) > 0 && { key: id("fadeOut"), label: `${name}淡出`, detail: `${Number(item.fadeOut)} 秒`, patch: { fadeOut: 0 } },
-    channel && { key: id("channel"), label: "聲道", detail: `只播聲道 ${Number(channel.index) + 1}`, patch: { channel: null } },
+    channel && { key: id("channel"), label: "聲道", detail: channel.mono ? "混成單聲道" : `只播聲道 ${Number(channel.index) + 1}`, patch: { channel: null } },
     denoise && { key: id("denoise"), label: "降噪", detail: onOff(denoise), unset: ["denoise"] },
     dereverb && { key: id("dereverb"), label: "去回音", detail: onOff(dereverb), unset: ["dereverb"] },
     comp && { key: id("comp"), label: "壓縮器", detail: onOff(comp), unset: ["comp"] },

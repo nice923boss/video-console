@@ -13,11 +13,11 @@ import { toastError } from "../components/toast.js";
 
 export const stemsParams = (media, item) => JSON.stringify([media ? media.file : "", passParams(item)]);
 
-// The effects the pass of a clip makes, as the status names them: 降噪、去回音、所選聲道 (empty when none).
+// The effects the pass of a clip makes, as the status names them: 降噪、去回音、所選聲道 or 混成單聲道 (empty when none).
 export function passLabel(item) {
   const p = passParams(item);
   if (!p) return "";
-  return [p.sample && "降噪", p.echo && "去回音", p.channel && "所選聲道"].filter(Boolean).join("、");
+  return [p.sample && "降噪", p.echo && "去回音", p.channel && (p.channel.mono ? "混成單聲道" : "所選聲道")].filter(Boolean).join("、");
 }
 
 // Whether the preview plays the clip from its last stems: they were made for the settings it has now (a trim
