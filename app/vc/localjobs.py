@@ -15,7 +15,7 @@ from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
 from .jobs import JobControl
 from .media import ALPHA_DECODERS, KENBURNS, KENBURNS_LABELS, Media, clean_stab
-from .opfields import new_overlay, valid_id
+from .opfields import AUDIO_FIELDS, new_overlay, valid_id
 from .package import build_package
 from .review_pack import folder_name, music_clips, write_pack
 from .sequence import VOICE_TRACK, build_sequence, overlay_speed
@@ -57,6 +57,10 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
+
+
+# set with the import, so a placed sound needs no second edit (trim, fades, volume keys)
+CLIP_FIELDS = ("in", "out", "fadeIn", "fadeOut", "keyframes")
 
 
 class LocalJobs:
@@ -398,6 +402,7 @@ class LocalJobs:
         if target not in ("library", "shot", "relink", "overlay"):
             raise AppError("匯入目標不正確")
         out: dict[str, Any] = {"upload": rel, "name": name, "target": target}
+        lane = "local:audio" if kind == "audio" else "local:ffmpeg"
         if kind == "video":  # CL-01: auto, off, or the log curve it was shot in
             out["log"] = logcolor.parse_choice(payload.get("log"))
         if target == "relink":
@@ -408,7 +413,7 @@ class LocalJobs:
             if old.get("kind") != kind:
                 names = {"image": "圖片", "video": "影片", "audio": "聲音"}
                 raise AppError(f"請選同類型的檔案：「{label}」是{names.get(old.get('kind'), '素材')}")
-            return {"title": f"重新連結：{label} ← {name}", "lane": "local:ffmpeg", "shotId": None,
+            return {"title": f"重新連結：{label} ← {name}", "lane": lane, "shotId": None,
                     "payload": {**out, "media": old["id"]}}
         if target == "overlay":  # ED-33: a new file for one upper-track clip
             clip = next((o for o in project["overlays"] if o.get("id") == payload.get("overlay")), None)
@@ -445,13 +450,18 @@ class LocalJobs:
                 if audio_track != VOICE_TRACK and not valid_id(audio_track):
                     raise AppError("音軌代號不正確")
                 out["audioTrack"] = audio_track
+            clip = {k: AUDIO_FIELDS[k](v) for k, v in (payload.get("clip") or {}).items() if k in CLIP_FIELDS}
+            if clip.get("out") is not None and clip["out"] <= clip.get("in", 0.0):
+                raise AppError("出點要在入點之後")
+            if clip:
+                out["clip"] = clip
         elif kind in ("image", "video") and payload.get("layer"):
             if not valid_id(payload["layer"]):
                 raise AppError("畫面軌道代號不正確")
             out["layer"] = payload["layer"]
             out["start"] = round(clamp(number(payload.get("start"), 0.0), 0.0, 36000.0), 3)
             title += " → 畫面軌"
-        return {"title": title, "lane": "local:ffmpeg", "shotId": shot_key, "payload": out}
+        return {"title": title, "lane": lane, "shotId": shot_key, "payload": out}
 
     def _run_ingest(self, ctl: JobControl, work: Path) -> dict:
         p = ctl.payload
@@ -504,10 +514,10 @@ class LocalJobs:
                         item["p5"] = link
                 if staged["kind"] == "audio" and p.get("track"):
                     clip = {"id": new_id("a"), "mediaId": mid, "name": p["name"][:120], "start": p.get("start", 0.0),
-                            "volume": p.get("gain", 1.0)}
+                            "volume": p.get("gain", 1.0), **p.get("clip", {})}
                     # The track it was dropped on, unless that track already plays something there: then one of its own.
                     track = p.get("audioTrack")
-                    length = max(0.1, float(item.get("duration") or 0.0))
+                    length = max(0.1, (clip.get("out") or float(item.get("duration") or 0.0)) - clip.get("in", 0.0))
                     if track and not track_busy(self._store.get(ctl.pid), track, clip["start"], length):
                         clip["track"] = track
                     ops.append({"op": "audio.add", "item": clip})

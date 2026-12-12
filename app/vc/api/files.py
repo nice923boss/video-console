@@ -47,6 +47,17 @@ VIDEO_TYPES = [("影片", _spec(VIDEO_EXTS)), ("所有檔案", "*.*")]
 PICTURE_TYPES = [("圖片與影片", _spec(IMAGE_EXTS | VIDEO_EXTS)), ("所有檔案", "*.*")]
 
 
+def clip_of(q: dict[str, str]) -> dict[str, Any]:
+    """in, out, fadeIn, fadeOut (seconds) and keyframes (JSON [{t, volume}]) of a sound placed by an import."""
+    clip: dict[str, Any] = {k: q[k] for k in ("in", "out", "fadeIn", "fadeOut") if q.get(k)}
+    if q.get("keyframes"):
+        try:
+            clip["keyframes"] = json.loads(q["keyframes"])
+        except ValueError:
+            raise AppError("音量關鍵幀格式不正確（要 JSON，例如 [{\"t\": 0, \"volume\": 0.3}]）") from None
+    return clip
+
+
 def export_entries(project_dir: Path) -> list[dict[str, Any]]:
     """The project's finished videos, packages and subtitle files, newest first (in-progress *.part files are skipped)."""
     items = []
@@ -99,7 +110,7 @@ def register(router: Router, app: App) -> None:
                    "track": q.get("track") in TRUE, "start": q.get("start"),
                    "audioTrack": q.get("audioTrack") or None, "layer": q.get("layer") or None, "gain": q.get("gain"),
                    "link": q.get("link") != "0", "media": q.get("media") or None, "fit": q.get("fit") or None,
-                   "log": q.get("log") or None, "overlay": q.get("overlay") or None}
+                   "log": q.get("log") or None, "overlay": q.get("overlay") or None, "clip": clip_of(q)}
         try:
             fill(dst)
             job = app.jobs.submit("ingest", pid, q.get("shot") or None, payload)
