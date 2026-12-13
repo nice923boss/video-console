@@ -711,7 +711,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/system/deps` | 相依套件狀態 `{"items": [{id, required, ready, path, version, installedVersion, latest, update, task}]}`：`installedVersion` 只有用的是 `data/tools` 裡 APP 裝的那份才有值（否則 `null`），`latest` 是目前清單上的版本，`update` 為真代表可以更新 |
 | POST | `/api/system/deps/check` | 讀 GitHub 儲存庫上的 `app/vc/deps.json`，版本較新的元件換成新清單；回傳同上，另加 `remark`（取不到或格式不對時的說明，正常時空字串） |
 | POST | `/api/system/deps/install` | 安裝或更新相依套件 `{"id": ...}`；下載中斷時保留已下載的部分，下次從斷點接著下載，來源失敗時換下一個 |
-| GET | `/api/system/release` | 比對 GitHub 上最新 Release `{"current", "latest", "newer", "url", "published", "remark"}`；結果保留 6 小時 |
+| GET | `/api/system/release` | 比對 GitHub 上最新 Release `{"current", "latest", "newer", "url", "published", "remark", "prompt"}`；結果保留 6 小時。`prompt` 是有新版時貼給 Claude 的更新步驟（帶入版本、程式與資料資料夾、安裝方式：執行檔、git 或原始碼），沒有新版時空字串 |
 | POST | `/api/system/release/check` | 同上，但不用保留的結果，重新查一次 |
 | GET | `/api/system/help` | 使用說明 `docs/使用說明.md` 的內容 `{"markdown"}`，「說明」頁顯示的就是它；檔案不在時 404 |
 | GET | `/api/system/debug-bundle?project=pid` | 除錯資料 ZIP：記錄檔、系統資訊、設定（ntfy 主題遮住）、金鑰只標示有沒有設定、工作清單；加 `project` 時附上該專案的 project.json（找不到 404） |

@@ -6,13 +6,12 @@ import { api } from "../lib/api.js";
 import { saveSettings, revealSystemFolder, pickSystemFolder } from "../lib/actions.js";
 import { stopEvents } from "../lib/events.js";
 import { fmtBytes, fmtDateTime } from "../lib/format.js";
-import { Button, Field, TextInput, NumberInput, Select, Segmented, Toggle } from "../components/ui.js";
+import { Button, Field, TextInput, TextArea, NumberInput, Select, Segmented, Toggle } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
-import { confirmDialog } from "../components/overlay.js";
+import { confirmDialog, openModal, Modal } from "../components/overlay.js";
 import { toast, toastError } from "../components/toast.js";
 import { useSectionDraft, DraftFoot } from "./settings-draft.js";
 import { defaultExportFolder } from "../components/export-folder.js";
-import { openRelease } from "../lib/release.js";
 
 const ENCODERS = [
   { value: "auto", label: "自動偵測顯示卡（NVIDIA、AMD、Intel，都沒有就用 CPU）" },
@@ -144,7 +143,23 @@ function SystemFacts({ system, version }) {
   </dl>`;
 }
 
-// IN-04: the latest release on GitHub. The startup check announces a newer one once; this asks again any time.
+// IN-04: the latest release on GitHub, only when asked: startup neither checks nor announces one. A newer one
+// offers a prompt to paste into Claude, which swaps the program files and keeps the data folder.
+// When the browser refuses the clipboard, the prompt opens selected so Ctrl+C still copies it.
+function showPrompt(prompt) {
+  openModal((close) => html`<${Modal} title="更新提示詞" onClose=${() => close()}
+      footer=${html`<${Button} kind="primary" onClick=${() => close()}>關閉<//>`}>
+    <p class="dim">瀏覽器不讓 Video Console 寫入剪貼簿，請按 Ctrl+C 複製下面已選取的文字，再貼到 Claude 執行。</p>
+    <${TextArea} value=${prompt} rows=${14} readOnly data-autofocus onFocus=${(e) => e.currentTarget.select()} />
+  <//>`);
+}
+
+function copyPrompt(prompt) {
+  if (!navigator.clipboard) return showPrompt(prompt);
+  navigator.clipboard.writeText(prompt).then(() => toast("已複製更新提示詞，貼到 Claude 執行", { duration: 2400 }),
+    () => showPrompt(prompt));
+}
+
 function ReleaseCheck() {
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -160,11 +175,11 @@ function ReleaseCheck() {
   const status = !info ? ""
     : info.remark || (info.newer ? `GitHub 上已有 ${info.latest}${info.published ? `（${info.published} 發布）` : ""}`
       : `已是最新版（GitHub 上最新是 ${info.latest}）`);
-  return html`<${Field} label="更新" hint="啟動時會比對 GitHub 上的最新版本，有新版時提示一次。更新要到下載頁下載新版，資料資料夾不受影響">
+  return html`<${Field} label="更新" hint="按「檢查更新」比對 GitHub 上的最新版本，啟動時不檢查、不提示。有新版時按「複製更新提示詞」貼到 Claude，由它關閉 Video Console、換新程式檔，資料資料夾（專案、設定）不動">
     <div class="set-buttons">
       <${Button} size="sm" icon="refresh" busy=${busy} onClick=${check}>檢查更新<//>
-      ${info && info.newer && html`<${Button} size="sm" kind="primary" icon="external"
-        onClick=${() => openRelease(info)}>前往下載頁<//>`}
+      ${info && info.newer && info.prompt && html`<${Button} size="sm" kind="primary" icon="copy"
+        onClick=${() => copyPrompt(info.prompt)}>複製更新提示詞<//>`}
       ${status && html`<span class=${info.remark ? "warn-text" : "dim"}>${status}</span>`}
     </div>
   <//>`;

@@ -10,7 +10,6 @@ import { readPref, writePref } from "./prefs.js";
 import { watchRefuses } from "./watch.js";
 import { openDefaultUpdates } from "../dialogs/default-updates.js";
 import { maybeOpenTour } from "../dialogs/tour.js";
-import { announceRelease } from "./release.js";
 import { upsertJobs } from "./jobs-actions.js"; // a cycle (jobs-actions imports this file); only called at run time
 import { undoKeyText } from "./keymap.js";
 
@@ -77,7 +76,6 @@ export async function bootstrap() {
   setState({ boot: "ready", bootError: null });
   if (first && data.defaultUpdates && data.defaultUpdates.length) openDefaultUpdates(data.defaultUpdates);
   else if (first) maybeOpenTour(s.projects.length > 0);
-  if (first) announceRelease();
 }
 
 export async function loadProject(pid) {

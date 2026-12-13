@@ -157,7 +157,7 @@ Video Console 不會自動啟動 SoundVault，用音效庫前要先執行它的 
 1. 到 [Releases](https://github.com/nice923boss/video-console/releases) 下載 `VideoConsole-<版本>-win64.zip`，解壓縮到可以寫入的位置，例如「文件」或「桌面」。不要放在 `C:\Program Files`，程式旁邊要能建立 `data` 資料夾。
 2. 執行 `Video Console.exe`，會開出一個應用程式視窗。執行檔沒有數位簽章，第一次開啟時 Windows 可能顯示「Windows 已保護您的電腦」，按「其他資訊」再按「仍要執行」。
 3. 到左側「設定」頁的「依賴元件」，按「一鍵安裝」下載 ffmpeg；要把影片放大到 1080P，再按 Video2X 那一列的「安裝」。下載來源有多個（ffmpeg 是 imageio-ffmpeg 在 PyPI、清華、阿里雲的 wheel，Video2X 是 GitHub 官方發行版與 SourceForge 鏡像），一個失敗換下一個；下載中斷時保留已下載的部分，再按一次從斷點接著下載。先比對 SHA-256，相符才解壓縮到 `data/tools`，不需要系統管理員權限。電腦上已經有 ffmpeg 或 Video2X 時會直接使用，狀態顯示「就緒」。「檢查新版本」讀 GitHub 上的版本清單（`app/vc/deps.json`），APP 自己裝的那份有新版時出現「更新」；放在 PATH 或其他路徑的不會動。
-4. 有新版 Video Console 時，啟動後會提示一次（同一版只提示一次），也可以到「設定 › 資料與系統」按「檢查更新」。更新要到 Releases 下載新版解壓縮；把舊版的 `data` 資料夾搬到新版 `Video Console.exe` 旁邊，就能沿用專案與設定。
+4. 啟動時不檢查新版、不跳提示；想更新時到「設定 › 資料與系統」按「檢查更新」，有新版時按「複製更新提示詞」貼到 Claude，由它備份資料、關閉 Video Console、只換程式檔。也可以自己到 [Releases](https://github.com/nice923boss/video-console/releases) 下載新版解壓縮；把舊版的 `data` 資料夾搬到新版 `Video Console.exe` 旁邊，就能沿用專案與設定。
 
 ### 從原始碼執行
 

@@ -92,9 +92,13 @@ def register(router: Router, app: App) -> None:
     def system(req: Request) -> dict:
         return system_info(app)
 
+    def with_prompt(info: dict) -> dict:
+        kind = release.install_kind(ROOT_DIR)
+        return {**info, "prompt": release.update_prompt(info, ROOT_DIR, app.paths.data, kind)}
+
     @router.route("GET", "/api/system/release")
     def get_release(req: Request) -> dict:
-        return release.latest()
+        return with_prompt(release.latest())
 
     @router.route("GET", "/api/system/help")
     def get_help(req: Request) -> dict:
@@ -105,7 +109,7 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/system/release/check")
     def check_release(req: Request) -> dict:
-        return release.latest(force=True)
+        return with_prompt(release.latest(force=True))
 
     @router.route("GET", "/api/system/fonts")
     def fonts(req: Request) -> dict:
