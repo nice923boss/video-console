@@ -393,6 +393,7 @@ SHOT_FIELDS: dict[str, Callable[[Any], Any]] = {
     "transition": _transition,
     "disabled": _bool,  # kept on the timeline but shown as black and silent
     "pictureHidden": _bool,  # picture shown as black (an upper-track clip covers it) while its sound plays
+    "pictureAuto": _bool,  # who set pictureHidden: True, cover.sync_hidden (covered); False, the user; absent, nobody
     "speed": _float(0.25, 4),  # playback speed of a video shot; its length on the timeline is (out - in) / speed
     "smoothSlow": _bool,  # ED-32: below speed 1 the export makes in-between frames by motion interpolation
     "audioDetached": _bool,  # the shot's own sound plays from an audio clip instead (see AUDIO_FIELDS takeId)

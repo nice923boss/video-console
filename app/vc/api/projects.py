@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import edits, folderpick, scriptsync, shake
-from ..cover import newly_covered
 from ..exportcheck import export_check
 from ..exportdir import export_root, remove_shared_exports
 from ..ops import apply_ops
@@ -30,11 +29,6 @@ MAX_DOCX = 50 * 1024 ** 2
 
 def _short(value: Any, limit: int) -> str | None:
     return str(value)[:limit] if value else None
-
-
-def _moves_overlays(ops: list) -> bool:
-    return any(str(o.get("op") or "").startswith(("overlay.", "layer.")) or _moves_overlays(o.get("ops") or [])
-               for o in ops if isinstance(o, dict))
 
 
 def untouched_blank_shot(project: dict) -> str | None:
@@ -87,12 +81,8 @@ def register(router: Router, app: App) -> None:
     store = app.store
 
     def apply_user(pid: str, ops: list, **kw: Any) -> dict:
-        """store.apply for an edit made in the editor. When it lays upper-track clips over shots so they hide
-        them from end to end, "covered" lists those shots: the editor offers to hide their picture."""
-        before = store.get(pid) if _moves_overlays(ops) else None
-        res = store.apply(pid, ops, origin="user", **kw)
-        covered = newly_covered(before, store.get(pid)) if before and res.get("changed") else []
-        return {**res, "covered": covered} if covered else res
+        """store.apply for an edit made in the editor."""
+        return store.apply(pid, ops, origin="user", **kw)
 
     # ------------------------------------------------------------------ project list
     @router.route("GET", "/api/projects")

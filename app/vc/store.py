@@ -15,6 +15,7 @@ from typing import Any
 
 from . import opfields, p5src
 from . import ops as opsmod
+from .cover import sync_hidden
 from .events import EventBus
 from .paths import Paths
 from .sequence import summary as seq_summary
@@ -370,6 +371,11 @@ class ProjectStore:
             inverse = opsmod.apply_ops(work, ops, self._defaults())
             if not inverse:
                 return {"rev": entry.project["rev"], "changed": False}
+            # shots the edit covered or uncovered with upper-track clips hide or show their picture, in the same step
+            synced = sync_hidden(entry.project, work)
+            if synced:
+                inverse = opsmod.apply_ops(work, synced, self._defaults()) + inverse
+                ops_json = f"[{ops_json[1:-1]},{json.dumps(synced, ensure_ascii=False)[1:-1]}]"  # the journal replays both
             self._commit(entry, work, ops_json)
             if undoable:
                 self._push_undo(entry, inverse, coalesce, label)

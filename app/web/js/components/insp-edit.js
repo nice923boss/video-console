@@ -52,7 +52,8 @@ function PictureSection({ shot }) {
   const hidden = !!shot.pictureHidden;
   return html`<${Section} title="畫面" icon=${hidden ? "eye-off" : "eye"}>
     <${Toggle} checked=${hidden} label=${`隱藏畫面（保留原聲）${keyHint("edit.pictureHidden")}`}
-      hint=${hidden ? "畫面在預覽與輸出都是黑色，原聲照常播放；關掉就恢復畫面，聲音一直在原位，不會錯位"
+      hint=${hidden && shot.pictureAuto ? "上方畫面蓋滿了整段鏡頭，自動隱藏；上方片段移開、沒蓋滿或按 V 停用時自動恢復"
+        : hidden ? "畫面在預覽與輸出都是黑色，原聲照常播放；關掉就恢復畫面，聲音一直在原位，不會錯位"
         : "不露臉的講者用：只把畫面變黑，原聲留在鏡頭上照常播放，不用分離原聲、不多一條音軌"}
       onChange=${(on) => updateShot(shot.id, { pictureHidden: on }, { label: on ? "隱藏分鏡畫面" : "顯示分鏡畫面" })} />
   <//>`;

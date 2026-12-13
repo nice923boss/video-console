@@ -1,5 +1,5 @@
-"""Where upper-track pictures hide the whole frame: no slate is burnt in under them, and the editor offers to
-hide the picture of a shot they cover from end to end (its sound stays).
+"""Where upper-track pictures hide the whole frame: no slate is burnt in under them, the export check does not
+list a shot they cover from end to end, and such a shot's picture is hidden by itself (sync_hidden).
 
 A clip hides the frame when it is an opaque picture (not a see-through title card, keyed, faded or keyframed)
 that reaches every edge of the frame, on a shown track. The export (hidden_frames) holds a stricter count, pixel for
@@ -93,6 +93,33 @@ def _paints_frame(item: dict, media: dict, w: int, h: int) -> bool:
     return x <= 0 and y <= 0 and x + ow >= w and y + oh >= h
 
 
+
+def sync_hidden(before: dict, after: dict) -> list[dict]:
+    """shot.update ops keeping each shot's hidden picture in step with the upper tracks once an edit took after
+    from before. pictureAuto says who decided: True, hidden because upper-track clips cover the shot end to end;
+    False, the user hid or showed it (an edit changed pictureHidden itself); absent, nobody yet.
+
+    A covered shot nobody decided about is hidden, with no question asked, so a grey clip on the timeline tells it
+    is covered; hidden that way, it shows again once nothing covers it (the clip moved, trimmed, made see-through,
+    disabled with V, its track hidden). A shot the user showed goes back to automatic once uncovered; one the user
+    hid (a speaker who does not show their face) stays hidden."""
+    was_hidden = {s["id"]: bool(s.get("pictureHidden")) for s in before.get("shots") or []}
+    covered = covered_shots(after)
+    ops: list[dict] = []
+    for shot in after.get("shots") or []:
+        sid, hidden, auto = shot["id"], bool(shot.get("pictureHidden")), shot.get("pictureAuto")
+        if sid in was_hidden and was_hidden[sid] != hidden:
+            if auto is not False:
+                ops.append({"op": "shot.update", "id": sid, "patch": {"pictureAuto": False}})
+        elif sid in covered:
+            if not hidden and auto is None:
+                ops.append({"op": "shot.update", "id": sid, "patch": {"pictureHidden": True, "pictureAuto": True}})
+        elif auto is True:
+            ops.append({"op": "shot.update", "id": sid, "patch": {"pictureHidden": False}, "unset": ["pictureAuto"]})
+        elif auto is False and not hidden:
+            ops.append({"op": "shot.update", "id": sid, "patch": {}, "unset": ["pictureAuto"]})
+    return ops
+
 def hidden_frames(project: dict, project_dir: Path, total: float) -> list[tuple[int, int]]:
     """Merged [first, end) output frames over which an upper-track clip replaces every pixel of the picture track,
     so the export can skip that track's filters there (plan_export). Mirrors _plan_overlays: the clips it lays (shown
@@ -140,21 +167,16 @@ def uncovered(start: float, end: float, spans: list[tuple[float, float]]) -> lis
 
 
 def covered_shots(project: dict) -> set[str]:
-    """Ids of the sequence's shown shots that upper-track clips hide from end to end, give or take half a frame."""
+    """Ids of the sequence's shots (not disabled) that upper-track clips hide from end to end, give or take half a
+    frame; a shot whose picture is hidden counts as well."""
     spans = covered_spans(project)
     if not spans:
         return set()
     half = 0.5 / float(project["settings"]["fps"])
     return {
         clip["shot"]["id"] for clip in build_sequence(project)
-        if not clip["shot"].get("disabled") and not clip["shot"].get("pictureHidden")
+        if not clip["shot"].get("disabled")
         and all(b - a <= half for a, b in uncovered(clip["start"], clip["start"] + clip["length"], spans))
     }
 
 
-def newly_covered(before: dict, after: dict) -> list[str]:
-    """Shots with a picture an edit has just left hidden end to end, in shot-list order (the editor asks about
-    these). A shot with no picture yet is black under the clip anyway, as a lifted shot's empty place is."""
-    pictured = {c["shot"]["id"] for c in build_sequence(after) if c["source"] in ("video", "image")}
-    new = (covered_shots(after) & pictured) - covered_shots(before)
-    return [s["id"] for s in after.get("shots") or [] if s["id"] in new]

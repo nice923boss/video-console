@@ -332,7 +332,8 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
     const cls = ["tl-clip", `is-${clip.source}`, shotSel && (focus === id || picked.includes(id)) && "is-selected", moving && "is-dragging",
       moving && drag.blocked && "is-blocked", clip.shot.color && "has-color", (clip.shot.disabled || clip.shot.pictureHidden) && "is-off"].filter(Boolean).join(" ");
     const label = shotLabel(clip.shot, clip.index);
-    const state = clip.shot.disabled ? "已停用，" : clip.shot.pictureHidden ? "已隱藏畫面（原聲保留），" : "";
+    const state = clip.shot.disabled ? "已停用，"
+      : clip.shot.pictureHidden ? (clip.shot.pictureAuto ? "被上方畫面蓋滿，自動隱藏畫面（原聲保留），" : "已隱藏畫面（原聲保留），") : "";
     const style = `left:${geo.start * pps}px;width:${Math.max(2, geo.length * pps)}px`
       + (clip.shot.color ? `;--shot-color:${clip.shot.color}` : "")
       + (moving ? `;transform:translate(${drag.dx}px,${drag.dy || 0}px)` : "");
