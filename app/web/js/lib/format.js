@@ -162,6 +162,7 @@ export const KIND_LABEL = {
   transcribe: "語音轉字幕",
   align: "語音對齊字幕",
   lyrics: "歌詞對齊（KTV）",
+  mcsync: "對齊機位",
 };
 
 export const STATUS_LABEL = {

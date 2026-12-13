@@ -162,7 +162,8 @@ def register(router: Router, app: App) -> None:
     def preview_files(req: Request) -> dict:
         """Make the smaller preview copies of the played video files at body.scale (2 or 4) in the background
         (PV-06); returns how many are still to be made. Each copy arrives as a project change."""
-        return {"pending": app.lowres.request(req.params["pid"], req.json_object().get("scale"))}
+        body = req.json_object()
+        return {"pending": app.lowres.request(req.params["pid"], body.get("scale"), body.get("mediaIds"))}
 
     @router.route("POST", "/api/projects/{pid}/audio-files")
     def audio_files(req: Request) -> dict:

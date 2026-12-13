@@ -36,11 +36,13 @@ def lacks_copy(item: dict, scale: int) -> bool:
     return not path or (halved(item) and not path.endswith("h.mp4"))
 
 
-def wanted(project: dict, scale: int) -> list[str]:
-    """Video takes and media items the preview plays (active shot videos, picture-in-picture clips) that have
-    no copy at this scale yet. See-through WebM files keep playing the original (H.264 has no alpha)."""
+def wanted(project: dict, scale: int, extra: tuple[str, ...] = ()) -> list[str]:
+    """Video takes and media items the preview plays (active shot videos, picture-in-picture clips, and the
+    library items in extra: the camera angles the multicam panel shows) that have no copy at this scale yet.
+    See-through WebM files keep playing the original (H.264 has no alpha)."""
     ids = [s.get("activeVideo") for s in project.get("shots", []) if not s.get("disabled")]
     ids += [o.get("mediaId") for o in project.get("overlays", []) if not o.get("disabled")]
+    ids += [m for m in extra if not (project["media"].get(m) or {}).get("trashed")]
     out: list[str] = []
     for item_id in ids:
         item = project["takes"].get(item_id) or project["media"].get(item_id) if item_id else None
@@ -59,14 +61,18 @@ class LowRes:
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
 
-    def request(self, pid: str, scale: int) -> int:
-        """Queue the copies the project still lacks at this scale; returns how many are still to be made.
-        Each file is tried once per run, so one ffmpeg cannot read is not read again on every request."""
+    def request(self, pid: str, scale: int, media_ids: list | None = None) -> int:
+        """Queue the copies the project still lacks at this scale (and of the library items media_ids); returns
+        how many are still to be made. Each file is tried once per run, so one ffmpeg cannot read is not read
+        again on every request."""
         if scale not in SCALES:
             raise AppError("預覽解析度只能是 1/2 或 1/4")
+        if media_ids is not None and (not isinstance(media_ids, list) or len(media_ids) > 200
+                                      or not all(isinstance(m, str) for m in media_ids)):
+            raise AppError("mediaIds 要是素材 id 的清單（最多 200 個）")
         self._media().require()
         with self._lock:
-            ids = wanted(self._store.get(pid), scale)
+            ids = wanted(self._store.get(pid), scale, tuple(media_ids or ()))
             for item_id in ids:
                 key = (pid, item_id, scale)
                 if key not in self._queued:

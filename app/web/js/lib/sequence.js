@@ -49,6 +49,7 @@ export const audioMedia = (project, item) =>
 export const VOICE_TRACK = "voice";
 // The video clips' own sound (the 原聲 row) as a row key for the preview's meters and solo.
 export const SOURCE_TRACK = "source";
+export const CAM_TRACK = "mc_camsound"; // the other cameras' sound (multicam.py), shown as 機位聲音
 export const audioTrack = (item) => (item.captionId || item.track === VOICE_TRACK ? VOICE_TRACK : item.track || item.id);
 
 export function buildSequence(project, includeAll = false) {
@@ -163,6 +164,7 @@ export function mergeTracks(project) {
   const groups = [];
   const ops = [];
   for (const { key, items } of musicTracks(project.audio || [], tracks.musicOrder)) {
+    if (key === CAM_TRACK) continue; // the multicam sound stays on its own row (multicam.py finds it there)
     const mine = spans(items);
     const into = groups.find((g) => g.role === role(key) && !clash(mine, g.spans));
     if (!into) {

@@ -205,7 +205,10 @@ class VC:
     def edit(self, pid: str, cmd: str, **params) -> dict:
         """One named timeline edit as one undo step, e.g. edit(pid, "split", t=12.5) or
         edit(pid, "volume", type="audio", id=aid, db=-3). Commands: split, splitAll, trim, freeze, detach,
-        restore, reverse, stabilize, stabilizeShots, volume, keyframe, roll, slip, slide (docs/API.md 3.7).
+        restore, reverse, stabilize, stabilizeShots, volume, keyframe, roll, slip, slide (docs/API.md 3.7);
+        multicam: mcPicture, mcAudio (t, mediaId or "main"; whole=True with id: all of that camera clip, without:
+        the stretch between the switch points around t), mcNudge (mediaId,
+        delta), mcSyncFromOverlay (id) (3.7.3; run job("mcsync", pid) first to align the cameras).
         Returns {rev, changed, label, id?, job?, jobs?, by?}."""
         return self.post(f"/api/projects/{pid}/edit", {"cmd": cmd, **params})
 

@@ -812,8 +812,11 @@ def plan(project: dict, data: dict) -> dict:
             raise AppError(f"{cmd} 要給鏡頭 id")
         from . import trimtool  # it builds on this module
         return getattr(trimtool, cmd)(project, _id(data), _num(data, "by"), data.get("keepSound") is True)
-    from . import twins  # server versions of browser-only actions; they build on this module
+    from . import multicam, twins  # both build on this module
+    if cmd in multicam.CMDS:
+        return multicam.command(project, cmd, data)
     if cmd in twins.CMDS:
         return twins.CMDS[cmd](project, data)
     raise AppError("不支援的剪輯指令，可用：split、splitAll、closeSlideGap、trim、freeze、detach、restore、reverse、stabilize、"
-                   "stabilizeShots、erase、volume、mute、cutRange、keyframe、roll、slip、slide" + "".join(f"、{c}" for c in twins.CMDS))
+                   "stabilizeShots、erase、volume、mute、cutRange、keyframe、roll、slip、slide"
+                   + "".join(f"、{c}" for c in (*multicam.CMDS, *twins.CMDS)))

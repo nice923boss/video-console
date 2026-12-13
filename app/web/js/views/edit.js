@@ -18,15 +18,21 @@ import { MediaBin } from "../components/media-bin.js";
 import { Scopes } from "../components/scopes.js";
 import { layoutMenu } from "../components/layouts.js";
 import { ChatPanel } from "../components/chat-panel.js";
+import { MulticamPanel } from "../components/multicam-panel.js";
 import { CaptionFindBar } from "../components/caption-find-bar.js";
 
 const TL_DEFAULT = 280;
 const TL_MIN = 170;
 const TL_MAX_SHARE = 0.72;
 const TL_KEY_STEP = 24;
+const CAM_DEFAULT = 320;
+const CAM_MIN = 220;
+const CAM_MAX_SHARE = 0.6;
+const CAM_KEY_STEP = 24;
 
 const validHeight = (v) => Number.isFinite(v) && v >= TL_MIN && v <= 4000;
 const isBool = (v) => typeof v === "boolean";
+const validCamW = (v) => Number.isFinite(v) && v >= CAM_MIN && v <= 4000;
 
 // The text selected in the box being typed in (a caption's text), to search for when Ctrl+F opens the find bar.
 function pickedText() {
@@ -47,7 +53,11 @@ export function EditView() {
   const toggleScopes = () => setScopes(!scopes);
   const [chat, setChat] = usePref("vc.edit.chat", false, isBool);
   const toggleChat = () => setChat(!chat);
-  useKeymap({ "edit.meters": toggleMeters, "edit.bin": toggleBin, "edit.scopes": toggleScopes, "edit.chat": toggleChat });
+  const [multicam, setMulticam] = usePref("vc.edit.multicam", false, isBool);
+  const toggleMulticam = () => setMulticam(!multicam);
+  const [camW, setCamW] = usePref("vc.edit.camW", CAM_DEFAULT, validCamW);
+  useKeymap({ "edit.meters": toggleMeters, "edit.bin": toggleBin, "edit.scopes": toggleScopes, "edit.chat": toggleChat,
+    "edit.multicam": toggleMulticam });
   // Caption find and replace (components/caption-find-bar.js); they also work from a text box, as in a document.
   const [find, setFind] = useState(null);
   const openFind = (replace) => setFind((f) => ({ replace, seed: pickedText(), n: (f ? f.n : 0) + 1 }));
@@ -57,6 +67,7 @@ export function EditView() {
   }, { active: !watch });
   useEffect(() => { if (watch) setFind(null); }, [watch]);
   const mainRef = useRef(null);
+  const stageRef = useRef(null);
   const clips = useMemo(() => (project ? buildSequence(project) : []), [project]);
 
   const limit = (h) => {
@@ -97,6 +108,44 @@ export function EditView() {
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   };
+  // The multicam panel's width (left of the player): dragged like the timeline's height, the player takes the rest.
+  const camLimit = (w) => {
+    const stage = stageRef.current;
+    const max = stage ? Math.max(CAM_MIN, stage.clientWidth * CAM_MAX_SHARE) : 4000;
+    return Math.round(clamp(w, CAM_MIN, max));
+  };
+  const startCamDrag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    releaseFocus();
+    const handle = e.currentTarget;
+    const stage = stageRef.current;
+    const startX = e.clientX;
+    let w = camW;
+    handle.setPointerCapture(e.pointerId);
+    stage.classList.add("is-resizing");
+    const move = (ev) => {
+      w = camLimit(camW + (ev.clientX - startX));
+      stage.style.setProperty("--cam-w", `${w}px`);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      stage.classList.remove("is-resizing");
+      setCamW(w);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+  const onCamKey = (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      setCamW(camLimit(camW + (e.key === "ArrowRight" ? CAM_KEY_STEP : -CAM_KEY_STEP)));
+    }
+  };
   // Esc in a field of the panel on the right hands the keys back to the timeline (a blur, so the field saves as on a
   // click away), so 1 into the caption text and Esc out again need no mouse; the next Esc deselects as usual. A number
   // box that was changed takes the first Esc to put its value back (components/ui.js NumberInput) and the second here.
@@ -123,10 +172,17 @@ export function EditView() {
 
   return html`<div class="view view-edit" onKeyDown=${leaveField}>
     <section class="edit-main" ref=${mainRef} style=${`--tl-h:${height}px`}>
-      <div class="edit-stage">
+      <div class="edit-stage" ref=${stageRef} style=${`--cam-w:${camW}px`}>
         ${bin && !watch && html`<${MediaBin} project=${project} />`}
+        ${multicam && !watch && html`<${MulticamPanel} project=${project} clips=${clips} onClose=${toggleMulticam} />
+          <div class="mc-split" role="separator" aria-orientation="vertical" aria-label="調整多機位寬度"
+              aria-valuenow=${camW} tabindex="0" title="拖曳調整多機位寬度，雙擊還原"
+              onPointerDown=${startCamDrag} onDblClick=${() => setCamW(camLimit(CAM_DEFAULT))} onKeyDown=${onCamKey}>
+            <i></i>
+          </div>`}
         <${Player} project=${project} clips=${clips} meters=${meters} onToggleMeters=${toggleMeters}
-          bin=${bin} onToggleBin=${watch ? null : toggleBin} scopes=${scopes} onToggleScopes=${toggleScopes} onLayout=${layoutMenu}
+          bin=${bin} onToggleBin=${watch ? null : toggleBin} multicam=${multicam} onToggleMulticam=${watch ? null : toggleMulticam}
+          scopes=${scopes} onToggleScopes=${toggleScopes} onLayout=${layoutMenu}
           chat=${chat} onToggleChat=${watch ? null : toggleChat}
           side=${scopes && html`<${Scopes} onClose=${toggleScopes} />`} />
         ${chat && !watch && html`<${ChatPanel} project=${project} onClose=${toggleChat} />`}

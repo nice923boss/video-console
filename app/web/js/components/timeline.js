@@ -13,7 +13,7 @@ import { setWatch, watchRefuses } from "../lib/watch.js";
 import { uploadFiles, importFiles } from "../lib/jobs-actions.js";
 import { copyItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
 import { fmtTime, newId, round, clamp, kindOfName, ACCEPT_AUDIO } from "../lib/format.js";
-import { sequenceDuration, audioLength, audioMedia, audioTrack, VOICE_TRACK, SOURCE_TRACK, musicTracks, mergeTracks } from "../lib/sequence.js";
+import { sequenceDuration, audioLength, audioMedia, audioTrack, VOICE_TRACK, SOURCE_TRACK, CAM_TRACK, musicTracks, mergeTracks } from "../lib/sequence.js";
 import { generateMissing, generateVoices } from "../lib/voice.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { decodeText, TEXT_ENCODINGS, encodingLabel, linesLabel } from "../lib/textfile.js";
@@ -699,6 +699,9 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const audio = project.audio || [];
   const voiceRows = packVoiceRows(project, audio.filter((a) => audioTrack(a) === VOICE_TRACK));
   const music = musicTracks(audio, tracks.musicOrder);
+  // The other cameras' sound (multicam-panel.js 聲音) keeps a row named for it; the rest are numbered in order.
+  const plain = music.filter((m) => m.key !== CAM_TRACK).map((m) => m.key);
+  const trackName = (key) => (key === CAM_TRACK ? "機位聲音" : `音訊 ${plain.indexOf(key) + 1}`);
   // While an upper clip hovers over the picture lane, the shots from the insert point on move back to show the room.
   const laneClips = pipGap ? clips.map((c) => (c.start >= pipGap.at - 1e-6 ? { ...c, start: c.start + pipGap.length } : c)) : clips;
   const total = sequenceDuration(clips);
@@ -766,7 +769,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     { key: "video", name: "畫面" },
     ...(hasSourceAudio(clips) ? [{ key: "source-audio", name: "原聲" }] : []),
     ...(voiceRows.length ? [{ key: "voice", name: "配音" }] : []),
-    ...music.map(({ key }, i) => ({ key, name: `音訊 ${i + 1}` })),
+    ...music.map(({ key }) => ({ key, name: trackName(key) })),
   ]);
   const { shy } = shyCtl;
 
@@ -875,7 +878,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
           // The track counts as muted when every clip on it is; the switch sets them all alike.
           const muted = items.every((a) => a.muted);
           return row(key, AUDIO_H, html`
-            ${label(roleBtn(key, "music", true), `音訊 ${i + 1}`, html`${orderBtns(i)}${soloBtn(key, "這條音軌")}<${IconButton} icon=${muted ? "volume-x" : "volume"} size=${14}
+            ${label(roleBtn(key, "music", true), trackName(key), html`${orderBtns(i)}${soloBtn(key, "這條音軌")}<${IconButton} icon=${muted ? "volume-x" : "volume"} size=${14}
               active=${muted} title=${muted ? "取消靜音" : "這條音軌靜音"}
               onClick=${() => ops(items.filter((a) => !!a.muted === muted).map((a) => ({ op: "audio.update", id: a.id, patch: { muted: !muted } })),
                 { label: muted ? "取消靜音" : "音軌靜音" })} />

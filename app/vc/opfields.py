@@ -107,6 +107,25 @@ def _audio_track(v: Any) -> str | None:
     return "voice" if v == "voice" else _opt_id(v)
 
 
+SYNC_T0 = 1e7  # clock seconds a file may start at (components of unrelated footage sit 10000 s apart)
+
+
+def clean_sync(v: Any) -> dict | None:
+    """Where a file sits on the multicam clock (multicam.py): second s of it happened at t0 + rate * s, on camera cam;
+    loud, when the 對齊機位 job measured it, is its speech level in dBFS (mcsync.level)."""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or not {"cam", "t0", "rate"} <= set(v) <= {"cam", "t0", "rate", "loud"}:
+        raise AppError("機位對齊資料格式不正確")
+    cam = _str(20)(v["cam"]).strip()
+    if not cam:
+        raise AppError("機位名稱不能空白")
+    t0 = _float(-SYNC_T0, SYNC_T0)(v["t0"])
+    _float(0.9, 1.1)(v["rate"])  # the format check; the rate keeps 7 decimals (1e-4 is 0.36 s an hour)
+    out = {"cam": cam, "t0": t0, "rate": round(max(0.9, min(1.1, float(v["rate"]))), 7)}
+    return {**out, "loud": round(_float(-120, 0)(v["loud"]), 1)} if "loud" in v else out
+
+
 def _track_order(v: Any) -> list[str]:
     """The music tracks top to bottom, by key (see audio_track); tracks it leaves out go below in time order."""
     if v is None:  # undo of the first reorder
@@ -533,7 +552,8 @@ TRACK_FIELDS = {"videoHidden": _bool, "videoMuted": _bool, "captionsHidden": _bo
                 "speechRows": _opt_row_keys,  # rows whose every clip is voice; None: the 配音 rows (duck.py)
                 "bgmRows": _row_keys,  # music tracks that dip under voice
                 "personAbove": _opt_id}  # upper track keyed presenters show above (personlayer.py); None: under all
-LAYER_FIELDS = {"name": _str(40), "hidden": _bool, "muted": _bool}
+LAYER_FIELDS = {"name": _str(40), "hidden": _bool, "muted": _bool,
+                "cam": _str(20)}  # the camera whose angle this track shows when the picture switches (multicam.py)
 CAPTION_TRACK_FIELDS = {"name": _str(40), "hidden": _bool}
 OVERLAY_FIELDS = {
     "name": _str(120),

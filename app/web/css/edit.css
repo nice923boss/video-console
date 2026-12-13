@@ -1283,6 +1283,48 @@
 .bin-empty { margin: 16px 8px; font-size: calc(12px * var(--text-scale)); text-align: center; }
 .bin-foot { padding: 6px 8px; border-top: 1px solid var(--border); font-size: calc(11px * var(--text-scale)); }
 
+/* Multicam panel left of the preview (components/multicam-panel.js): every camera at the playhead, picture and sound
+   switched apart. Its width is --cam-w on .edit-stage, dragged on .mc-split (views/edit.js). */
+
+.edit-stage.is-resizing { cursor: col-resize; user-select: none; }
+.mc-panel { display: flex; flex-direction: column; flex: none; width: var(--cam-w, 320px); min-width: 0; min-height: 0; background: var(--surface-1); }
+.mc-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--border); }
+.mc-body { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+.mc-note { margin: 0; font-size: calc(12px * var(--text-scale)); line-height: 1.6; }
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.mc-card { border-top: 3px solid var(--cam); }
+.mc-card.is-active { border-top-color: var(--cam); }
+.mc-thumb { position: relative; width: 100%; overflow: hidden; background: var(--stage-bg); cursor: pointer; }
+.mc-thumb > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.mc-cam { position: absolute; right: 6px; bottom: 6px; z-index: 2; padding: 0 6px; border-radius: 4px; background: var(--cam); color: #fff; font-size: calc(11px * var(--text-scale)); font-weight: 700; line-height: 18px; }
+.mc-badges { position: absolute; top: 6px; left: 6px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-badges > .mc-badge { position: static; }
+.mc-badge-snd { background: var(--info); }
+.mc-wait { position: absolute; left: 6px; bottom: 6px; z-index: 2; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--stage-bg) 72%, transparent); color: var(--on-media); font-size: calc(10.5px * var(--text-scale)); line-height: 17px; }
+.mc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; }
+.mc-foot > .icon-btn { width: 26px; height: 26px; }
+.mc-pair { display: inline-flex; }
+.mc-pair > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.mc-pair > .btn + .btn { margin-left: -1px; padding: 0 8px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.mc-bar { position: relative; display: grid; gap: 4px; }
+.mc-row { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 6px; }
+.mc-row-label { font-size: calc(11px * var(--text-scale)); }
+.mc-row-lane { position: relative; height: 14px; overflow: hidden; border-radius: 4px; background: var(--surface-3); cursor: pointer; }
+.mc-row-lane > i { position: absolute; top: 0; bottom: 0; box-shadow: inset -1px 0 0 var(--surface-1); }
+.mc-row-lane > i.is-cutaway { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--surface-1) 55%, transparent) 4px 7px); }
+.mc-bar-head { position: absolute; top: 0; bottom: 0; left: 36px; right: 0; pointer-events: none; }
+.mc-bar-head > b { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--accent-line); }
+.mc-unsynced { display: grid; gap: 6px; padding: 8px; border-radius: var(--r-sm); background: var(--surface-2); font-size: calc(11.5px * var(--text-scale)); }
+.mc-unsynced-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mc-unsynced-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mc-split { position: relative; display: grid; place-items: center; flex: none; width: 8px; background: var(--bg); border-left: 1px solid var(--border); border-right: 1px solid var(--border); cursor: col-resize; touch-action: none; }
+.mc-split > i { width: 3px; height: 36px; border-radius: var(--r-pill); background: var(--border-strong); transition: height var(--dur) var(--ease), background var(--dur) var(--ease); }
+.mc-split:hover > i,
+.mc-split:focus-visible > i,
+.edit-stage.is-resizing > .mc-split > i { height: 64px; background: var(--accent-line); }
+.mc-split:focus-visible { outline-offset: -2px; }
+
 /* AI assistant beside the preview (components/chat-panel.js), drawn over the player bar where a narrow player's bar overflows */
 
 .chat-panel { position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; border-left: 1px solid var(--border); background: var(--surface-1); }

@@ -274,7 +274,7 @@ function step(seconds) {
 }
 
 export function Player({ project, clips, hotkeys = true, meters = false, onToggleMeters = null, bin = false, onToggleBin = null,
-  scopes = false, onToggleScopes = null, onLayout = null, side = null, chat = false, onToggleChat = null }) {
+  multicam = false, onToggleMulticam = null, scopes = false, onToggleScopes = null, onLayout = null, side = null, chat = false, onToggleChat = null }) {
   const legacy = useStore((s) => legacySize(s.settings));
   const gradeDraft = useStore((s) => s.gradeDraft);
   const maskDraft = useStore((s) => s.maskDraft);
@@ -542,6 +542,8 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
     <div class="pl-bar">
       ${onToggleBin && html`<${IconButton} icon="images" size=${16} active=${bin} onClick=${onToggleBin}
         title=${`${bin ? "隱藏" : "顯示"}素材清單，可拖到時間軸${keyHint("edit.bin")}`} />`}
+      ${onToggleMulticam && html`<${IconButton} icon="camera" size=${16} active=${multicam} onClick=${onToggleMulticam}
+        title=${`${multicam ? "隱藏" : "顯示"}多機位：同時間其他機位的畫面，畫面與聲音各自切換${keyHint("edit.multicam")}`} />`}
       ${onLayout && html`<${IconButton} icon="panel" size=${16} onClick=${onLayout} title="工作區版面：切換或儲存面板配置" />`}
       <${IconButton} icon="skip-back" size=${17} title=${`上一個鏡頭${keyHint("edit.prevEdit")}`} disabled=${!clips.length}
         onClick=${() => jumpClip(clips, -1)} />

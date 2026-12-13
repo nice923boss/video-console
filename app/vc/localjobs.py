@@ -27,7 +27,8 @@ from .util import AppError, clamp, kind_of, new_id
 
 log = logging.getLogger("vc.localjobs")
 
-LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package", "duplicate")
+LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package", "duplicate",
+               "mcsync")
 UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
 
@@ -692,6 +693,66 @@ class LocalJobs:
 
         copy = self._store.duplicate(ctl.pid, ctl.payload.get("name") or "", on_progress=tick, cancelled=ctl.cancelled)
         return {"projectId": copy["id"], "message": f"已建立「{copy['name']}」"}
+
+    # ---------------------------------------------------------------- mcsync (對齊機位, mcsync.py)
+    def _prepare_mcsync(self, project: dict, shot_id: str | None, payload: dict) -> dict:
+        from . import mcsync
+        files = mcsync.candidates(project)
+        if len({f["cam"] for f in files}) < 2:
+            raise AppError("素材庫裡要有兩台以上攝影機、有聲音的影片（10 秒以上）才能對齊機位")
+        return {"title": f"對齊機位：{len(files)} 個檔", "lane": "local:ffmpeg", "shotId": None,
+                "payload": {"mediaIds": [f["id"] for f in files], "mainCam": mcsync.main_cam(project)}}
+
+    def _run_mcsync(self, ctl: JobControl, work: Path) -> dict:
+        from . import mcsync
+        np = mcsync._np()
+        pdir = self._store.project_dir(ctl.pid)
+        ffmpeg = self._media().require()
+        project = self._store.get(ctl.pid)
+        wanted = set(ctl.payload.get("mediaIds") or [])
+        files = [f for f in mcsync.candidates(project) if f["id"] in wanted]
+        cache = pdir / "media" / "cache" / "mcsync"
+        cache.mkdir(parents=True, exist_ok=True)
+        feats, levels = {}, {}
+        for i, f in enumerate(files):
+            ctl.check()
+            ctl.progress(0.02 + 0.6 * i / max(1, len(files)), f"讀聲音 {i + 1}/{len(files)}：{project['media'][f['id']].get('name')}")
+            item = project["media"][f["id"]]
+            spot = cache / f"{f['id']}-{Path(item['file']).stem}.npy"
+            if spot.is_file():
+                env = np.load(spot)
+            else:
+                env = mcsync.envelope(ffmpeg, item_path(pdir, mcsync.sound_source(project, item)), ctl.cancelled)
+                np.save(spot, env)
+            if len(env) >= mcsync.MIN_OVERLAP * mcsync.RATE:
+                feats[f["id"]] = mcsync.feature(env)
+                levels[f["id"]] = mcsync.level(env)
+        files = [f for f in files if f["id"] in feats]
+        todo = [(o, m) for i, o in enumerate(files) for m in files[i + 1:] if o["cam"] != m["cam"]]
+        pairs = []
+        for k, (o, m) in enumerate(todo):
+            ctl.check()
+            if k % 10 == 0:
+                ctl.progress(0.62 + 0.36 * k / max(1, len(todo)), f"比對聲音 {k + 1}/{len(todo)}")
+            hit = mcsync.match(feats[o["id"]], feats[m["id"]])
+            if hit:
+                pairs.append({"o": o["id"], "m": m["id"], **hit})
+        project = self._store.get(ctl.pid)
+        ends = [s["t0"] + s["rate"] * float(m.get("duration") or 0) for m in project["media"].values()
+                if (s := m.get("sync"))]
+        base = max(ends) + mcsync.COMPONENT_GAP if ends else 0.0
+        clocks = {mid: {**sync, "loud": levels[mid]}
+                  for mid, sync in mcsync.solve(files, pairs, ctl.payload.get("mainCam") or "", base).items()}
+        ops = [{"op": "media.update", "id": mid, "patch": {"sync": sync}} for mid, sync in clocks.items()
+               if mid in project["media"] and project["media"][mid].get("sync") != sync]
+        if ops:
+            self._store.apply(ctl.pid, ops, origin="job", label="對齊機位")
+        cams = sorted({s["cam"] for s in clocks.values()})
+        alone = [project["media"][f["id"]].get("name") for f in files if f["id"] not in clocks]
+        ctl.note(f"{len(clocks)} 個檔對上（{'、'.join(cams) or '無'}），{len(alone)} 個檔沒有其他機位同時錄到："
+                 + "、".join(str(n) for n in alone[:12]) + ("…" if len(alone) > 12 else ""))
+        return {"message": f"對齊機位完成：{len(clocks)} 個檔對上，{len(alone)} 個檔沒對上", "synced": len(clocks),
+                "alone": len(alone), "pairs": len(pairs)}
 
     def _run_package(self, ctl: JobControl, work: Path) -> dict:
         ctl.progress(0.0, "打包中")

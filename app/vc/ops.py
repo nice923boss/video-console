@@ -18,7 +18,7 @@ from .opfields import (
     ADJUST_FIELDS, AUDIO_FIELDS, CAPTION_FIELDS, CAPTION_STYLE_FIELDS, CAPTION_TRACK_FIELDS, CAST_FIELDS, LAYER_FIELDS, MARKER_FIELDS,
     MAX_CAPTION_STYLES, MAX_OPS, OVERLAY_FIELDS, SETTINGS_FIELDS, SHOT_FIELDS, STYLE_FIELDS, TAKE_FIELDS,
     TRACK_FIELDS, _bool, _clean_patch, _find, _float, _int, _review, _str, _tags, _update_item, clean_caption_style,
-    clean_shot, snap8, valid_id,
+    clean_shot, clean_sync, snap8, valid_id,
 )
 from .util import AppError
 
@@ -448,7 +448,8 @@ def _media_update(p: dict, op: dict) -> dict | None:
     fields = {"name": _str(200), "note": _str(1000), "favorite": _bool, "tags": _tags,
               "trashed": _bool,  # AU-14: a replaced voice-over in the project trash
               "p5": _p5_link,  # the p5 page and segment it was rendered from, with the text edits (p5render.py)
-              "namecard": _namecard}  # an animated name card's words and colours (namecard_job.py)
+              "namecard": _namecard,  # an animated name card's words and colours (namecard_job.py)
+              "sync": clean_sync}  # its place on the multicam clock (multicam.py)
     patch = _clean_patch(op.get("patch"), fields)
     undo = _update_item(media, op, patch, fields)
     return {"op": "media.update", "id": media["id"], **undo}

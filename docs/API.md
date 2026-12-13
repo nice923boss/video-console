@@ -59,14 +59,14 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `captions` | 字幕陣列 `{id, start, end, text, position, speaker, style, x, y, shot, title, track, pair, disabled, kt}`，時間是序列上的秒數。`kt` 是 KTV 刷字關鍵幀（6.3 節）：去掉頭尾空白後每個字開始變色的時間，加上最後一個字唱完的時間（比字數多 1 個），都是相對字幕開始的秒數，不會比前一個早；字幕樣式開了 `highlight` 且個數對得上字數時，預覽與輸出把唱到的部分刷成 `highlightColor`（外框 `highlightOutline`）。用 `caption.update` 改文字時，留下的字保留原本的關鍵幀，換掉的字平分被換掉那段的時間；只改 `start`（修剪開頭）時關鍵幀留在時間軸上的原位；整句移動時一起移動。`track` 是所在的字幕軌（`captionTracks` 的 id；沒有或指向已不存在的軌道時算在主字幕軌）。`pair` 是這句所翻譯那句字幕的 id（雙語匯入時英文指向中文），語音對齊時兩句一起移動。`disabled: true` 時保留位置，但不顯示、不輸出、不寫進 SRT。`title: true` 是標題字卡（GR-10）：照樣燒進輸出，但不寫進 SRT。`shot` 是對應的鏡頭，同一鏡頭可以對應多句。設了 `x`、`y`（拖曳過）的字幕在同時出現又互相蓋到時，輸出與預覽會依開始時間把後出現的往畫面中央方向移開 |
 | `captionTracks` | 主字幕軌以外的字幕軌 `{id, name, hidden}`。陣列順序是時間軸上由上到下的順序，主字幕軌永遠在最上面。同時出現在畫面下方的字幕，越下面的軌道越靠近畫面底邊（雙語匯入的英文軌在中文軌下面，所以英文在最下一行、中文在上一行）；畫面上方與中間的字幕相反，越上面的軌道越靠近邊緣。`hidden: true` 的軌道預覽與輸出都不顯示；主字幕軌的開關是 `tracks.captionsHidden` |
 | `cast` | 人物陣列 `{id, name, voice, speed, volume, engine, style, model, look, lookRef}`。`look`（最多 1000 字）是外觀描述：生圖、生影片時，鏡頭描述寫到這個名字（`name` 出現在描述中），就在描述後面加一行「名字：外觀」；鏡頭自己的生圖提示詞照原樣送出。`lookRef` 是外觀參考圖的版本或素材 id，只在介面上供一鍵套用成鏡頭參考圖，被刪除時清成 `null`（可復原） |
-| `audio` | 音樂、音效、配音。`track` 是所在音軌的代號：同代號的片段排在同一條音軌，沒有 `track` 的片段自成一條；`track` 為 `voice` 或帶 `captionId` 的片段在配音軌。介面拖曳與上傳會避開同軌重疊，`audio.update` 直接改 `track` 不檢查。`fixed: true` 時連動不移動它；`speed`（0.25~4）只出現在變速鏡頭分離出的原聲，時間軸長度是 `(out - in) / speed`。`denoise` 是降噪 `{on, strength, low, mid, high, sample}`：數值 0~1（預設 0.6、1、1、1），`sample` 是原始檔裡只有雜音的一段 `{from, to}`（秒，至少 0.25 秒，超過 10 秒只取前 10 秒），`null` 時還沒取樣、不降噪。`dereverb` 是去回音 `{on, strength, release, dryness, bass, body, tone}`：`body`、`tone` 是 -1~1，其餘 0~1（預設強度 0.6、release 0.3、dryness 0.5，其餘 0）。`channel` 是只播原始檔的哪一個聲道 `{stream, index}`（第幾條音訊串流、其中第幾個聲道，0~63），或 `{stream, mono: true}` 把該串流的所有聲道平均成單聲道（左右一樣大），`null` 時播第一條音訊串流混成的立體聲。`on: false` 保留設定但不處理；有取樣的降噪、去回音或指定聲道時，預覽與輸出播 `media/clean/` 裡處理好的檔（`voice-clean`）。`comp` 是壓縮器 `{on, circuit, threshold, ratio, knee, attack, release, autoRelease, makeup, autoGain, rms, link, lookahead, limiter, limiterThreshold, distortion, mix, inGain, outGain}`：缺的欄位用預設值（開啟、circuit 0、threshold −20、ratio 2、knee 0.5、attack 15、release 100、其餘關閉或 0、mix 1），數值夾在範圍內（threshold −60~0 dB、ratio 1~30、knee 0~1、attack 0~200 ms、release 5~5000 ms、makeup、inGain、outGain −30~30 dB、limiterThreshold −20~0 dB、mix 0~1），`circuit` 0~6（Platinum Digital、Studio VCA、Studio FET、Classic VCA、Vintage VCA、Vintage FET、Vintage Opto），`autoGain` 0 關、1 為 0 dB、2 為 −12 dB，`link` 是 `max` 或 `sum`，`distortion` 是 `off`、`soft`、`hard`、`clip`，其他值改回預設，型別不對或有未知欄位時回 400；`rms` 只在 circuit 0 生效。`on: true` 時輸出先把片段範圍（照 `speed`，有處理檔時用處理檔）經壓縮器算成 `media/dyn/<id>-<hash>.wav`（32 位元浮點，設定、來源檔與演算法版本沒變就沿用），再套音量、淡入淡出與避讓；預覽用同一套演算法即時處理 |
-| `overlays`、`layers` | 上層畫面與軌道。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面。`grade`（格式同鏡頭的 `grade`，含 `grade.wb`；沒有或中性時不調色）是這個片段自己的調色：預覽與輸出都只套在它自己的影片或圖片上，在縮放、裁剪、去背之前（輸出時轉成一個 3D LUT，接在色彩空間轉換之後），不影響其他軌道、字卡與 Logo，示波器量得到；`overlay.update` 可以只給 `grade` 修改，分割後兩段都保留，移回畫面軌時變成鏡頭的 `grade`，鏡頭拉上上層時也帶著自己的 `grade` |
+| `audio` | 音樂、音效、配音。`track` 是所在音軌的代號：同代號的片段排在同一條音軌，沒有 `track` 的片段自成一條；`track` 為 `voice` 或帶 `captionId` 的片段在配音軌。`track` 為 `mc_camsound` 的是多機位切換的機位聲音（時間軸顯示「機位聲音」，3.7.3 節）。介面拖曳與上傳會避開同軌重疊，`audio.update` 直接改 `track` 不檢查。`fixed: true` 時連動不移動它；`speed`（0.25~4）只出現在變速鏡頭分離出的原聲，時間軸長度是 `(out - in) / speed`。`denoise` 是降噪 `{on, strength, low, mid, high, sample}`：數值 0~1（預設 0.6、1、1、1），`sample` 是原始檔裡只有雜音的一段 `{from, to}`（秒，至少 0.25 秒，超過 10 秒只取前 10 秒），`null` 時還沒取樣、不降噪。`dereverb` 是去回音 `{on, strength, release, dryness, bass, body, tone}`：`body`、`tone` 是 -1~1，其餘 0~1（預設強度 0.6、release 0.3、dryness 0.5，其餘 0）。`channel` 是只播原始檔的哪一個聲道 `{stream, index}`（第幾條音訊串流、其中第幾個聲道，0~63），或 `{stream, mono: true}` 把該串流的所有聲道平均成單聲道（左右一樣大），`null` 時播第一條音訊串流混成的立體聲。`on: false` 保留設定但不處理；有取樣的降噪、去回音或指定聲道時，預覽與輸出播 `media/clean/` 裡處理好的檔（`voice-clean`）。`comp` 是壓縮器 `{on, circuit, threshold, ratio, knee, attack, release, autoRelease, makeup, autoGain, rms, link, lookahead, limiter, limiterThreshold, distortion, mix, inGain, outGain}`：缺的欄位用預設值（開啟、circuit 0、threshold −20、ratio 2、knee 0.5、attack 15、release 100、其餘關閉或 0、mix 1），數值夾在範圍內（threshold −60~0 dB、ratio 1~30、knee 0~1、attack 0~200 ms、release 5~5000 ms、makeup、inGain、outGain −30~30 dB、limiterThreshold −20~0 dB、mix 0~1），`circuit` 0~6（Platinum Digital、Studio VCA、Studio FET、Classic VCA、Vintage VCA、Vintage FET、Vintage Opto），`autoGain` 0 關、1 為 0 dB、2 為 −12 dB，`link` 是 `max` 或 `sum`，`distortion` 是 `off`、`soft`、`hard`、`clip`，其他值改回預設，型別不對或有未知欄位時回 400；`rms` 只在 circuit 0 生效。`on: true` 時輸出先把片段範圍（照 `speed`，有處理檔時用處理檔）經壓縮器算成 `media/dyn/<id>-<hash>.wav`（32 位元浮點，設定、來源檔與演算法版本沒變就沿用），再套音量、淡入淡出與避讓；預覽用同一套演算法即時處理 |
+| `overlays`、`layers` | 上層畫面與軌道。軌道的 `cam`（最多 20 字）標明這條是哪台攝影機的機位軌，多機位切換畫面時放在這條（3.7.3 節）。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面。`grade`（格式同鏡頭的 `grade`，含 `grade.wb`；沒有或中性時不調色）是這個片段自己的調色：預覽與輸出都只套在它自己的影片或圖片上，在縮放、裁剪、去背之前（輸出時轉成一個 3D LUT，接在色彩空間轉換之後），不影響其他軌道、字卡與 Logo，示波器量得到；`overlay.update` 可以只給 `grade` 修改，分割後兩段都保留，移回畫面軌時變成鏡頭的 `grade`，鏡頭拉上上層時也帶著自己的 `grade` |
 | `adjustments` | 調整圖層陣列 `{id, name, start, length, hidden, grade}`，時間是序列上的秒數；格式見下方 |
 | `tracks` | 軌道開關，例如 `adjustHidden: true` 隱藏整條調整圖層軌（預覽與輸出都不套用）；`musicOrder` 是音樂軌由上到下的代號（片段的 `track`，沒有 `track` 的用片段 id），沒列到的排在後面，只影響顯示 |
 | `markers` | 時間軸標記陣列 `{id, start, color, name}`，`start` 是序列秒數；color 可用 `blue`、`red`、`orange`、`yellow`、`green`、`purple` |
 | `review` | 整體的客戶意見，格式同鏡頭的 `review`；客戶寫的整體意見與已刪除鏡頭的意見放在這裡，用 `project.update` 的 `patch.review` 整組取代 |
 | `folder` | 首頁的專案資料夾代號（設定 `ui.projectFolders` 的 `{id, name}` 之一，最多 40 字），`""` 是不放資料夾；代號不在設定裡（資料夾已刪除）時顯示在最上層。用 `project.update` 的 `patch.folder` 修改 |
-| `media` | 素材庫。`tags` 是標籤陣列（每個最多 30 字、每個素材最多 20 個，重複的只留一個），用 `media.update` 的 `patch.tags` 整組取代。p5 動畫輸出的影片可以有 `p5`：`{"page", "segment", "edits": [{"file", "at", "old", "new"}]}`（4.1 節） |
+| `media` | 素材庫。`tags` 是標籤陣列（每個最多 30 字、每個素材最多 20 個，重複的只留一個），用 `media.update` 的 `patch.tags` 整組取代。p5 動畫輸出的影片可以有 `p5`：`{"page", "segment", "edits": [{"file", "at", "old", "new"}]}`（4.1 節）。`sync` 是多機位對齊 `{cam, t0, rate, loud?}`：這個檔的第 s 秒發生在時鐘的 `t0 + rate * s` 秒（`cam` 是攝影機代號，最多 20 字、不能空白，例如 A、B、C、DJI_D；`t0` 在 ±10000000 內；`rate` 0.9~1.1，修正兩台時鐘的漂移；`loud` −120~0 dB 是人聲段的響度估計，`mcAudio` 用來補音量），`null` 清除；由 `mcsync` 工作、`mcSyncFromOverlay`、`mcNudge` 寫入（3.7.3 節），防抖版本沿用原始檔的 `sync`（加上它的起點）。格式不對時回 400「機位對齊資料格式不正確」 |
 
 鏡頭常用欄位：
 
@@ -408,6 +408,36 @@ vc.auto_stabilize(pid, [sid], threshold=0.2, settings={"zoom": 3})
 vc.auto_stabilize(pid, engine="auto", gyro_folder="F:/拍攝/FX6", wait=True)  # 有原始檔的用陀螺儀
 ```
 
+#### 3.7.3 多機位
+
+同一個時間有好幾台攝影機在錄時，用素材的 `sync`（第 2 節）把每個檔排到同一條時鐘上，再用下面四個 `/edit` 指令切換畫面與聲音。畫面與聲音分開切，各自一個復原步驟。先跑一次 `mcsync` 背景工作（第 5 節）比對聲音寫入 `sync`；聲音對不上的檔用 `mcSyncFromOverlay` 或 `mcNudge` 手動對齊。
+
+| cmd | 參數 | 說明 |
+|---|---|---|
+| `mcPicture` | `t`、`mediaId`（素材 id，或 `"main"`）、`whole`（選填，`true` 整段）、`id`（選填，跟 `whole: true` 一起給：選取的機位片段 id） | 從 `t` 到下一個切換點的畫面改用這個機位；`whole: true` 時範圍是 `id` 這個機位片段（機位軌上的上層片段，或 `mc_camsound` 上的音訊片段）從頭到尾，超出鏡頭的部分不算，鏡頭取片段內離 `t` 最近的那一格；沒給 `id` 時是 `t` 前一個切換點到下一個切換點（`t` 離切換點一格內時從切換點算）。那台只錄到這段的一部分時縮到它錄到的部分，其餘不動，回傳加 `"partial": true`，`label` 註明「X 機只錄到其中 N 秒」。切換點是鏡頭頭尾與機位軌（`cam` 有值的軌道，或名稱是「B 機」「CAM B」這類的軌道）上片段的頭尾；`t` 離切換點一格內時從切換點算。放在該機位的機位軌（沒有時把同名軌道標上 `cam`，再沒有就在最上方新增「X 機」軌），先刪除或修剪這段範圍內所有機位軌片段，再加一段上層片段：素材有蓋到這段的防抖版本時用最新的那個，`volume` 0，位置、大小、調色、裁剪、旋轉、滿版沿用同一台攝影機最近的片段（沒有時置中放滿畫面），速度照兩台的時鐘速率比；跟左右同一個檔、接得上的片段直接合併。`"main"` 是刪掉這段範圍內的機位軌片段，回到鏡頭本身的畫面 |
+| `mcAudio` | `t`、`mediaId`（素材 id，或 `"main"`）、`whole`、`id`（選填，同 `mcPicture`） | 從 `t` 到下一個切換點的聲音改用這個機位；`whole: true` 的範圍同 `mcPicture`（沒給 `id` 時看聲音的切換點）。切換點是鏡頭頭尾與 `mc_camsound` 音軌（時間軸顯示「機位聲音」）上片段的頭尾。加一段音訊 `{"name": "X 機聲音", "track": "mc_camsound", "speech": true, "channel": {"stream": 0, "mono": true}, "fadeIn": 0.03, "fadeOut": 0.03}`，`speed` 照時鐘速率比（1 時不寫），音量依兩個檔的 `sync.loud` 補到跟鏡頭本身一樣大：差不到 3 dB 時用鏡頭的 `volume`；差 3 dB 以上時用壓縮器只放大不壓縮（`comp.ratio` 1、`inGain` 最多 30 dB、不夠再加 `makeup`，合計最多 60 dB，開 `limiter` 於 −1 dB）；任一邊沒有 `loud` 時只用鏡頭的 `volume`。鏡頭本身的原聲在這段範圍用 `gainKeys` 靜音（前後 `MUTE_RAMP` 漸變），切回 `"main"` 時刪掉這段的機位聲音並拿掉這些靜音關鍵幀 |
+| `mcNudge` | `mediaId`、`delta`（秒，±10 內、不為 0） | 微調一個檔的對齊：`sync.t0` 加 `delta`（正數是這台的畫面延後），原本跟下方鏡頭同步（誤差 0.5 秒內）的上層片段與機位聲音一起移動 `in`（音訊同時移 `out`），讓它們跟著新的對齊；`in` 會小於 0 的片段不動。面板的 ‹ › 一次送一格（`1 / fps`） |
+| `mcSyncFromOverlay` | `id`（上層片段 id） | 照上層影片片段現在的位置對齊它的整個檔：片段第一格跟下方鏡頭同一時刻。下方鏡頭的素材還沒有 `sync` 時一起寫一個（放在已對齊的檔之後 10000 秒）；這個檔的 `cam` 跟主機位一樣時改成加「2」。用在聲音比對不出來（例如 B 機收不到人聲）、但已經手動對準過的片段 |
+
+限制（違反時回 400 與中文說明）：
+
+- `t` 要落在鏡頭上，鏡頭的素材要有 `sync`（「這個鏡頭的素材還沒對齊機位：先在多機位面板按「對齊機位」」）；`t` 在鏡頭最後一個切換點時回「播放頭在鏡頭結尾，請往前移再切換」。
+- `mediaId` 的素材要有 `sync`；選到鏡頭本身的檔時回「這是鏡頭本身的素材，請選「主機位」」；那台在 `t` 沒有畫面、剩不到 0.1 秒、或時鐘速率比不在 0.25~4 時回錯誤。範圍會縮到那台的檔結束為止。
+- 已經是同一個機位（同一個檔、同一個位置）時回「這段畫面已經是 X 機」「這段聲音已經是 X 機」；`"main"` 但範圍內沒有機位片段時回「這段畫面已經是主機位」「這段聲音已經是主機位」。
+- `whole`：要是 `true` 或 `false`；那台在這段錄到不到 0.1 秒時回「X 機在這段沒有錄到」。`id` 只能跟 `whole: true` 一起給，而且要是機位軌上的片段或 `mc_camsound` 上的片段，否則回「選取的不是機位片段…」。
+- `mcAudio`：原聲已分離的鏡頭不能切（先還原原聲）；選到沒有聲音的檔回「X 機這個檔沒有聲音」。
+- `mcSyncFromOverlay`：只能用影片片段，下方要有影片鏡頭、不能是同一個檔，片段速度跟鏡頭差超過 2% 時不行。
+- 切換用的上層片段與 `mc_camsound` 片段都是一般片段，可以照常修剪、刪除、調整；拖離同步位置後，`mcNudge` 就不會帶著它移動。
+
+```python
+vc.wait(vc.job("mcsync", pid)["id"])                       # 比對聲音，寫入 sync
+vc.edit(pid, "mcPicture", t=82.0, mediaId=cam_c)            # 畫面切到 C 機
+vc.edit(pid, "mcPicture", t=82.0, mediaId=cam_b, whole=True, id=clip_c)  # 選取的 C 機片段整段換成 B 機
+vc.edit(pid, "mcAudio", t=82.0, mediaId=cam_b)              # 聲音用 B 機
+vc.edit(pid, "mcAudio", t=82.0, mediaId="main")             # 聲音切回鏡頭本身
+vc.edit(pid, "mcNudge", mediaId=cam_b, delta=1 / 29.97)     # B 機延後一格
+```
+
 ### 3.8 畫面分析與自動白平衡、曝光
 
 `POST /api/projects/{pid}/analyze` 量一格畫面，不改專案：
@@ -549,6 +579,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `upscale`、`upscalevideo` | 放大 | 需要 video2x |
 | `kenburns` | 圖片推拉 | |
 | `lastframe` | 擷取一格畫面成圖片 | `{"source", "target", "targetShot", "at"}`：`at` 是原始影片秒數（不給時取最後一格）；`target` 是 `next`（下一個鏡頭，預設）、`self`（本鏡頭）或 `shot`（`targetShot` 指定的鏡頭，定格用）。上方影片定格用 `{"overlay", "source", "t", "at"}`：`overlay` 是片段 id，`source` 是素材 id，`at` 是素材秒數，`t` 是時間軸秒數；完成時才套用定格，片段在這期間被刪掉、移走或後面沒有空位時工作失敗，專案不變 |
+| `mcsync` | 對齊機位（3.7.3 節）：比對素材庫裡每支有聲音、10 秒以上、沒有防抖、沒丟進垃圾桶的影片（響度包絡互相關，不同攝影機兩兩比），把同時間錄的檔寫進 `sync`（一個復原步驟「對齊機位」）。攝影機代號從檔名取（`CAM_B_...` 是 B，`C1312` 是 C），少於兩台時回 400。聲音接得起來的檔算一組，每組以組裡已經有 `sync` 的檔為準（它不動），沒有時以最多鏡頭用的那台（主機位）為準，再排到已對齊的檔之後 10000 秒；跟其他檔都沒有重疊聲音的檔不寫。響度包絡存在 `media/cache/mcsync/` 重用 | `{}`，不需要 `shotId`；`result` 是 `{"message", "synced": 對上的檔數, "alone": 沒對上的檔數, "pairs": 比對成功的組數}`，`notes` 列出沒對上的檔名 |
 | `reverse` | 產生倒放影片，完成後換上並鏡像修剪範圍 | `{"source": 版本 id}`，不給時用鏡頭使用中的影片 |
 | `erase` | 擦除框逐格擦除（LaMa），完成後換上「擦除」版本 | `{"source": 版本 id, "from", "to"}`：原始影片的秒數範圍（夾在影片長度內，至少 0.1 秒），`source` 不給時用鏡頭使用中的影片，鏡頭要正在播這段影片；送出當下的擦除框與輸出尺寸記進工作。通常由剪輯指令 `erase` 送出。逐格擦除在另一個裝好 simple-lama-inpainting 與 CUDA 版 torch 的 Python 裡跑（`erase_worker.py`）：環境變數 `VC_LAMA_PYTHON` 指定，否則依序試 APP 自己的 Python、`py -0p` 列出的、PATH 上的 `python`，找到後記住；都不行時工作失敗，訊息列出試過哪些。做好的版本 `parent` 是原始影片，`source` 是 `{"backend": "local", "tool": "erase", "from", "start", "end", "boxes", "frame"}`：`start`、`end` 是在原始影片的範圍，`boxes` 是做的時候的擦除框（追蹤路徑換成版本的秒數），`frame` 是當時的 `[寬, 高, 縮放方式]`。工作期間鏡頭換了版本、修剪超出範圍、改了擦除框或輸出尺寸時，做好的只加進版本，不換上 |
 | `p5render` | 用改過的文字重算 p5 動畫，完成後換上（4.1 節） | `{"media", "texts": [{"at", "text"}]}`，不需要 `shotId` |
@@ -748,7 +779,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/soundvault/assets` | 搜尋 SoundVault（第 4 節） |
 | GET | `/api/soundvault/assets/{id}/file` | 播放 SoundVault 音檔（第 4 節） |
 | GET | `/api/soundvault/health` | SoundVault 是否開著（第 4 節） |
-| POST | `/api/projects/{pid}/preview-files` | 製作低解析度預覽檔 `{"scale": 2}`（2 或 4）：在背景轉檔還沒有預覽檔的影片，回 `{"pending": 還要製作的數量}`；每完成一支就寫進版本或素材的 `preview2`／`preview4`（專案變更事件） |
+| POST | `/api/projects/{pid}/preview-files` | 製作低解析度預覽檔 `{"scale": 2}`（2 或 4）：在背景轉檔還沒有預覽檔的影片（播放中的鏡頭版本與上層片段；`mediaIds` 可再指定素材 id 清單，最多 200 個，多機位面板用它要機位小畫面的 1/4 預覽檔），回 `{"pending": 還要製作的數量}`；每完成一支就寫進版本或素材的 `preview2`／`preview4`（專案變更事件） |
 | POST | `/api/projects/{pid}/audio-files` | 製作預覽聲音檔：在背景把預覽會播放、還沒有聲音檔的影片與音訊轉成 WAV，回 `{"pending": 還要製作的數量}`；每完成一個就寫進版本或素材的 `previewAudio`（專案變更事件）。變速播放的片段另做該速度的檔，寫進 `previewAudioSpeeds`，同時移除已沒有片段使用的速度 |
 | GET | `/api/projects/{pid}/media/{mid}/p5` | p5 動畫的文字與連結（4.1 節） |
 | POST | `/api/projects/{pid}/media/{mid}/p5/link` | 連結或取消連結 p5 頁面（4.1 節） |
