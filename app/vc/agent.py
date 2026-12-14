@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import agentlook as look
-from . import autocolor, edits, projdocs
+from . import autocolor, camcolor, edits, projdocs
 from .bilingual import MAX_TEXT
 from .export import active_adjustments
 from .sequence import build_sequence, total_duration, video_take
@@ -34,6 +34,8 @@ MAX_HISTORY = 20  # messages of earlier turns sent back to the model
 MAX_MESSAGE = 4000  # characters per message
 MAX_RESULT = 12_000  # characters of one tool result the model sees
 MAX_ROWS = 200  # clips / items / captions one read returns
+CAMCOLOR_WIDTH = 960  # a camcolor comparison picture (three frames side by side) is sent at its own width
+CAMCOLOR_PAGE = 30  # clips one camera_color_report returns (about 300 characters each)
 PREVIEW = 1500  # characters of an attachment shown to the model up front
 LABEL = "AI 助理："  # undo label prefix of the steps apply_ops makes
 CHAT_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -70,6 +72,12 @@ caption: one caption.update of that whole caption, no split or trim.
 To look before changing, analyze_picture. Shaky footage: auto_stabilize measures each video shot and stabilizes \
 the shaky ones; one shot by hand: edit stabilize, settings tune it (smoothing higher is steadier, tripod true \
 locks the frame).
+- A second camera's colour against the main camera (an upper-track camera looks warmer, cooler or greener \
+than the shots under it): match_camera_color measures and fits the values in a background job; never work the \
+numbers out yourself. When it is done, camera_color_report: say which clips you would apply and which not and why \
+(not comparable, residual not smaller, stale), looking at a few pictures when you can see them (does the clip show \
+what the main camera shows? is the proposed column closer to the main column?). apply_camera_color only the clips \
+the user agreed to; the user can also open the result in the app (the clip's 多機位色調 button) and tick them there.
 - Playback speed: shot.update patch speed, no split. An upper-track video clip (timeline type overlay): \
 overlay.update {"id", "patch": {"speed", "length"}}, speed 0.25 to 4 (pictures have none); its length is in \
 timeline seconds, so keep the same footage with length = length * old speed / new speed. \
@@ -81,7 +89,7 @@ A shot's freeze still is 5 seconds unless the freeze edit gets length (seconds).
 When the user attached a file, call it without text. english "double" keeps two English lines, "single" joins \
 them into one. align true then times the captions to the speech in the clips.
 - align_lyrics makes KTV lyric captions: it times the song's lyrics, one sung line per row, to the singing on the timeline and puts them on the 歌詞上 and 歌詞下 rows with a blue wipe, replacing what those rows had. The song must already be on the timeline, with picture (a video or a background image) lasting until the song ends. When the user attached the lyrics or mentioned the document, call it with doc (or without text for an attachment); lyrics typed in the message go in text unchanged, every line in order. Section tags such as [Chorus] and lines starting with # are left out. Lines it could not hear come back switched off: tell the user which ones to check.
-- transcribe, align_captions, align_lyrics and some edits start background jobs that take minutes. Start them, tell the user \
+- transcribe, align_captions, align_lyrics, match_camera_color and some edits start background jobs that take minutes. Start them, tell the user \
 the job was started and that the result appears when it finishes, with a notice from the app; you are not told when \
 it finishes, so do not promise to report back, and do not poll job_status in a loop.
 - Seeing the picture: view_frame shows the shot on the timeline at a time through its colour grade and the \
@@ -185,6 +193,29 @@ TOOLS = [
           {"ids": {"type": "array", "items": STR}, "overlays": {"type": "array", "items": STR},
            "threshold": NUM, "maxZoom": NUM, "dryRun": {"type": "boolean"}, "settings": {"type": "object"},
            "engine": {"type": "string", "enum": ["vidstab", "gyro", "auto"]}, "gyroFolder": STR}),
+    _tool("match_camera_color", "Start a background job (對齊主機位色調) that measures upper-track video clips "
+          "(a second camera cut over the main one) against the main-track shot under them at the same moments and "
+          "fits each one's white balance (temp/tint) and grass saturation to the main camera. Nothing changes "
+          "until apply_camera_color. overlays: upper-track clip ids; expand: none (only those), file (every clip "
+          "of their files, the default) or camera (every clip of their cameras). mask: neutral (white and grey "
+          "things, default) or mid (every midtone, for a scene with nothing grey). sat false leaves saturation. "
+          "refitHand true also refits clips whose colour was set by hand or an earlier match.",
+          {"overlays": {"type": "array", "items": STR},
+           "expand": {"type": "string", "enum": ["none", "file", "camera"]},
+           "mask": {"type": "string", "enum": ["neutral", "mid"]}, "sat": {"type": "boolean"},
+           "refitHand": {"type": "boolean"}}, ("overlays",)),
+    _tool("camera_color_report", "Read a match_camera_color job's result: per file the fitted values and per clip "
+          "status (fit: measured; file / camera: the file's or camera's value, the clip itself not comparable; set: "
+          "kept, set earlier; skip: not advised), reason, was and set (temp, tint, sat), now and after (a*/b* "
+          "distance to the main camera, under tol is matched), detail (how much finer the clip's picture is than "
+          "the main one's; far from 1 means a close-up against a wide shot), check (advised), applied, stale (its "
+          "colour changed after the measurement: measure again). look: up to 4 clip ids whose comparison pictures "
+          "come in the next message, one row per sample, columns now | proposed | main camera. 30 clips a page; "
+          "offset is the result's next.",
+          {"job": STR, "look": {"type": "array", "items": STR}, "offset": {"type": "integer"}}, ("job",)),
+    _tool("apply_camera_color", "Write the proposed colour of the listed clips of a camera_color_report as one "
+          "undo step. Only after the user agreed to these clips; a clip changed since the measurement is skipped.",
+          {"job": STR, "ids": {"type": "array", "items": STR}}, ("job", "ids")),
     _tool("import_bilingual", "Import a Chinese/English parallel text as captions on two rows (中文 above, English "
           "below), one after another from start. text: omit to use the user's attachment or the one document they "
           "mentioned; doc: a project document's name. replace: clear those two rows first. align: then queue "
@@ -584,6 +615,69 @@ class Agent:
         shots = [{k: r[k] for k in ("id", "overlay", "decision", "jitter", "zoom", "reason") if k in r}
                  for r in out["shots"][:MAX_ROWS]]
         return {"changed": out.get("changed"), "shots": shots, "jobs": [j["id"] for j in out.get("jobs") or []]}
+
+    def _t_match_camera_color(self, turn: _Turn, args: dict) -> dict:
+        payload = {"overlays": args.get("overlays"), "expand": args.get("expand") or "file",
+                   **{k: args[k] for k in ("mask", "sat", "refitHand") if k in args}}
+        job = self._app.jobs.submit("camcolor", turn.pid, None, payload)
+        return {"job": {k: job.get(k) for k in ("id", "kind", "title", "status")}}
+
+    def _camcolor_job(self, turn: _Turn, job_id: str) -> dict | None:
+        """The job's state while it has not finished (None once done or cleared from the list)."""
+        try:
+            job = self._app.jobs.get(job_id)
+        except AppError:
+            return None
+        if job.get("pid") != turn.pid or job.get("kind") != "camcolor":
+            raise AppError("這個工作不是這個專案的色調比對")
+        if job.get("status") == "done":
+            return None
+        return {k: job.get(k) for k in ("id", "status", "progress", "message", "error")}
+
+    def _t_camera_color_report(self, turn: _Turn, args: dict) -> dict:
+        job_id = str(args.get("job") or "")
+        waiting = self._camcolor_job(turn, job_id)
+        if waiting:
+            return {"job": waiting, "note": "The job has not finished; its result can be read once it is done."}
+        look_ids = [str(i) for i in args.get("look") or []][:4]
+        project_dir = self._app.store.project_dir(turn.pid)
+        report = camcolor.load_report(project_dir, job_id)
+        pictures = {c["id"]: c.get("image") for f in report["files"] for c in f["clips"]}
+        missing = [i for i in look_ids if not pictures.get(i)]
+        if missing:
+            raise AppError(f"這些片段沒有比對圖：{'、'.join(missing)}")
+        if look_ids:
+            self._can_see(turn, len(look_ids))
+        out = camcolor.public(report, self._app.store.get(turn.pid))
+        keep = ("id", "start", "length", "status", "reason", "check", "detail", "was", "set", "now", "after",
+                "applied", "stale")
+        offset = max(0, int(_num(args.get("offset"), 0)))
+        flat = [(n, c) for n, f in enumerate(out["files"]) for c in f["clips"]]
+        page = flat[offset:offset + CAMCOLOR_PAGE]
+        files = [{**{k: f.get(k) for k in ("name", "camera", "source", "temp", "tint", "sat", "now", "after",
+                                             "grassNow", "grassAfter")},
+                  "clips": [{k: c[k] for k in keep if c.get(k) is not None} for m, c in page if m == n]}
+                 for n, f in enumerate(out["files"])]
+        cache = project_dir / "media" / "cache"
+        for clip_id in look_ids:
+            src = camcolor.report_dir(project_dir, job_id) / pictures[clip_id]
+            url = projdocs.jpeg_url(self._app.media(), src, cache, width=CAMCOLOR_WIDTH)
+            self._show(turn, f"clip {clip_id}: rows are samples, columns now | proposed | main camera", url)
+        more = offset + CAMCOLOR_PAGE < len(flat)
+        return {"tol": out.get("tol"), "summary": out.get("summary"), "files": files,
+                **({"next": offset + CAMCOLOR_PAGE} if more else {}),
+                **({"note": "The pictures follow in the next message, in the order of look."} if look_ids else {})}
+
+    def _t_apply_camera_color(self, turn: _Turn, args: dict) -> dict:
+        job_id = str(args.get("job") or "")
+        if self._camcolor_job(turn, job_id):
+            raise AppError("這次色調比對還沒完成")
+        label = LABEL + "對齊主機位色調"
+        out = self._route("POST", f"/api/projects/{turn.pid}/cam-color/{job_id}/apply",
+                          {"ids": args.get("ids"), "label": label})
+        if out.get("changed"):
+            turn.made.append(label)
+        return {"changed": out.get("changed"), "applied": out["applied"], "skipped": out["skipped"]}
 
     def _t_import_bilingual(self, turn: _Turn, args: dict) -> dict:
         body = {k: v for k, v in args.items() if k != "doc"}

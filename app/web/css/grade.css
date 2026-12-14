@@ -169,3 +169,23 @@
 .tf-num:has(.num-suffix) .num-input { padding-right: 26px; }
 .tf-num .num-suffix { right: 6px; }
 .tf-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+/* Matching a camera's colour to the main camera (dialogs/cam-color-dialog.js) */
+.ccm-sum { font-size: calc(12.5px * var(--text-scale)); }
+.ccm-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; min-height: 0; }
+.ccm-list { max-height: 62vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r-input); background: var(--surface-2); }
+.ccm-file + .ccm-file { border-top: 1px solid var(--border-strong); }
+.ccm-fhead { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; background: var(--surface-3); font-size: calc(12.5px * var(--text-scale)); }
+.ccm-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); font-size: calc(12.5px * var(--text-scale)); cursor: pointer; }
+.ccm-row:hover { background: color-mix(in srgb, var(--surface-2), var(--text) 5%); }
+.ccm-row.is-active { background: color-mix(in srgb, var(--surface-2), var(--accent-line) 18%); }
+.ccm-row.is-stale .ccm-what, .ccm-row.is-stale .ccm-err { opacity: .6; }
+.ccm-t { flex: none; width: 52px; }
+.ccm-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ccm-err { flex: none; white-space: nowrap; }
+.ccm-view { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ccm-view img { width: 100%; height: auto; border-radius: var(--r-input); background: #000; }
+.ccm-cols { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; font-size: calc(12px * var(--text-scale)); }
+.ccm-vfoot { gap: 8px; font-size: calc(12px * var(--text-scale)); }
+.ccm-empty { margin: auto; padding: 40px 12px; text-align: center; }
+.ccm-wait { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }

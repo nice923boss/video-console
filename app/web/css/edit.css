@@ -480,6 +480,8 @@
 
 /* Disabled clips stay on the timeline, faded; keyframes show as diamonds along the clip's bottom edge */
 :is(.tl-clip, .tl-cap, .tl-audio, .tl-pip).is-off { opacity: .4; filter: grayscale(1); }
+/* edit.cut: marked until the paste moves it */
+:is(.tl-clip, .tl-cap, .tl-audio, .tl-pip, .tl-adj).is-cut { opacity: .35; outline: 2px dashed var(--text); outline-offset: -2px; }
 .tl-keys { position: absolute; left: 0; right: 0; bottom: 1px; z-index: 3; height: 9px; pointer-events: none; }
 .tl-key { position: absolute; top: 1px; width: 7px; height: 7px; margin-left: -3.5px; background: var(--accent); box-shadow: 0 0 0 1px var(--stage-bg); transform: rotate(45deg); }
 
@@ -1068,8 +1070,6 @@
 .src-info > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .src-info > .mono { font-size: calc(11.5px * var(--text-scale)); }
 /* An upper-track clip's rotation (slider and exact field) and its four crop sides. */
-.ov-rot { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; align-items: center; }
-.ov-crop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }
 
 /* Content tab (insp-content.js) */
 

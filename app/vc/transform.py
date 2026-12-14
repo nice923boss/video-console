@@ -125,19 +125,22 @@ def _upright(quad: list[tuple[float, float]]) -> tuple[float, float, float, floa
     return x0, y0, x1, y3
 
 
-def _place_upright(rect: tuple[float, float, float, float], w: int, h: int, fill: str) -> list[str] | None:
-    """crop, scale and pad that lay the w x h picture on rect, as perspective would, for a fraction of its cost
-    (perspective resamples every frame pixel through the homography: about a third of a 4K shot's filtering).
-    Only the part of the picture that lands in the frame is scaled. Sizes and offsets are even (yuv420p), so the
-    picture may sit up to a pixel off the exact rect. Rounding them can make the scale uneven, which scale records
-    as a non-square SAR that concat refuses, so the SAR is reset. None when no part of it lands in the frame."""
+def _place_upright(rect: tuple[float, float, float, float], w: int, h: int, fill: str,
+                   pw: int = 0, ph: int = 0) -> list[str] | None:
+    """crop, scale and pad that lay the picture (pw x ph, the frame's w x h unless given) on rect of the w x h
+    frame, as perspective would, for a fraction of its cost (perspective resamples every frame pixel through the
+    homography: about a third of a 4K shot's filtering). Only the part of the picture that lands in the frame is
+    scaled. Sizes and offsets are even (yuv420p), so the picture may sit up to a pixel off the exact rect. Rounding
+    them can make the scale uneven, which scale records as a non-square SAR that concat refuses, so the SAR is
+    reset. None when no part of it lands in the frame."""
+    pw, ph = pw or w, ph or h
     left, top, right, bottom = rect
-    sx, sy = (right - left) / w, (bottom - top) / h
+    sx, sy = (right - left) / pw, (bottom - top) / ph
     # the source pixels that land in the frame, widened to even ones (yuv420p crops in pairs)
     u0 = max(0, math.floor((max(0.0, left) - left) / sx / 2) * 2)
-    u1 = min(w, math.ceil((min(w, right) - left) / sx / 2) * 2)
+    u1 = min(pw, math.ceil((min(w, right) - left) / sx / 2) * 2)
     v0 = max(0, math.floor((max(0.0, top) - top) / sy / 2) * 2)
-    v1 = min(h, math.ceil((min(h, bottom) - top) / sy / 2) * 2)
+    v1 = min(ph, math.ceil((min(h, bottom) - top) / sy / 2) * 2)
     if u1 - u0 < 2 or v1 - v0 < 2:
         return None
     sw, sh = max(2, _even((u1 - u0) * sx)), max(2, _even((v1 - v0) * sy))
@@ -147,7 +150,7 @@ def _place_upright(rect: tuple[float, float, float, float], w: int, h: int, fill
     if vw < 2 or vh < 2:
         return None
     parts = []
-    if (u0, v0, u1, v1) != (0, 0, w, h):
+    if (u0, v0, u1, v1) != (0, 0, pw, ph):
         parts.append(f"crop={u1 - u0}:{v1 - v0}:{u0}:{v0}")
     if (sw, sh) != (u1 - u0, v1 - v0):
         parts.append(f"scale={sw}:{sh}:flags=lanczos,setsar=1")
@@ -158,8 +161,36 @@ def _place_upright(rect: tuple[float, float, float, float], w: int, h: int, fill
     return parts
 
 
-def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False) -> str:
+def enlargement(t: dict | None, w: int, h: int) -> float:
+    """How many times the frame a transform that only moves and scales draws the picture (the larger of its two
+    factors), 1 when it does not enlarge it, or turns or distorts it (perspective needs a frame-sized picture)."""
+    if is_identity(t):
+        return 1.0
+    rect = _upright(frame_quad(t, w, h))
+    return max(1.0, (rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h) if rect else 1.0
+
+
+def reframe_size(shot: dict, take: dict | None, fit: str, w: int, h: int) -> tuple[int, int]:
+    """The size export.py fits a visible shot at before its transform: the frame's, or, when the transform only
+    moves and enlarges it (a reframe, 二次構圖), up to that many times larger as far as the file has the pixels, so
+    the transform crops the file's detail straight to the frame instead of blowing up a frame-sized picture (a 4K
+    shot reframed 1.5x in a 1080p project). Not for a keyed shot or one over a backdrop: those lay a frame-sized
+    picture over another one."""
+    tw, th = int((take or {}).get("width") or 0), int((take or {}).get("height") or 0)
+    if not tw or not th or (shot.get("chroma") or {}).get("on") or shot.get("backdrop"):
+        return w, h
+    # file pixels per frame pixel once fitted: a contained picture spans the frame on its longer side
+    detail = (min if fit == "cover" else max)(tw / w, th / h)
+    k = min(enlargement(shot.get("transform"), w, h), detail)
+    return (w, h) if k < 1.01 else (_even(w * k), _even(h * k))
+
+
+def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False,
+                     picture: tuple[int, int] | None = None) -> str:
     """ffmpeg filters for a cleaned transform on a w x h yuv420p (tv range) clip; "" when it changes nothing.
+
+    picture: the clip's size when it is a sharper copy of the fitted frame (export.py fits a reframed shot larger,
+    see enlargement); the filters still give a w x h frame, cropping the larger picture straight to it.
 
     The picture is trimmed to black. Moved and scaled only, it is cropped, scaled with lanczos and padded to its
     place (_place_upright). Otherwise it is shrunk with lanczos first when it ends up smaller (perspective samples
@@ -169,24 +200,26 @@ def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False) -> str
     opacity scales the alpha, so the backdrop shows through."""
     if is_identity(t):
         return ""
+    pw, ph = picture or (w, h)
     fill = "black@0" if alpha else "black"
     parts = []
     c = t["crop"]
-    left, right, top, bottom = (_even(c["l"] * w), _even(c["r"] * w), _even(c["t"] * h), _even(c["b"] * h))
+    left, right, top, bottom = (_even(c["l"] * pw), _even(c["r"] * pw), _even(c["t"] * ph), _even(c["b"] * ph))
     if left or right or top or bottom:
-        parts.append(f"crop={w - left - right}:{h - top - bottom}:{left}:{top},pad={w}:{h}:{left}:{top}:color={fill}")
+        parts.append(f"crop={pw - left - right}:{ph - top - bottom}:{left}:{top},"
+                     f"pad={pw}:{ph}:{left}:{top}:color={fill}")
     quad = frame_quad(t, w, h)
     base = [(0, 0), (w, 0), (w, h), (0, h)]
     moved = any(abs(q[0] - b[0]) > 1e-3 or abs(q[1] - b[1]) > 1e-3 for q, b in zip(quad, base))
     rect = _upright(quad) if moved else None
-    placed = _place_upright(rect, w, h, fill) if rect else None
+    placed = _place_upright(rect, w, h, fill, pw, ph) if rect else None
     if placed is not None:
         parts.extend(placed)
     elif moved:
         fx = min(1.0, max(math.dist(quad[0], quad[1]), math.dist(quad[3], quad[2])) / w)
         fy = min(1.0, max(math.dist(quad[0], quad[3]), math.dist(quad[1], quad[2])) / h)
         sw, sh = max(2, _even(w * fx)), max(2, _even(h * fy))
-        if (sw, sh) != (w, h):
+        if (sw, sh) != (pw, ph):
             parts.append(f"scale={sw}:{sh}:flags=lanczos,setsar=1")
         parts.append(f"pad={w + 2 * PAD}:{h + 2 * PAD}:{PAD}:{PAD}:color={fill}")
         m = homography(quad)
@@ -195,6 +228,8 @@ def transform_filter(t: dict | None, w: int, h: int, alpha: bool = False) -> str
         pts = [apply(m, lo_u, lo_v), apply(m, hi_u, lo_v), apply(m, lo_u, hi_v), apply(m, hi_u, hi_v)]
         coords = ":".join(f"x{i}={x + PAD:.3f}:y{i}={y + PAD:.3f}" for i, (x, y) in enumerate(pts))
         parts.append(f"perspective={coords}:sense=destination,crop={w}:{h}:{PAD}:{PAD}")
+    elif (pw, ph) != (w, h):
+        parts.append(f"scale={w}:{h}:flags=lanczos,setsar=1")
     o = t["opacity"]
     if o < 1 and alpha:
         parts.append(f"lutyuv=a=val*{o:.4f}")

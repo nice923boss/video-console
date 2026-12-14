@@ -6,7 +6,7 @@ import { getState, setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { keyLabel } from "../lib/keymap.js";
 import { rippleOps } from "../lib/ripple.js";
-import { copyItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
+import { copyItem, cutItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
 import { splitAtPlayhead, closeSlideGap } from "./tl-edit.js";
 import { slideGapLayer } from "../lib/slide-gap.js";
 import {
@@ -154,6 +154,7 @@ function clipItems(data, sel, cur) {
   const count = group.length > 1 ? `（${group.length} 個）` : "";
   return [
     { header: NAMES[sel.type] },
+    { label: "剪下", icon: "scissors", hint: keyLabel("edit.cut"), onClick: run(cutItem) },
     { label: "複製", icon: "copy", hint: keyLabel("edit.copy"), onClick: run(copyItem) },
     { label: "在播放頭貼上", icon: "clipboard", hint: keyLabel("edit.paste"), onClick: () => pasteItem(data().project, data().clips) },
     ...(sel.type === "shot" || sel.type === "audio" || sel.type === "overlay" ? [

@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from . import erase, gyro, logcolor, p5src
+from . import erase, gyro, logcolor, originals, p5src
 from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
@@ -28,7 +28,7 @@ from .util import AppError, clamp, kind_of, new_id
 log = logging.getLogger("vc.localjobs")
 
 LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest", "export", "package", "duplicate",
-               "mcsync")
+               "mcsync", "camcolor")
 UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
 
@@ -186,7 +186,9 @@ class LocalJobs:
         media.require()
         out = work / "frame.png"
         ctl.progress(0.2, "擷取畫面")
-        if p.get("at") is None:
+        if originals.grab(media, pdir, item, p.get("at"), out):
+            pass  # from the camera original the import kept
+        elif p.get("at") is None:
             media.last_frame(src, out)
         else:
             media.frame_at(src, p["at"], out, ALPHA_DECODERS.get(item.get("alphaCodec") or "") if p.get("overlay") else None)
@@ -234,10 +236,11 @@ class LocalJobs:
         item = find_item(project, p["source"])
         if not item:
             raise AppError("來源影片已被刪除", 410)
-        src = item_path(pdir, item)
         media = self._media()
         media.require()
         out = work / "reverse.mp4"
+        src, _ = originals.master_copy(media, pdir, item, work, 0.0, float(item["duration"]), ctl.cancelled,
+                                       lambda f: ctl.progress(0.02 + f * 0.3, "讀取原檔"))
         media.reverse(src, out, float(item["duration"]), bool(item.get("hasAudio")), cancelled=ctl.cancelled,
                       on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "倒放影片"))
         ctl.check()
@@ -310,7 +313,9 @@ class LocalJobs:
             start = self._gyro_stabilize(ctl, work, media, project, item, p, out)
             source = {**source, "start": start, "original": p["original"]}
         else:
-            zoom = media.stabilize(item_path(pdir, item), out, start, end - start, bool(item.get("hasAudio")),
+            src, at = originals.master_copy(media, pdir, item, work, start, end - start, ctl.cancelled,
+                                            lambda f: ctl.progress(0.02 + f * 0.3, "讀取原檔"))
+            zoom = media.stabilize(src, out, at, end - start, bool(item.get("hasAudio")),
                                    cancelled=ctl.cancelled, on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "防抖"),
                                    settings=settings)
             if zoom is not None:
@@ -523,7 +528,10 @@ class LocalJobs:
                         clip["track"] = track
                     ops.append({"op": "audio.add", "item": clip})
                 project = self._store.get(ctl.pid) if p.get("layer") else None
-                if project and any(x.get("id") == p["layer"] for x in project.get("layers", [])):
+                if project:
+                    # the empty track it was dropped on may have gone meanwhile (emptytracks.py): put it back on top
+                    if not any(x.get("id") == p["layer"] for x in project.get("layers", [])):
+                        ops.append({"op": "layer.add", "layer": {"id": p["layer"]}})
                     frame = project["settings"]
                     ops.append({"op": "overlay.add", "item": new_overlay(new_id("o"), item, p["layer"],
                                                                         p.get("start", 0.0), frame["width"],
@@ -753,6 +761,36 @@ class LocalJobs:
                  + "、".join(str(n) for n in alone[:12]) + ("…" if len(alone) > 12 else ""))
         return {"message": f"對齊機位完成：{len(clocks)} 個檔對上，{len(alone)} 個檔沒對上", "synced": len(clocks),
                 "alone": len(alone), "pairs": len(pairs)}
+
+    # ---------------------------------------------------------------- camcolor (對齊主機位色調, camcolor.py)
+    def _prepare_camcolor(self, project: dict, shot_id: str | None, payload: dict) -> dict:
+        from . import camcolor
+        camcolor._np()
+        expand = payload.get("expand") or "none"
+        clips = camcolor.pick_clips(project, payload.get("overlays"), expand)
+        opts = camcolor.clean_options(payload)
+        files = {camcolor.root_item(project, o["mediaId"]).get("id") for o in clips}
+        return {"title": f"對齊主機位色調：{len(clips)} 段（{len(files)} 個檔）", "lane": "local:ffmpeg", "shotId": None,
+                "payload": {"overlays": [o["id"] for o in clips], "expand": expand, **opts}}
+
+    def _run_camcolor(self, ctl: JobControl, work: Path) -> dict:
+        from . import camcolor
+        pdir = self._store.project_dir(ctl.pid)
+        ffmpeg = self._media().require()
+        project = self._store.get(ctl.pid)
+        wanted = set(ctl.payload.get("overlays") or [])
+        clips = sorted((o for o in camcolor.video_overlays(project) if o["id"] in wanted), key=lambda o: o["start"])
+        if not clips:
+            raise AppError("要比對的片段都已刪除或停用")
+        out = camcolor.report_dir(pdir, ctl.id)
+        camcolor.prune(pdir, ctl.id)
+        ctl.progress(0.02, f"準備比對 {len(clips)} 段")
+        report = camcolor.measure(project, pdir, ffmpeg, clips, camcolor.clean_options(ctl.payload), out,
+                                  ctl.progress, ctl.check)
+        s = report["summary"]
+        return {"message": (f"色調比對完成：{s['clips']} 段，建議套用 {s['checked']} 段，不建議 {s['skip']} 段，"
+                            f"已調過保留 {s['set']} 段（還沒寫入，請在對話框確認套用）"),
+                "report": ctl.id, **{k: s[k] for k in ("clips", "checked", "skip", "set")}}
 
     def _run_package(self, ctl: JobControl, work: Path) -> dict:
         ctl.progress(0.0, "打包中")

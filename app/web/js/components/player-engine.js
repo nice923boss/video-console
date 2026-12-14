@@ -157,6 +157,7 @@ export function createEngine(host, hooks = {}) {
   let gradeDraft = null; // {id, grade} while a grade control (adjustment layer or shot) is being dragged
   let maskDraft = null; // {id, masks} while a shot's mask control is being dragged
   let transformDraft = null; // {id, transform} while a shot's transform control is being dragged (ED-30)
+  let overlayDraft = null; // {id, patch} over an upper clip while its transform control is being dragged
   let compare = false; // grades filter only the right half of the picture (GR-06)
   const caps = el("div", "pl-caps", host);
   const zones = Object.fromEntries(ZONES.map((z) => [z, el("div", `pl-cap-zone pos-${z}`, caps)]));
@@ -619,6 +620,7 @@ export function createEngine(host, hooks = {}) {
           if (!video) node.src = src; // a video loads near the playhead, see drawOverlays
           pips.set(item.id, ov);
         }
+        ov.raw = item;
         ov.item = framed(item, media, project.settings.width, project.settings.height);
         ov.layer = layer;
         ov.media = media;
@@ -638,7 +640,9 @@ export function createEngine(host, hooks = {}) {
 
   // Position, size and opacity of a picture-in-picture clip local seconds into it (keyframes move them).
   function place(ov, local) {
-    const { item, media, node } = ov;
+    const { media, node } = ov;
+    const item = overlayDraft && overlayDraft.id === ov.raw.id
+      ? framed({ ...ov.raw, ...overlayDraft.patch }, media, project.settings.width, project.settings.height) : ov.item;
     const { width, height } = project.settings;
     const pct = (v) => `${(Number(v) * 100).toFixed(3)}%`;
     const w = Number(valueAt(item, "w", local, 0.35));
@@ -719,7 +723,10 @@ export function createEngine(host, hooks = {}) {
       const local = t - Number(item.start || 0);
       const on = local >= 0 && local < Number(item.length || 0) && t < total;
       node.style.display = on && !layer.hidden ? "block" : "";
-      if (on && ((item.keyframes && item.keyframes.length) || mover.draftFor(item.id))) place(ov, local);
+      if (on && ((item.keyframes && item.keyframes.length) || mover.draftFor(item.id) || ov.stale)) {
+        place(ov, local);
+        ov.stale = false;
+      }
       if (on) shadeOverlay(ov); // a grade being dragged (gradeDraft) shows without a project change
       if (!ov.video) continue;
       const clipRate = clipSpeed(item, "video"); // file seconds per timeline second
@@ -835,6 +842,12 @@ export function createEngine(host, hooks = {}) {
     // draft: {id, transform} shown in place of that shot's saved transform while it is being edited; null ends it.
     setTransformDraft(draft) {
       transformDraft = draft;
+      rerender();
+    },
+    // draft: {id, patch} laid over that upper clip while its transform is being edited; null ends it.
+    setOverlayDraft(draft) {
+      for (const d of [overlayDraft, draft]) if (d && pips.has(d.id)) pips.get(d.id).stale = true;
+      overlayDraft = draft;
       rerender();
     },
     // on: every grade (shots and adjustment layers) shows on the right half only, the left half ungraded.

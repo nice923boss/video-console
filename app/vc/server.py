@@ -32,6 +32,13 @@ from .util import AppError, is_within
 log = logging.getLogger("vc.server")
 
 CHUNK = 256 * 1024
+# What an open-ended Range ("bytes=N-") on a video or audio file gets: a <video> streaming to the end of the file
+# holds one of the browser's 6 connections to this server for as long as it plays (or while it waits, paused, with
+# enough buffered), so a few of them starve the preview sound's block reads. A slice ends the response and frees
+# the connection; the element asks for the next slice when it needs it. A download (a resumed one asks for the rest
+# the same way) still gets everything to the end.
+MEDIA_SLICE = 1024 * 1024
+OPEN_RANGE = re.compile(r"\s*bytes\s*=\s*\d+\s*-\s*")
 MAX_JSON = 32 * 1024 * 1024
 DRAIN_LIMIT = 8 * 1024 * 1024  # unread request bodies up to this size are read before closing (avoids a TCP reset)
 SSE_PING_SEC = 15.0
@@ -387,6 +394,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if picked:
                 start, end = picked
+                if not download and ctype.startswith(("video/", "audio/")) and OPEN_RANGE.fullmatch(wanted):
+                    end = min(end, start + MEDIA_SLICE - 1)
                 status = 206
                 headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         length = max(0, end - start + 1)

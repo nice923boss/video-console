@@ -33,6 +33,10 @@ WAVE_RATE = 4000  # samples per second of the mono 16-bit audio the waveform env
 # Envelope peaks per second: 10 ms each, so the timeline wave shows syllables at any zoom (a fixed 1000 a file
 # left a 20-minute talk at one peak a second). takes.WAVE_SUFFIX names the files made at this rate.
 WAVE_PEAKS_PER_SEC = 100
+# Filmstrips of files longer than this decode only the keyframes: 8 tiles of a 12-minute 4K file are minutes
+# apart, a keyframe is a few seconds from any of them, and decoding every frame took over 3 minutes (past the
+# timeout, so the filmstrip was never made and the backfill tried again, at full CPU, on every launch).
+STRIP_KEYFRAMES_AFTER = 60.0
 
 QUALITY = {
     "high": {"crf": 18, "x264": "slow", "cq": 19, "nv": "p6", "abr": "192k"},
@@ -304,6 +308,12 @@ def parse_probe(text: str) -> dict:
     # A WebM tags a VP8/VP9 stream that carries a transparency plane with alpha_mode 1.
     info["alpha"] = info["vcodec"] in ALPHA_DECODERS and bool(re.search(r"^\s*alpha_mode\s*:\s*1\s*$", text, re.M))
     return info
+
+
+def _strip_input(duration: float) -> list[str]:
+    """Input options of a filmstrip run: keyframes only for a long file (STRIP_KEYFRAMES_AFTER); the video
+    decoder only, so the waveform read in the same run still gets every audio frame."""
+    return ["-skip_frame:v", "nokey"] if duration > STRIP_KEYFRAMES_AFTER else []
 
 
 def _envelope(pcm: bytes, log_text: str) -> tuple[list[int], float, float]:
@@ -608,7 +618,7 @@ class Media:
     def strip(self, src: Path, dst: Path, duration: float, count: int = 8) -> None:
         """Filmstrip sprite (count frames side by side) used for timeline thumbnails and scrubbing."""
         rate = max(0.01, count / max(0.1, duration))
-        self.run(["-i", str(src), "-an", "-sn", "-vf",
+        self.run([*_strip_input(duration), "-i", str(src), "-an", "-sn", "-vf",
                   f"fps={rate:.6f},scale=160:-2:flags=bilinear,tile={count}x1",
                   "-frames:v", "1", "-q:v", "5", str(dst)], timeout=180)
 
@@ -620,7 +630,7 @@ class Media:
         rate = max(0.01, count / max(0.1, duration))
         try:
             proc = subprocess.run(
-                [exe, "-hide_banner", "-nostdin", "-loglevel", "info", "-y", "-i", str(src),
+                [exe, "-hide_banner", "-nostdin", "-loglevel", "info", "-y", *_strip_input(duration), "-i", str(src),
                  "-map", "0:v:0", "-vf", f"fps={rate:.6f},scale=160:-2:flags=bilinear,tile={count}x1",
                  "-frames:v", "1", "-q:v", "5", str(strip),
                  "-map", "0:a:0", "-af", "volumedetect", "-ac", "1", "-ar", str(WAVE_RATE), "-f", "s16le", "-"],
@@ -830,7 +840,8 @@ class Media:
         return round(float(found[-1]), 1)
 
     def to_web_video(self, src: Path, dst: Path, cancelled: Callable[[], bool] | None = None,
-                     colour: str | None = None, on_progress: Callable[[float], None] | None = None) -> None:
+                     colour: str | None = None, on_progress: Callable[[float], None] | None = None,
+                     size: tuple[int, int] | None = None) -> None:
         """Turn a video the browser cannot play into an H.264 MP4 it can. When only the container is the problem
         (a camera's MXF, a MOV or MKV holding 8-bit 4:2:0 H.264) the picture is copied as it is: fast, and the
         full resolution is kept. Otherwise (HEVC, ProRes, 10-bit, 4:2:2...), or when the copy fails, it is
@@ -838,14 +849,16 @@ class Media:
         with only one live microphone, and ffmpeg on its own would take the first.
 
         colour: a filter chain that ends in RGB (logcolor.video_filter) whose LUT file sits in dst's folder; the
-        picture is then always re-encoded through it and converted to 4:2:0 BT.709."""
+        picture is then always re-encoded through it and converted to 4:2:0 BT.709.
+        size: a preview copy (originals.py) at that size, always re-encoded at "standard" quality, since the
+        export reads the camera original; a colour chain brings its own scaling (video_filter's size)."""
         info = self.probe(src)
         total = info["duration"] or 1.0
         audio = ["-c:a", "aac", "-b:a", "160k"] if info["hasAudio"] else ["-an"]
         picked = []
         if info["audioStreams"] > 1:
             picked = ["-map", "0:V:0", "-map", f"0:a:{self.loudest_audio(src, info['audioStreams'])}"]
-        if colour is None and self.web_copyable(info):
+        if colour is None and size is None and self.web_copyable(info):
             maps = picked or ["-map", "0:V:0", *(["-map", "0:a:0"] if info["hasAudio"] else [])]
             try:
                 self.run_progress(["-i", str(src), *maps, "-c:v", "copy", *audio, "-movflags", "+faststart",
@@ -856,15 +869,15 @@ class Media:
                     raise
                 log.warning("Copying the picture of %s into MP4 failed, re-encoding: %s", src.name, exc.message)
                 dst.unlink(missing_ok=True)
-        vf, tags = "scale=trunc(iw/2)*2:trunc(ih/2)*2", []
+        vf, tags = (f"scale={size[0]}:{size[1]}:flags=bilinear" if size else "scale=trunc(iw/2)*2:trunc(ih/2)*2"), []
         if colour:
             vf, tags = f"{colour},{TO_709}", TAGS_709
         # A hardware encoder takes a 4K clip about twice as fast as x264 (the 10-bit decode and the LUT then set
-        # the pace); it gets "high" because this file is what the edit and its export read. A failed one (no
+        # the pace); it gets "high" when this file is what the edit and its export read. A failed one (no
         # driver, a frame too large for it) is retried with x264.
         encoder = self.pick_encoder("auto")
         while True:
-            quality = "standard" if encoder == "libx264" else "high"
+            quality = "standard" if encoder == "libx264" or size else "high"
             args = ["-i", str(src), *picked, *self.encoder_args(encoder, quality), "-vf", vf, *tags, *audio,
                     "-movflags", "+faststart", dst.name]
             try:

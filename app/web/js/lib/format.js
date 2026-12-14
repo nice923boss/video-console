@@ -163,6 +163,7 @@ export const KIND_LABEL = {
   align: "語音對齊字幕",
   lyrics: "歌詞對齊（KTV）",
   mcsync: "對齊機位",
+  camcolor: "對齊主機位色調",
 };
 
 export const STATUS_LABEL = {

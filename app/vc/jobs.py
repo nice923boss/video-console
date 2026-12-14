@@ -22,7 +22,8 @@ from .util import AppError, new_id, now, random_seed, read_json, write_json_atom
 log = logging.getLogger("vc.jobs")
 
 KINDS = ("image", "video", "upscale", "upscalevideo", "kenburns", "lastframe", "reverse", "ingest", "export", "package",
-         "stabilize", "erase", "voice", "transcribe", "align", "lyrics", "p5render", "namecard", "duplicate", "mcsync")
+         "stabilize", "erase", "voice", "transcribe", "align", "lyrics", "p5render", "namecard", "duplicate", "mcsync",
+         "camcolor")
 ACTIVE = ("queued", "running")
 FINISHED = ("done", "failed", "canceled", "interrupted")
 # local:audio: sound imports are seconds of work, so they never wait behind hour-long 4K video ingests

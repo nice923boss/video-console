@@ -69,6 +69,7 @@ export function AdjustAddButton({ clips, pps, onGhost }) {
 }
 
 export function AdjustTrack({ project, ctx, editSel }) {
+  const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const [drag, setDrag] = useState(null);
   const together = useStore(multiClip);
   const { pps } = ctx;
@@ -122,7 +123,7 @@ export function AdjustTrack({ project, ctx, editSel }) {
     const cur = mine || base;
     const sel = !!editSel && editSel.type === "adjust" && (together ? together.includes(item.id) : editSel.id === item.id);
     const plain = isNeutral(item.grade);
-    const cls = ["tl-adj", sel && "is-selected", item.hidden && "is-off", mine && "is-dragging"]
+    const cls = ["tl-adj", sel && "is-selected", item.hidden && "is-off", mine && "is-dragging", cutId === item.id && "is-cut"]
       .filter(Boolean).join(" ");
     return html`<div key=${item.id} class=${cls} style=${`left:${cur.start * pps}px;width:${Math.max(4, cur.length * pps)}px`}
       data-sel=${`adjust:${item.id}`}

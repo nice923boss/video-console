@@ -127,6 +127,43 @@ def _gone(clips: list[dict], shots: set[str]) -> list[tuple[float, float]]:
     return out
 
 
+def _trimmed(old_clips: list[dict], new_clips: list[dict]) -> list[tuple[float, float]]:
+    """The stretches of the old sequence a shot that stays lost off its head or tail (F1, F3, a shorter clip): the
+    footage no longer shown by the shot or the pieces split off it. Another take, and a split still, lose none."""
+    old_ids = {c["shot"]["id"] for c in old_clips}
+    new_at = {c["shot"]["id"]: j for j, c in enumerate(new_clips)}
+    out = []
+    for i, old in enumerate(old_clips):
+        j = new_at.get(old["shot"]["id"])
+        if j is None or (old.get("take") or {}).get("id") != (new_clips[j].get("take") or {}).get("id"):
+            continue
+        new = new_clips[j]
+        end = old_clips[i + 1]["start"] if i + 1 < len(old_clips) else old["start"] + old["length"]
+        if old["source"] != "video" or new["source"] != "video":
+            split = j + 1 < len(new_clips) and new_clips[j + 1]["shot"]["id"] not in old_ids
+            if not split and new["length"] < old["length"] - EPS:
+                out.append((old["start"] + new["length"], end))
+            continue
+        speed = old.get("speed", 1.0)
+        src_to = old["in"] + (end - old["start"]) * speed
+        file = (new.get("take") or {}).get("file")
+        after = []  # clips added after it from the same file, at any speed (修正語音 slows a middle piece)
+        for c in new_clips[j + 1:]:
+            if c["shot"]["id"] in old_ids:
+                break
+            if c["source"] == "video" and (c.get("take") or {}).get("file") == file:
+                after.append(c)
+        kept = sorted((c["in"], c["out"]) for c in [new, *after])
+        at = old["in"]
+        for a, b in [*kept, (src_to, src_to)]:
+            if a > at + EPS:
+                out.append((old["start"] + (at - old["in"]) / speed, old["start"] + (min(a, src_to) - old["in"]) / speed))
+            at = max(at, b)
+            if at >= src_to - EPS:
+                break
+    return [(a, b) for a, b in out if b - a > 1e-3]
+
+
 def _left(start: float, end: float, gone: list[tuple[float, float]]) -> list[tuple[float, float, float]]:
     """The parts of start..end outside the `gone` stretches, as (from, to, anchor): anchor is where the part
     is pinned, the start of the stretch it closes up to. Slivers shorter than an item can be are dropped;
@@ -365,6 +402,47 @@ def _close_caption_overlaps(before: dict, after: dict, ops: list[dict], skip: se
                 ops.append({"op": "caption.update", "id": a["id"], "patch": patches[a["id"]]})
 
 
+def close_overlaps(before: dict, after: dict) -> list[dict]:
+    """Update ops for clips that, once the linked items moved, run into the next clip on their track (an upper-track
+    layer, the adjustment row, a music track): the earlier one ends where the next starts, as captions do, or goes
+    when less than MIN_ITEM would be left. Pairs that overlapped before the edit, or where neither moved, stay. The
+    voice rows are left out: they spread overlapping lines over rows of their own."""
+    ops: list[dict] = []
+    row_of = {"overlays": lambda i: i.get("layer"), "adjustments": lambda i: None, "audio": audio_track}
+    for key, name in (("overlays", "overlay"), ("adjustments", "adjust"), ("audio", "audio")):
+        old = {i["id"]: (float(i.get("start") or 0.0), _end(before, key, i)) for i in before.get(key) or []}
+        rows: dict = {}
+        for item in after.get(key) or []:
+            rows.setdefault(row_of[key](item), []).append(item)
+        for row, items in rows.items():
+            if key == "audio" and row == VOICE_TRACK:
+                continue
+            items.sort(key=lambda i: float(i.get("start") or 0.0))
+            moved = {i["id"] for i in items if old.get(i["id"], (None,))[0] != float(i.get("start") or 0.0)}
+            keep = None  # the clip still standing before b, with its end so far
+            for b in items:
+                b_start = float(b.get("start") or 0.0)
+                if keep:
+                    a, a_end = keep
+                    a_start = float(a.get("start") or 0.0)
+                    was = old.get(a["id"]), old.get(b["id"])
+                    if (a_end > b_start + EPS and (a["id"] in moved or b["id"] in moved)
+                            and not (all(was) and was[0][1] > was[1][0] + EPS)):
+                        if b_start - a_start < MIN_ITEM - EPS:
+                            ops.append({"op": f"{name}.delete", "id": a["id"]})
+                        else:
+                            length = r3(b_start - a_start)
+                            keys = split_keys(a, length)[0] if a.get("keyframes") else None
+                            cut = ({"out": r3(float(a.get("in") or 0.0) + length * float(a.get("speed") or 1.0))}
+                                   if key == "audio" else {"length": length})
+                            patch = {**cut, **({"keyframes": keys} if keys is not None else {})}
+                            ops.append({"op": f"{name}.update", "id": a["id"], "patch": patch})
+                    elif a_end > _end(after, key, b):
+                        continue  # b lies inside a clip that overlapped it before: a stays the one to check
+                keep = (b, _end(after, key, b))
+    return ops
+
+
 def follow_ops(before: dict, after: dict, shift: bool = True) -> list[dict]:
     """Update ops that move the items of `after` to follow its shots, compared with `before`.
 
@@ -392,7 +470,7 @@ def follow_ops(before: dict, after: dict, shift: bool = True) -> list[dict]:
         parked.setdefault(clip["shot"]["id"], {}).setdefault(key, []).append(_moved(item, -clip["start"]))
         ops.append({"op": f"{name}.delete", "id": item["id"]})
 
-    gone = _gone(old_clips, deleted) if deleted else []
+    gone = sorted([*(_gone(old_clips, deleted) if deleted else []), *_trimmed(old_clips, new_clips)])
     caption_moved: dict[str, float] = {}  # caption id -> how far its start moved
     for cap in after.get("captions") or []:
         start = float(cap.get("start") or 0.0)

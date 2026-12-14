@@ -11,7 +11,7 @@ import { clock, setTime, onClock } from "../lib/clock.js";
 import { ops, undo, LINK_PREF } from "../lib/actions.js";
 import { setWatch, watchRefuses } from "../lib/watch.js";
 import { uploadFiles, importFiles } from "../lib/jobs-actions.js";
-import { copyItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
+import { copyItem, cutItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
 import { fmtTime, newId, round, clamp, kindOfName, ACCEPT_AUDIO } from "../lib/format.js";
 import { sequenceDuration, audioLength, audioMedia, audioTrack, VOICE_TRACK, SOURCE_TRACK, CAM_TRACK, musicTracks, mergeTracks } from "../lib/sequence.js";
 import { generateMissing, generateVoices } from "../lib/voice.js";
@@ -493,6 +493,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.pickAudio": on((p, c, s) => pickTrack(p, c, s, "audio")),
     "edit.trackUp": on((p, c, s) => stepTrack(p, c, s, -1)),
     "edit.trackDown": on((p, c, s) => stepTrack(p, c, s, 1)),
+    "edit.cut": on(cutItem),
     "edit.copy": on(copyItem),
     "edit.paste": () => pasteItem(dataRef.current.project, dataRef.current.clips),
     "edit.copyAttrs": on(copyAttrs),
@@ -512,6 +513,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
     "edit.muteRange": on((p, c, sel) => muteRange(p, c, sel, getState().editRange)),
     "edit.slipBack": on((p, c, sel) => slipFrame(p, c, sel, -1)),
     "edit.slipForward": on((p, c, sel) => slipFrame(p, c, sel, 1)),
+    "edit.slipBack10": on((p, c, sel) => slipFrame(p, c, sel, -1, 10)),
+    "edit.slipForward10": on((p, c, sel) => slipFrame(p, c, sel, 1, 10)),
     "edit.liftUp": on(liftSelected),
     "edit.dropDown": on(dropSelected),
     "edit.toggleEnabled": on(toggleEnabled),
@@ -831,7 +834,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
               <${Icon} name="plus" size=${12} /><span>放開加入調整圖層</span></div>`}`)}`,
           { hidden: !!tracks.adjustHidden })}
         ${!watch && row("add-layer", ADD_H, html`
-          <div class="tl-label"><button type="button" class="tl-add-track" title="在最上層新增一條畫面軌" onClick=${addLayer}>
+          <div class="tl-label"><button type="button" class="tl-add-track" title="在最上層新增一條畫面軌（沒放片段就做其他修改時，空軌會自動移除）" onClick=${addLayer}>
             <${Icon} name="plus" size=${14} /><span>新增軌道</span></button></div>
           ${lane("tl-lane-add", html`<span class="tl-lane-hint dim">把圖片或影片拖到這裡，放到新的畫面軌</span>`)}`,
           { drop: "new-layer" })}

@@ -172,13 +172,16 @@ def build_cube(curve: str, gamut: str, size: int = LUT_SIZE) -> str:
     return "\n".join(lines) + "\n"
 
 
-def video_filter(curve: str, cube_name: str, in_range: str | None = None) -> str:
+def video_filter(curve: str, cube_name: str, in_range: str | None = None,
+                 size: tuple[int, int] | None = None, scaler: str = "bilinear") -> str:
     """The -vf chain up to RGB after the LUT; the caller adds its own conversion to 4:2:0 BT.709 (media.TO_709).
     cube_name is relative to ffmpeg's working folder, which keeps a drive letter's colon out of the filter.
-    in_range overrides the curve's usual range ("full" / "tv") for a file that says which it is."""
+    in_range overrides the curve's usual range ("full" / "tv") for a file that says which it is.
+    size scales the picture down in the same step (with scaler), before the LUT, which then has fewer pixels."""
     matrix = "bt2020" if curve == "hlg" else "bt709"
     rng = in_range or CURVES[curve][3]
-    return (f"scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2:in_color_matrix={matrix}:in_range={rng},format=rgb48le,"
+    dims = f"w={size[0]}:h={size[1]}:flags={scaler}" if size else "w=trunc(iw/2)*2:h=trunc(ih/2)*2"
+    return (f"scale={dims}:in_color_matrix={matrix}:in_range={rng},format=rgb48le,"
             f"lut3d=file={cube_name}:interp=tetrahedral")
 
 

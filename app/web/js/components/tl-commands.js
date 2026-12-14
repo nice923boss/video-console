@@ -490,19 +490,20 @@ export function focusSpeed(project, clips, sel) {
   }));
 }
 
-// ---------------------------------------------------------------- slip by one frame
-// Ctrl+Alt+Left/Right: the clip keeps its place and length while its in and out points move one frame of its
-// footage earlier or later (dir -1 or 1). A shot goes through the trim tool's slip (POST /edit "slip", its own
+// ---------------------------------------------------------------- slip by frames
+// Ctrl+Alt+Left/Right (with Shift, ten frames): the clip keeps its place and length while its in and out points
+// move `frames` frames of its footage earlier or later (dir -1 or 1), stopping at the footage's ends. A shot goes through the trim tool's slip (POST /edit "slip", its own
 // sound follows the picture); an upper-track video clip moves its `in`. Presses in a row
 // make one undo step. The project here can lag the presses already sent, so an upper-track clip counts on from
 // the last `in` it was given.
 let slipping = null;
 const frameRate = (project, fps) => (Number(fps) > 0 ? Number(fps) : Math.max(1, Number(project.settings.fps) || 24));
-// The next frame start from `t` in direction `dir`: one frame on when `t` sits on a frame start (within a
-// twentieth of a frame, since in points keep 3 decimals), else the nearest frame start that way.
-const stepFrame = (t, fps, dir) => (dir > 0 ? Math.floor(t * fps + 0.05) + 1 : Math.ceil(t * fps - 0.05) - 1) / fps;
+// The frame start `n` frames from `t` in direction `dir`: counted from `t` when it sits on a frame start (within
+// a twentieth of a frame, since in points keep 3 decimals), else from the nearest frame start that way.
+const stepFrame = (t, fps, dir, n = 1) =>
+  (dir > 0 ? Math.floor(t * fps + 0.05) + n : Math.ceil(t * fps - 0.05) - n) / fps;
 
-export function slipFrame(project, clips, sel, dir) {
+export function slipFrame(project, clips, sel, dir, frames = 1) {
   const cur = sel && sel.type === "overlay" ? current(project, clips, sel) : currentShot(project, clips, sel);
   if (!cur || (cur.type !== "shot" && cur.type !== "overlay")) return warn("滑動內容只能用在影片鏡頭或上方軌的影片片段");
   const edge = dir > 0 ? "已經是素材最後面的畫面" : "已經是素材最前面的畫面";
@@ -513,7 +514,7 @@ export function slipFrame(project, clips, sel, dir) {
     const fps = frameRate(project, media.fps);
     const base = slipping && slipping.id === item.id && Date.now() - slipping.at < 1500 ? slipping.in : Number(item.in || 0);
     const hi = Math.max(0, Number(media.duration || 0) - cur.length * clipSpeed(item, "video"));
-    const target = stepFrame(base, fps, dir);
+    const target = stepFrame(base, fps, dir, frames);
     const next = dir > 0 ? Math.min(target, hi) : Math.max(target, 0);
     if (dir > 0 ? next <= base + 1e-3 : next >= base - 1e-3) return warn(edge);
     slipping = { id: item.id, in: next, at: Date.now() };
@@ -523,7 +524,7 @@ export function slipFrame(project, clips, sel, dir) {
   const clip = cur.clip;
   if (!clip || clip.source !== "video") return warn("滑動內容只能用在影片鏡頭");
   const fps = frameRate(project, clip.take.fps);
-  const by = clamp((stepFrame(clip.in, fps, dir) - clip.in) / clip.speed, ...slipRange(clip));
+  const by = clamp((stepFrame(clip.in, fps, dir, frames) - clip.in) / clip.speed, ...slipRange(clip));
   if (Math.abs(by) < 1e-3) return warn(edge);
   editCmd({ cmd: "slip", id: clip.shot.id, by: round(by, 4) }, { coalesce: `${clip.shot.id}:slip-frame` });
 }

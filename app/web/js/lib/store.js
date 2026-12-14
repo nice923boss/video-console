@@ -36,6 +36,7 @@ const INITIAL = {
   gradeCompare: false,      // the preview shows the picture before grading on its left half (GR-06)
   maskDraft: null,          // {id, masks}: a shot's blur and mosaic boxes while a panel slider is dragged (GR-12)
   transformDraft: null,     // {id, transform}: a shot's opacity, move, scale, trim and distort while a control is dragged (ED-30)
+  overlayDraft: null,       // {id, patch}: an upper clip's opacity, move, scale, rotation and crop while a control is dragged
   editRange: null,          // {in, out}: the timeline range marked with I and O (seconds)
   clipMarks: null,          // {pid, times}: where the preview mix went over 0 dB while playing (audio-meter.js)
   solo: null,               // {pid, keys}: timeline rows heard alone in the preview; never saved or exported (MX-03)

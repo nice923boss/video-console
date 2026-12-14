@@ -7,9 +7,9 @@ import { ops } from "../lib/actions.js";
 import { openModal, Modal } from "./overlay.js";
 import { setState } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
-import { newId, round } from "../lib/format.js";
+import { newId, round, fmtTime, shotLabel } from "../lib/format.js";
 import { clipIndexAt, audioMedia } from "../lib/sequence.js";
-import { keyHint } from "../lib/keymap.js";
+import { keyHint, keyLabel } from "../lib/keymap.js";
 import { toast } from "./toast.js";
 import { hasOwnSound } from "../lib/voice-stems.js";
 import { current, together } from "./tl-commands.js";
@@ -22,12 +22,40 @@ const NAMES = { shot: "鏡頭", audio: "音訊片段", overlay: "上方畫面", 
 const warn = (text) => toast(text, { level: "warn" });
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-// { type, item, voices, track, style }: the clip as it was when copied; a caption also keeps its row and style,
-// so it can paste into another project
+// { type, item, voices, track, style, cut }: the clip as it was when copied; a caption also keeps its row and style,
+// so it can paste into another project. A cut (edit.cut) only marks the clip (state.cutClip, drawn faded with a
+// dashed edge); the first paste moves it to the playhead. Copying or cutting something else drops the mark, and the
+// clip stays where it was.
 let copied = null;
 
-// Nothing selected: false lets the browser copy text as usual.
-export function copyItem(project, clips, sel) {
+const LIST = { shot: "shots", audio: "audio", overlay: "overlays", caption: "captions", adjust: "adjustments" };
+
+const find = (project, type, id) => (project[LIST[type]] || []).find((x) => x.id === id);
+
+// The marked clip while it is still on the timeline.
+function cutOriginal(project) {
+  return copied && copied.cut ? find(project, copied.type, copied.item.id) : null;
+}
+
+// 「name」（time）of a clip for the notices.
+function clipText(project, clips, type, item) {
+  let name = item.name;
+  let start = Number(item.start || 0);
+  if (type === "shot") {
+    const clip = clips.find((c) => c.shot.id === item.id);
+    name = shotLabel(item, clip ? clip.index : project.shots.findIndex((s) => s.id === item.id));
+    start = clip ? clip.start : 0;
+  } else if (type === "caption") name = (item.text || "").trim().slice(0, 16) || "空白字幕";
+  else if (!name) {
+    const media = (project.media || {})[item.mediaId];
+    name = (media && media.name) || NAMES[type];
+  }
+  return `${NAMES[type]}「${name}」（${fmtTime(start)}）`;
+}
+
+// Nothing selected: false lets the browser copy text as usual. Otherwise a notice tail: "" or what happened to a
+// clip marked by an earlier cut.
+export function copyItem(project, clips, sel, cut = false) {
   if (!sel) return false;
   const item = sel.type === "shot" ? project.shots.find((s) => s.id === sel.id)
     : (project[LISTS[sel.type]] || []).find((x) => x.id === sel.id);
@@ -36,15 +64,79 @@ export function copyItem(project, clips, sel) {
   const voices = caption ? (project.audio || []).filter((a) => a.captionId === item.id) : [];
   const track = caption && (project.captionTracks || []).find((t) => t.id === item.track) || null;
   const style = caption ? styleById(project, item.style) : null;
-  copied = clone({ type: sel.type, item, voices, track, style });
-  toast(`已複製${NAMES[sel.type]}`, { id: "tl-copy", duration: 1500 });
+  const before = cutOriginal(project);
+  const dropped = before && before.id !== item.id ? `；先前剪下的${clipText(project, clips, copied.type, before)}取消剪下，留在原位` : "";
+  copied = { ...clone({ type: sel.type, item, voices, track, style }), cut };
+  setState({ cutClip: cut ? { type: sel.type, id: item.id } : null });
+  if (!cut) toast(`已複製${NAMES[sel.type]}${dropped}`, { id: "tl-copy", duration: dropped ? 5000 : 1500 });
+  return dropped;
+}
+
+// Ctrl+X on the marked clip again: unmark it.
+export function cutItem(project, clips, sel) {
+  if (!sel) return false;
+  const item = sel.type === "shot" ? project.shots.find((s) => s.id === sel.id) : find(project, sel.type, sel.id);
+  if (!item) return warn("找不到選取的片段");
+  const before = cutOriginal(project);
+  if (before && before.id === item.id) {
+    copied = { ...copied, cut: false };
+    setState({ cutClip: null });
+    return toast(`已取消剪下${clipText(project, clips, sel.type, item)}`, { id: "tl-copy", duration: 2500 });
+  }
+  const dropped = copyItem(project, clips, sel, true);
+  if (dropped === false || dropped === undefined) return;
+  toast(`已剪下${clipText(project, clips, sel.type, item)}，播放頭移到要放的位置按 ${keyLabel("edit.paste")} 貼上${dropped}`,
+    { id: "tl-copy", duration: dropped ? 6000 : 3000 });
+}
+
+// The marked clip moves to the playhead, one undo step: a shot to after the shot under the playhead, others keep
+// their track (an upper-track clip goes onto a new track above when its own is taken there).
+function moveCut(project, clips, t, { type, item }, from) {
+  const label = `移動${NAMES[type]}`;
+  if (type === "shot") {
+    const k = clipIndexAt(clips, t);
+    let index = k >= 0 ? clips[k].index + 1 : project.shots.length;
+    const i = project.shots.findIndex((s) => s.id === from.id);
+    if (i < index) index -= 1;
+    if (index === i) return toast("播放頭就在這個鏡頭的位置，沒有移動", { id: "tl-copy", duration: 2500 });
+    return ops([{ op: "shot.move", id: from.id, index }], { label }).then(done("shot", from.id));
+  }
+  if (type === "caption") {
+    const dt = t - Number(from.start);
+    const list = [{ op: "caption.update", id: from.id, patch: { start: t, end: round(Number(from.end) + dt, 3) } }];
+    for (const vo of (project.audio || []).filter((a) => a.captionId === from.id)) {
+      list.push({ op: "audio.update", id: vo.id, patch: { start: Math.max(0, round(Number(vo.start) + dt, 3)) } });
+    }
+    return ops(list, { label }).then(done("caption", from.id));
+  }
+  if (type === "overlay") {
+    const length = Number(from.length || 0);
+    const busy = (project.overlays || []).some((o) => o.id !== from.id && o.layer === from.layer
+      && o.start < t + length && t < o.start + Number(o.length || 0));
+    const list = [];
+    const patch = { start: t };
+    if (busy) {
+      patch.layer = newId("l");
+      const layers = project.layers || [];
+      const above = layers.findIndex((l) => l.id === from.layer);
+      list.push({ op: "layer.add", layer: { id: patch.layer }, ...(above >= 0 ? { index: above + 1 } : {}) });
+    }
+    list.push({ op: "overlay.update", id: from.id, patch });
+    return ops(list, { label }).then(done("overlay", from.id));
+  }
+  return ops([{ op: `${type}.update`, id: from.id, patch: { start: t } }], { label }).then(done(type, from.id));
 }
 
 export function pasteItem(project, clips) {
   if (!copied) return warn(`還沒有複製片段，先選取片段再按${keyHint("edit.copy")}`);
   const t = round(clock.time, 3);
   const paste = { shot: pasteShot, audio: pasteAudio, overlay: pasteOverlay, caption: pasteCaption, adjust: pasteAdjust };
-  return paste[copied.type](project, clips, t, copied);
+  const once = copied;
+  const from = cutOriginal(project);
+  copied = { ...copied, cut: false }; // pasting again makes copies
+  setState({ cutClip: null });
+  if (from) return moveCut(project, clips, t, once, from);
+  return paste[once.type](project, clips, t, once);
 }
 
 const done = (type, id) => (res) => {

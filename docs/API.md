@@ -165,6 +165,7 @@ POST /api/projects/{pid}/ops
 
 - 一次呼叫是一個復原步驟（介面上的 Ctrl+Z 會整批收回）。
 - 修改讓鏡頭被上層片段蓋滿或不再蓋滿時，同一步驟裡自動隱藏或顯示該鏡頭的畫面（見 2 節 `pictureAuto`）。
+- 修改後沒有任何片段的上層畫面軌（`layers`）與額外字幕軌（`captionTracks`），同一步驟裡自動刪除（送出 `layer.delete`、`captionTrack.delete`，復原時一起回來）。這次修改自己 `layer.add`／`layer.update`／`captionTrack.add`／`captionTrack.update` 到的軌道保留（新增的空軌等下一次修改才移除）；`undoable: false`、帶 `coalesce` 的修改、`project.replace`、復原與重做不清理。「畫面」「原聲」與第一條「字幕」列不受影響，音訊軌本來就只在有片段時存在。上傳到已被移除的空軌時，伺服器先把那條軌加回最上層。
 - 回應不含整個專案，要最新內容請再 `GET /api/projects/{pid}`。
 - 一批最多 2000 個 op。
 - 其他本文欄位：`undoable: false` 不進復原堆疊；`coalesce`（64 字內字串，短時間內相同字串的連續修改合併成一個復原步驟，例如連續打字）；`batch`（64 字內字串，原樣附在這次修改的 `project` 事件上，供呼叫端辨認自己送出的修改）。
@@ -500,6 +501,38 @@ vc.ops(pid, [{"op": "shot.update", "id": sid, "patch": {"masks": [{"x": 0.93, "y
 vc.post(f"/api/projects/{pid}/shots/{sid}/masks/0/track", {"t": 1.5})
 ```
 
+### 3.8.2 對齊主機位色調
+
+B 機、C 機這類上層軌的攝影機片段跟主機位色溫、色調不一樣時，量測同一時刻兩機的畫面，每個檔擬合一組色溫、色調。分兩步：背景工作 `camcolor`（第 5 節）只量測、寫報告，不改專案；看過報告後 `POST .../cam-color/{job}/apply` 才寫入勾選的片段。
+
+```python
+job = vc.post("/api/jobs", {"kind": "camcolor", "pid": pid, "payload": {"overlays": [oid], "expand": "file"}})["job"]
+# 等 job 完成（GET /api/jobs/{jid}）
+report = vc.get(f"/api/projects/{pid}/cam-color/{job['id']}")
+ids = [c["id"] for f in report["files"] for c in f["clips"] if c["check"]]
+vc.post(f"/api/projects/{pid}/cam-color/{job['id']}/apply", {"ids": ids, "label": f"對齊主機位色調 {len(ids)} 段"})
+```
+
+payload：
+
+| 欄位 | 說明 |
+|---|---|
+| `overlays` | 上層片段 id 陣列（必填）；只算啟用中、素材是影片的片段，一個都沒有時 404 |
+| `expand` | `none` 只比這些片段；`file` 擴大到時間軸上用到同一個檔（含從它做出來的防抖版本）的所有上層片段；`camera` 擴大到檔名同機位（`CAM_B_...`、`C1312`）的所有上層片段。直接送 `/api/jobs` 時預設 `none`，對話框與 AI 助理預設 `file` |
+| `mask` | `neutral`（預設）只比兩機都拍到的白色、灰色物體（CIELAB 彩度 < 15、L > 55、畫面下方 55%）；`mid` 用整個畫面的中間調 |
+| `sat` | 預設 `true`：兩機都拍到草地時，每個檔加一個飽和度讓綠色濃淡一致 |
+| `refitHand` | 預設 `false`：主調色的 `temp`、`tint` 已經不是預設值（手調或先前套用過）的片段只量測不改；`true` 時也重新擬合 |
+
+做法：每段在長度的 1/4、1/2、3/4 處抽這段和同一時刻主層鏡頭的畫面（480×270，主層鏡頭照它自己的 `grade`，上層片段從自己的原始畫面開始：白平衡區塊歸零、取樣改回中性）。先比兩格的細節比例（亮度梯度超過 0.1 的像素占比），差到 0.6 倍以外表示拍的東西不一樣（特寫、淺景深），這段不單獨量測。能比的段以白灰物體的 a\*、b\* 中位數擬合整個檔的色溫、色調（先寬後嚴兩次遮罩），每段再往整檔數值拉；不能比的段用整檔數值，整個檔都沒有能比的段時借同機位其他檔的中位數（預設不勾）。擬合後殘差沒有變小的段標 `skip`。報告與每段一張比對圖存在 `media/cache/camcolor/<job id>/`，保留最新 6 次。
+
+`GET /api/projects/{pid}/cam-color/{job}` 回報告（不改專案）：`{"version", "options", "mask", "tol", "summary", "files"}`。`tol` 是看不出差別的色差（2.0，Lab ab）；`summary` 是各狀態段數加 `clips`（總段數）、`checked`（建議套用的段數）。`files` 每個檔 `{"id", "name", "camera", "source", "from"?, "temp", "tint", "sat", "now", "after", "grassNow", "grassAfter", "samples", "wbSamples", "grassSamples", "checkOnly", "clips"}`：`source` 是 `fit`（這個檔自己量出來）、`camera`（借 `from` 列出的同機位檔）或 `null`（沒有數值）；`now`、`after` 是套用前後跟主機位的 `[Δa*, Δb*]` 中位數，`grassNow`、`grassAfter` 是草地彩度比（1 是一樣）。`clips` 每段 `{"id", "start", "length", "status", "label", "reason", "check", "detail", "times", "was", "set", "now", "after", "image", "applied"?, "stale"?}`：`status` 是 `fit`（量測擬合）、`file`（用整檔數值）、`camera`（用同機位其他檔數值）、`set`（已調過，保留）、`skip`（不建議），`reason` 是原因；`check` 是建議勾選；`detail` 是細節比例；`was`、`set` 是目前與建議的 `{"temp", "tint", "sat"}`（沒有建議時 `set` 是 `null`）；`image` 是比對圖檔名（沒有能比的畫面時 `null`）。片段的 `grade` 已經等於建議值時多帶 `"applied": true`；片段刪除了，或量測之後 `grade` 又改過時多帶 `"stale"`（原因），兩種的 `check` 都是 `false`。報告不存在或已被清掉時 404，`job` 含英數、`-`、`_` 以外的字元時 400。
+
+`GET /api/projects/{pid}/cam-color/{job}/image?clip=<id>` 回這段的比對圖（JPEG，每列一個取樣點，三欄依序是目前、建議、主機位；寬 960）。沒有圖時 404。
+
+`POST /api/projects/{pid}/cam-color/{job}/apply` 寫入勾選的片段，一個復原步驟：本文 `{"ids": [片段 id], "label"?}`（`label` 預設「對齊主機位色調」）。每段寫進報告量測時算好的整份 `grade`（主調色的 `temp`、`tint`，白平衡區塊的取樣改回中性、亮度保留、`temp`、`tint` 歸零、`sat` 設成量測值；其他欄位照量測當時）。不在報告裡、片段已刪除、沒有建議值、已經是建議值、量測之後 `grade` 又改過的段跳過並列在 `skipped`。回 `{"changed", "rev", "applied": [片段 id], "skipped": [{"id", "reason"}]}`；全部跳過時 400（訊息列出前 5 段原因），`ids` 不是陣列時 400。
+
+限制：門檻只用戶外日光（Sony A7M5 對 A7M4）調過；過曝的白色物體會被當成偏色，主層鏡頭本身偏色時上層片段會跟著偏。需要 numpy，沒有時送工作回 503。
+
 ## 4. 匯入檔案
 
 ```
@@ -517,10 +550,10 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 | `media` | `target=relink` 時指定要換檔的素材，或鏡頭的版本（`t_...`，LB-10）。新檔要和原素材同類（圖片、影片、聲音），不同類回 400；代號不變，從同一個檔匯入的鏡頭版本一起換，鏡頭的修剪不動，可以復原，舊檔留在專案資料夾。工作結果是 `{"mediaIds": [...]}`，換的是版本時是 `{"takeIds": [...]}` |
 | `overlay` | `target=overlay` 時指定要更換畫面的上方畫面片段（ED-33）。只接受圖片或影片（聲音回 400「更換畫面請選圖片或影片檔」），片段不存在回 404。新檔加進素材庫，片段的 `mediaId` 改指向它，其他欄位不動；名稱和舊檔名相同時跟著換成新檔名；換成影片時 `in + length × speed` 超過新檔長度就把 `in` 設 0，仍不夠時 `length` 縮成新檔長度除以 `speed`。這一步可以復原，工作完成時的 `message` 說明結果（例如「已換成「v2.png」」），工作結果是 `{"mediaIds": [新素材]}`。片段在工作完成前被刪掉時，新檔只留在素材庫 |
 | `track`、`start`、`layer` | 放到時間軸的音軌或上層軌，`start` 為序列秒數 |
-| `log` | 影片的 Log 色彩還原（CL-01）：`auto`（預設）讀 Sony 檔案裡的拍攝資料（CaptureGammaEquation／CaptureColorPrimaries）或 HLG 標記，認出來就還原成 Rec.709；`off` 不還原（仍記下認出的格式）；或指定曲線，可加色域 `曲線:色域`。曲線：`slog2`、`slog3`、`vlog`、`clog`、`clog2`、`clog3`、`flog`、`flog2`、`nlog`、`dlog`、`logc3`、`hlg`；色域：`sgamut`、`sgamut3`、`sgamut3cine`、`vgamut`、`cinema`、`fgamut`、`bt2020`、`dgamut`、`awg3`、`bt709`，不給色域時用曲線常見的那個（例如 `slog3` 配 `sgamut3cine`）。格式不認得回 400「Log 格式不正確…」。還原的素材一律重新編碼（從 10 位元原檔一次轉成 H.264 4:2:0，解析度不變；有硬體編碼器時用 NVENC／AMF／Quick Sync 的 high 畫質，失敗自動改用 libx264 CRF 21 重轉），素材與版本多一個 `log` 欄位 `{"curve", "gamut", "label": "S-Log3 / S-Gamut3.Cine", "source": "metadata"或"manual", "restored"}`；不是 Log 的影片沒有這個欄位。陀螺儀防抖的複本也會套同一個還原 |
+| `log` | 影片的 Log 色彩還原（CL-01）：`auto`（預設）讀 Sony 檔案裡的拍攝資料（CaptureGammaEquation／CaptureColorPrimaries）或 HLG 標記，認出來就還原成 Rec.709；`off` 不還原（仍記下認出的格式）；或指定曲線，可加色域 `曲線:色域`。曲線：`slog2`、`slog3`、`vlog`、`clog`、`clog2`、`clog3`、`flog`、`flog2`、`nlog`、`dlog`、`logc3`、`hlg`；色域：`sgamut`、`sgamut3`、`sgamut3cine`、`vgamut`、`cinema`、`fgamut`、`bt2020`、`dgamut`、`awg3`、`bt709`，不給色域時用曲線常見的那個（例如 `slog3` 配 `sgamut3cine`）。格式不認得回 400「Log 格式不正確…」。還原的素材一律保留相機原檔並做預覽檔（IM-11，見下方支援格式說明），預覽檔從 10 位元原檔一次還原並轉成 H.264 4:2:0，素材與版本多一個 `log` 欄位 `{"curve", "gamut", "label": "S-Log3 / S-Gamut3.Cine", "source": "metadata"或"manual", "restored"}`；不是 Log 的影片沒有這個欄位。陀螺儀防抖的複本也會套同一個還原 |
 | `audioTrack` | 聲音檔放到時間軸時指定音軌：`voice`（配音軌）或某條音軌的代號（該軌片段的 `track`）。那段時間該軌已有聲音就改成自成一條音軌；代號格式不對回 400「音軌代號不正確」 |
 
-支援格式：影片 .mp4 .webm .mov .mkv .m4v .avi .mxf；圖片 .png .jpg .jpeg .webp .bmp .gif；聲音 .mp3 .wav .m4a .aac .flac .ogg .opus。聲音不能放進鏡頭。.mp4、.m4v、.webm 裡是 h264／vp8／vp9／av1 且 yuv420p 時原檔保留；其他情況轉成 MP4：畫面已是這幾種編碼與 yuv420p（例如 Sony FX6 的 .MXF）只換外殼、畫面不重新編碼（`-c:v copy`），否則重新編碼成 H.264，解析度不變（有硬體編碼器時用 NVENC／AMF／Quick Sync，失敗自動改用 libx264）。來源有多條音軌時，取前 30 秒平均音量最大的一條轉成 AAC，其餘捨棄。
+支援格式：影片 .mp4 .webm .mov .mkv .m4v .avi .mxf；圖片 .png .jpg .jpeg .webp .bmp .gif；聲音 .mp3 .wav .m4a .aac .flac .ogg .opus。聲音不能放進鏡頭。.mp4、.m4v、.webm 裡是 h264／vp8／vp9／av1 且 yuv420p 時原檔保留；其他情況轉成 MP4：畫面已是這幾種編碼與 yuv420p（例如 Sony FX6 的 .MXF）只換外殼、畫面不重新編碼（`-c:v copy`），否則（以及要還原 Log 的影片）保留相機原檔，另做一份 H.264 預覽檔（IM-11）：長邊最多 1920（4K 成 1920×1080，比原檔小的不放大），有硬體編碼器時用 NVENC／AMF／Quick Sync 的 standard 畫質，失敗自動改用 libx264。素材與版本的 `file` 是預覽檔，多一個 `original` 欄位（和 `file` 同資料夾的 `<id>.orig.<副檔名>`，相機原檔原封不動）；`width`、`height`、`fps` 是原檔的，`duration`、`hasAudio` 是預覽檔的。輸出、倒轉、防抖、擦除、取一格從 `original` 讀畫面（套同一個 Log 還原），聲音從 `file` 讀；`original` 檔不見時改從 `file` 讀。1/2 預覽檔（`preview2`）直接指向 `file`，不另做。透明影片不保留原檔。打包（.vcpack）一起帶 `original`，解開時沒有原檔就刪掉這個欄位；重新連結會清掉舊的 `original`。來源有多條音軌時，取前 30 秒平均音量最大的一條轉成 AAC，其餘捨棄。
 
 透明背景的 .webm（VP8／VP9 帶 alpha，例如 p5.js 逐格輸出後用 `ffmpeg -c:v libvpx-vp9 -pix_fmt yuva420p` 編碼）原檔保留，放在上層軌時輸出會保留透明，下層畫面透出；素材資料多一個 `alphaCodec` 欄位。放在畫面軌（鏡頭）時透明部分不生效。這一版之前匯入的透明 webm 要重新匯入才會被認出。
 
@@ -580,6 +613,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `kenburns` | 圖片推拉 | |
 | `lastframe` | 擷取一格畫面成圖片 | `{"source", "target", "targetShot", "at"}`：`at` 是原始影片秒數（不給時取最後一格）；`target` 是 `next`（下一個鏡頭，預設）、`self`（本鏡頭）或 `shot`（`targetShot` 指定的鏡頭，定格用）。上方影片定格用 `{"overlay", "source", "t", "at"}`：`overlay` 是片段 id，`source` 是素材 id，`at` 是素材秒數，`t` 是時間軸秒數；完成時才套用定格，片段在這期間被刪掉、移走或後面沒有空位時工作失敗，專案不變 |
 | `mcsync` | 對齊機位（3.7.3 節）：比對素材庫裡每支有聲音、10 秒以上、沒有防抖、沒丟進垃圾桶的影片（響度包絡互相關，不同攝影機兩兩比），把同時間錄的檔寫進 `sync`（一個復原步驟「對齊機位」）。攝影機代號從檔名取（`CAM_B_...` 是 B，`C1312` 是 C），少於兩台時回 400。聲音接得起來的檔算一組，每組以組裡已經有 `sync` 的檔為準（它不動），沒有時以最多鏡頭用的那台（主機位）為準，再排到已對齊的檔之後 10000 秒；跟其他檔都沒有重疊聲音的檔不寫。響度包絡存在 `media/cache/mcsync/` 重用 | `{}`，不需要 `shotId`；`result` 是 `{"message", "synced": 對上的檔數, "alone": 沒對上的檔數, "pairs": 比對成功的組數}`，`notes` 列出沒對上的檔名 |
+| `camcolor` | 對齊主機位色調（3.8.2 節）：量測上層攝影機片段跟同一時刻主層鏡頭的色差，擬合色溫、色調，寫報告與比對圖，不改專案 | `{"overlays", "expand", "mask", "sat", "refitHand"}`，不需要 `shotId`；送出時 `overlays` 會換成實際要量的片段 id（依 `expand` 展開）。`result` 是 `{"message", "report": 工作 id, "clips", "checked", "skip", "set"}` |
 | `reverse` | 產生倒放影片，完成後換上並鏡像修剪範圍 | `{"source": 版本 id}`，不給時用鏡頭使用中的影片 |
 | `erase` | 擦除框逐格擦除（LaMa），完成後換上「擦除」版本 | `{"source": 版本 id, "from", "to"}`：原始影片的秒數範圍（夾在影片長度內，至少 0.1 秒），`source` 不給時用鏡頭使用中的影片，鏡頭要正在播這段影片；送出當下的擦除框與輸出尺寸記進工作。通常由剪輯指令 `erase` 送出。逐格擦除在另一個裝好 simple-lama-inpainting 與 CUDA 版 torch 的 Python 裡跑（`erase_worker.py`）：環境變數 `VC_LAMA_PYTHON` 指定，否則依序試 APP 自己的 Python、`py -0p` 列出的、PATH 上的 `python`，找到後記住；都不行時工作失敗，訊息列出試過哪些。做好的版本 `parent` 是原始影片，`source` 是 `{"backend": "local", "tool": "erase", "from", "start", "end", "boxes", "frame"}`：`start`、`end` 是在原始影片的範圍，`boxes` 是做的時候的擦除框（追蹤路徑換成版本的秒數），`frame` 是當時的 `[寬, 高, 縮放方式]`。工作期間鏡頭換了版本、修剪超出範圍、改了擦除框或輸出尺寸時，做好的只加進版本，不換上 |
 | `p5render` | 用改過的文字重算 p5 動畫，完成後換上（4.1 節） | `{"media", "texts": [{"at", "text"}]}`，不需要 `shotId` |
@@ -768,6 +802,9 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/auto-stabilize` | 量晃動，自動防抖（3.7.2 節） |
 | POST | `/api/projects/{pid}/auto-color` | 自動白平衡與曝光（3.8 節） |
 | POST | `/api/projects/{pid}/shots/{sid}/masks/{index}/track` | 遮罩追蹤移動（3.8.1 節） |
+| GET | `/api/projects/{pid}/cam-color/{job}` | 對齊主機位色調的報告（3.8.2 節） |
+| GET | `/api/projects/{pid}/cam-color/{job}/image?clip=` | 一段的比對圖（目前｜建議｜主機位） |
+| POST | `/api/projects/{pid}/cam-color/{job}/apply` | 套用勾選片段的建議色調，一個復原步驟 |
 | GET | `/api/projects/{pid}/mask-sticker` | 圖片或文字遮罩畫成的透明 PNG：query `mode`（`image`／`text`）、`media` 或 `text`、`font`、`color`、`w`、`h`（像素，1~4096）；沒有東西可顯示時 404 |
 | POST | `/api/projects/{pid}/undo`、`/redo` | 復原、重做 |
 | GET | `/api/projects/{pid}/history` | 版本紀錄 |
@@ -784,7 +821,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/projects/{pid}/media/{mid}/p5` | p5 動畫的文字與連結（4.1 節） |
 | POST | `/api/projects/{pid}/media/{mid}/p5/link` | 連結或取消連結 p5 頁面（4.1 節） |
 | POST | `/api/projects/{pid}/pick-p5-page` | 選 p5 頁面的系統選檔視窗（4.1 節，只限 Windows） |
-| GET | `/api/projects/{pid}/file?path=...` | 讀取專案內的檔案；`path` 也可以是這個專案輸出到匯出資料夾的完整路徑 |
+| GET | `/api/projects/{pid}/file?path=...` | 讀取專案內的檔案；`path` 也可以是這個專案輸出到匯出資料夾的完整路徑。支援 Range；影音檔（`video/*`、`audio/*`）的開放式範圍 `bytes=N-` 每次最多回 1 MB（206，`Content-Range` 標出實際範圍），讓播放中的影片不占住瀏覽器對同一主機的 6 條連線；`bytes=a-b`、`bytes=-N`、下載（`download=1`）與其他檔案照請求的範圍回 |
 | GET | `/api/projects/{pid}/exports` | 輸出檔列表：匯出資料夾裡這個專案輸出的檔案，加上專案資料夾的舊檔，`path` 可直接給 `file?path=` |
 | DELETE | `/api/projects/{pid}/exports/{name}` | 刪除輸出檔（`name` 是檔名，只能刪這個專案輸出的檔） |
 | GET | `/api/projects/{pid}/export-check` | 輸出前檢查（第 7 節） |
@@ -894,6 +931,9 @@ print(out["reply"])
 | `analyze_picture` | 量一格畫面（3.8 節），回亮度、過曝、平均色的一行說明、測光方式（`metered`：以人物或整體畫面）與建議的白平衡 |
 | `auto_color` | 自動白平衡與曝光（3.8 節），一個復原步驟，標籤「AI 助理：自動調色」。`wb` 是 `auto`（預設，自動判斷）、`on`（一律校正）、`off`；不給 `target` 時用 `"auto"`；`subject` 同 3.8 節；每個鏡頭回 `metered` 一行說明測光方式 |
 | `auto_stabilize` | 量晃動，自動防抖（3.7.2 節，可給 `maxZoom`），一個復原步驟，標籤「AI 助理：自動防抖」，回每個鏡頭的 `decision`、`jitter`、`zoom`、`reason` 與工作 id |
+| `match_camera_color` | 送出對齊主機位色調的背景工作 `camcolor`（3.8.2 節），不改專案：`overlays`（上層片段 id）、`expand`（預設 `file`）、`mask`、`sat`、`refitHand`；回工作 id |
+| `camera_color_report` | 讀 `camcolor` 工作的報告（同 `GET .../cam-color/{job}`，去掉比對圖檔名與量測當時的整份 `grade`），每頁 30 段，`offset` 給上一頁的 `next`；工作還沒完成時回狀態。`look` 給最多 4 段片段 id 時，下一則訊息附上這幾段的比對圖（寬 960，模型能看圖時） |
+| `apply_camera_color` | 套用 `camcolor` 報告裡指定片段的建議色調（同 `POST .../cam-color/{job}/apply`），一個復原步驟，標籤「AI 助理：對齊主機位色調」；系統提示要求只套用使用者同意的片段 |
 | `import_bilingual` | 匯入中英對照（6.1 節）。`doc` 指定一份專案文件；`text`、`doc` 都不給時用附件或訊息提到的唯一一份文字文件 |
 | `align_captions`、`transcribe` | 送出語音對齊、語音轉字幕工作 |
 | `align_lyrics` | 送出歌詞對齊（KTV）工作：`text` 歌詞、`doc` 專案文件名稱（讀文件內容當歌詞）、`language`；都沒給時用使用者附加的檔案 |

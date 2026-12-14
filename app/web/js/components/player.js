@@ -279,6 +279,7 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
   const gradeDraft = useStore((s) => s.gradeDraft);
   const maskDraft = useStore((s) => s.maskDraft);
   const transformDraft = useStore((s) => s.transformDraft);
+  const overlayDraft = useStore((s) => s.overlayDraft);
   const compare = useStore((s) => s.gradeCompare);
   const solo = useStore((s) => (s.solo && s.solo.pid === s.pid ? s.solo.keys : null));
   const voiceStems = useStore((s) => s.voiceStems);
@@ -394,6 +395,10 @@ export function Player({ project, clips, hotkeys = true, meters = false, onToggl
   useEffect(() => {
     engineRef.current.setTransformDraft(transformDraft);
   }, [transformDraft]);
+
+  useEffect(() => {
+    engineRef.current.setOverlayDraft(overlayDraft);
+  }, [overlayDraft]);
 
   useEffect(() => {
     engineRef.current.setCompare(compare);

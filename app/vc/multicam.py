@@ -41,6 +41,7 @@ NUDGE_MAX = 10.0
 BOOST_MIN = 3.0  # dB a camera must be quieter than the shot's own before its clip gets a compressor boost
 BOOST_MAX = 60.0  # dB at most (in gain 30 + make up 30)
 EPS = 1e-3
+MIN_LEN = 0.1  # the shortest upper-track clip (opfields.OVERLAY_FIELDS length)
 _EXT = re.compile(r"\.[A-Za-z0-9]{2,4}$")
 
 
@@ -216,6 +217,19 @@ def _cut_items(project: dict, items: list[dict], a: float, b: float, kind: str) 
     return ops
 
 
+def _swallow_slivers(project: dict, a: float, b: float) -> tuple[float, float]:
+    """a..b widened over the piece of an upper-track clip it would leave shorter than MIN_LEN (an upper-track clip is
+    at least MIN_LEN long, so that piece would grow: a selected clip that runs a few ms past its shot left a 0.1 s
+    stub after it)."""
+    for o in _cam_overlays(project, a, b):
+        s, e = float(o["start"]), _ov_end(o)
+        if a - MIN_LEN + EPS < s < a - EPS:
+            a = s
+        if b + EPS < e < b + MIN_LEN - EPS:
+            b = e
+    return a, b
+
+
 def _cam_overlays(project: dict, lo: float, hi: float) -> list[dict]:
     cams = _cam_layers(project)
     return [o for o in project.get("overlays") or [] if o.get("layer") in cams and not o.get("disabled")
@@ -358,6 +372,7 @@ def picture(project: dict, t: float, target: Any, whole: bool = False, sel: Any 
         clip, main, a, b, partial = _whole(project, t, target, sel, lo_hi)
     else:
         clip, main, a, b = _span(project, t, lo_hi)
+    a, b = _swallow_slivers(project, a, b)
     items = _cam_overlays(project, a, b)
     mid = (a + b) / 2
     now = _covering(items, a, b, _ov_end) if whole else [o for o in items if float(o["start"]) <= mid <= _ov_end(o)]

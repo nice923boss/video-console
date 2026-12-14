@@ -82,7 +82,8 @@ def new_overlay(oid: str, media: dict, layer: str, start: float, frame_w: float,
 
 
 # ---------------------------------------------------------------- lib/media-actions.js
-TAKE_KEYS = ("kind", "file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio")
+TAKE_KEYS = ("kind", "file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "log",
+             "original")
 
 
 def take_from_media(media: dict, shot_id: str) -> dict:

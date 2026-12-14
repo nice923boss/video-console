@@ -29,7 +29,7 @@ log = logging.getLogger("vc.package")
 
 _CHUNK = 1 << 20
 FORMAT = "video-console-package"
-_FILE_KEYS = ("file", "thumb", "strip", "wave")
+_FILE_KEYS = ("file", "original", "thumb", "strip", "wave")
 P5_DIR = "p5src"
 # Folders and files a full backup restores besides the media/ files package_layout lists.
 EXTRA_PREFIXES = (f"{DOCS_DIR}/", f"{REVIEWS}/", f"{CLEAN_DIR}/", f"{P5_DIR}/")

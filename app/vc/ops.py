@@ -11,7 +11,7 @@ import re
 from typing import Any, Callable
 
 from . import ktv
-from .linked import follow_ops
+from .linked import close_overlaps, follow_ops
 from .namecard import clean_card as _namecard
 from .p5src import clean_link as _p5_link
 from .opfields import (
@@ -126,7 +126,7 @@ _MEDIA_PATH = re.compile(r"^media/[A-Za-z0-9_./-]+$")
 
 def _check_files(item: dict) -> None:
     """Files referenced by takes/media must stay inside the project's media folder."""
-    for key in ("file", "thumb", "strip", "wave"):
+    for key in ("file", "thumb", "strip", "wave", "original"):
         value = item.get(key)
         if value is None:
             continue
@@ -194,7 +194,8 @@ def _log_info(v: Any) -> dict:
 
 
 RELINK_FIELDS = {**DERIVED_FIELDS, "file": _media_file, "width": _int(0, 100000), "height": _int(0, 100000),
-                 "duration": _float(0.0, 360000.0), "fps": _float(0.0, 1000.0), "hasAudio": _bool, "log": _log_info}
+                 "duration": _float(0.0, 360000.0), "fps": _float(0.0, 1000.0), "hasAudio": _bool, "log": _log_info,
+                 "original": _media_file}
 
 
 def _item_relink(p: dict, op: dict) -> dict | None:
@@ -549,6 +550,8 @@ def apply_op(project: dict, op: dict, defaults: dict) -> list[dict]:
             inverses = apply_op(project, sub, defaults) + inverses
         if before is not None and inverses:
             for sub in follow_ops(before, project, shift=op.get("shift", True) is not False):
+                inverses = apply_op(project, sub, defaults) + inverses
+            for sub in close_overlaps(before, project):
                 inverses = apply_op(project, sub, defaults) + inverses
         return inverses
     if name == "shot.add":

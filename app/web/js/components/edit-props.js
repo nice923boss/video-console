@@ -11,7 +11,6 @@ import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
 import { AUDIO_SPEEDS, MIN_SPEED, MAX_SPEED, audioSpeedPatch } from "../lib/audio-speed.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { hasKeys, valueAt } from "../lib/keyframes.js";
-import { CROP_MAX, SIDES } from "../lib/transform.js";
 import { withDips } from "../lib/declip.js";
 import { VOICE_STATES, voiceState, voiceClip, voiceEnd, generateVoices } from "../lib/voice.js";
 import { openCastDialog } from "../dialogs/cast-dialog.js";
@@ -23,6 +22,7 @@ import {
 import { Button, IconButton, Field, DraftText, NumberInput, Slider, Segmented, Toggle, Select, Badge, Section, TextArea, useDraft } from "./ui.js";
 import { Icon } from "./icons.js";
 import { Inspector } from "./inspector.js";
+import { OverlayTransform } from "./overlay-transform.js";
 import { VoicePanel } from "./voice-panel.js";
 import { VoiceRepair } from "./voice-repair.js";
 import { GradePanel, GradeEditor } from "./grade-panel.js";
@@ -35,6 +35,7 @@ import { StabilizeSettings } from "./stab-panel.js";
 import { P5TextField, P5MoveField } from "./p5-panel.js";
 import { movableCard } from "../lib/alpha-move.js";
 import { NameCardField } from "../dialogs/namecard-dialog.js";
+import { CamColorButton } from "../dialogs/cam-color-dialog.js";
 import { dropSelected } from "./tl-lift.js";
 import { clipKeysHint, isTextKey, keyHint, keyLabel, undoKeyText } from "../lib/keymap.js";
 import { releaseFocus } from "../lib/keys.js";
@@ -239,21 +240,6 @@ function OverlayPanel({ project, item }) {
   const set = (values, label) => update(keyedPatch(item, clamp(clock.time - start, 0, len), values), label);
   const fw = Number(project.settings.width);
   const fh = Number(project.settings.height);
-  const w = at("w", 0.35);
-  const h = overlayHeight({ ...item, w }, media, fw, fh);
-  const mx = 0.03;
-  const my = (0.03 * fw) / fh;
-  const place = ({ x, y, w: size }) =>
-    set({ x: round(clamp(x, -4, 4), 4), y: round(clamp(y, -4, 4), 4), ...(size ? { w: size } : {}) }, "片段位置");
-  const spots = [
-    { label: "滿版", ...fitFrame(media, fw, fh) },
-    { label: "填滿", ...fillFrame(media, fw, fh) },
-    { label: "左上", x: mx, y: my },
-    { label: "右上", x: 1 - w - mx, y: my },
-    { label: "置中", x: (1 - w) / 2, y: (1 - h) / 2 },
-    { label: "左下", x: mx, y: 1 - h - my },
-    { label: "右下", x: 1 - w - mx, y: 1 - h - my },
-  ];
   const remove = () => {
     closePanel();
     ops([{ op: "overlay.delete", id: item.id }], { label: "移除片段" });
@@ -302,32 +288,8 @@ function OverlayPanel({ project, item }) {
         onChange=${(on) => update({ full: on }, on ? "開啟滿版" : "關閉滿版")} />
       ${item.full && html`<${FullShrinkField} project=${project} items=${[item]} />`}
       ${keyed && html`<${ShiftAllToggle} />`}
-      <${Field} label="位置" hint=${keyed ? "這個片段有關鍵幀：下面顯示播放頭位置的值，有關鍵幀的項目會改寫播放頭位置的關鍵幀，開啟整組平移則全部一起移動"
-        : "以畫面左上角為起點；滿版顯示整張素材，填滿蓋滿畫面並裁掉超出的部分"}>
-        <div class="row">
-          ${spots.map((s) => html`<${Button} size="sm" kind="ghost" onClick=${() => place(s)}>${s.label}<//>`)}
-        </div>
-      <//>
-      <div class="row-2">
-        <${Field} label="水平">
-          <${Slider} value=${at("x", 0)} min=${Math.min(-1, at("x", 0))} max=${Math.max(1, at("x", 0))} step=${0.005} format=${pct}
-            onCommit=${(v) => set({ x: round(v, 4) }, "片段位置")} />
-        <//>
-        <${Field} label="垂直">
-          <${Slider} value=${at("y", 0)} min=${Math.min(-1, at("y", 0))} max=${Math.max(1, at("y", 0))} step=${0.005} format=${pct}
-            onCommit=${(v) => set({ y: round(v, 4) }, "片段位置")} />
-        <//>
-      </div>
-      <${Field} label="大小" hint="畫面寬度的百分比，高度依素材比例；超過 100% 時超出畫面的部分會被裁掉">
-        <${Slider} value=${w} min=${0.05} max=${Math.max(2, w)} step=${0.01} format=${pct}
-          onCommit=${(v) => set({ w: round(v, 4) }, "片段大小")} />
-      <//>
-      <${Field} label="不透明度">
-        <${Slider} value=${at("opacity", 1)} min=${0} max=${1} step=${0.01} format=${pct}
-          onCommit=${(v) => set({ opacity: round(v, 2) }, "片段不透明度")} />
-      <//>
-      <${ShapeFields} crop=${item.crop} deg=${at("rotation", 0)} set=${set} update=${update} />
-      ${media && html`<${OverlayGradeSection} item=${item} />`}
+      <${OverlayTransform} project=${project} item=${item} media=${media} local=${local} />
+      ${media && html`<${OverlayGradeSection} item=${item} video=${video} />`}
       <${ChromaField} chroma=${item.chroma} update=${update} />
       ${video && html`<${StabilizeField} item=${item} media=${media} />`}
       ${video && media.namecard && html`<${NameCardField} media=${media} />`}
@@ -373,34 +335,6 @@ function StabilizeField({ item, media }) {
       zoom=${isStabilized(media) ? media.source.zoom : null} disabled=${rendering}
       onApply=${(settings) => stabilizeClip(item.id, "overlay", settings)} />
   <//>`;
-}
-
-// Rotation (keyframable, through set) and crop (one value for the whole clip, percent of its own picture) of an
-// upper-track clip, as app/vc/overlayshape.py renders them.
-function ShapeFields({ crop, deg, set, update }) {
-  const c = { l: 0, r: 0, t: 0, b: 0, ...(crop || {}) };
-  const other = { l: "r", r: "l", t: "b", b: "t" };
-  const most = (k) => round((CROP_MAX - c[other[k]]) * 100, 1);
-  const setSide = (k, v) => {
-    const next = { ...c, [k]: round(clamp(v, 0, most(k)) / 100, 4) };
-    update({ crop: SIDES.some((s) => next[s]) ? next : null }, "裁剪片段");
-  };
-  const side = (k, label) => html`<span class="tf-label">${label}</span>
-    <${NumberInput} class="tf-num" value=${round(c[k] * 100, 1)} min=${0} max=${most(k)} digits=${1} suffix="%"
-      onCommit=${(v) => setSide(k, v)} />`;
-  const turn = (v) => set({ rotation: round(v, 1) }, "片段旋轉");
-  return html`
-    <${Field} label="旋轉" hint="逆時針為正，繞著裁剪後畫面的中心轉">
-      <div class="ov-rot">
-        <${Slider} value=${deg} min=${Math.min(-180, deg)} max=${Math.max(180, deg)} step=${0.5}
-          format=${(v) => `${round(v, 1)}°`} onCommit=${turn} />
-        <${NumberInput} class="tf-num" value=${round(deg, 1)} min=${-3600} max=${3600} step=${0.5} digits=${1} suffix="°"
-          onCommit=${turn} />
-      </div>
-    <//>
-    <${Field} label="裁剪" hint="從片段自己的畫面四邊切掉的比例，切掉的部分變透明、看得到下層；位置與大小仍以裁剪前的整張計算">
-      <div class="ov-crop">${side("l", "左")}${side("r", "右")}${side("t", "上")}${side("b", "下")}</div>
-    <//>`;
 }
 
 // Colour key (GR-09): pixels near the chosen colour turn transparent, for a clip shot on a green or blue screen.
@@ -471,7 +405,7 @@ function FullShrinkField({ project, items }) {
 // The upper-track clip's own colour grade: only its picture, before it is sized, cropped and keyed, so other
 // tracks, cards and the logo stay as they are. The automatic white balance reads the frame at the playhead while
 // it is on this clip, else the clip's middle.
-function OverlayGradeSection({ item }) {
+function OverlayGradeSection({ item, video }) {
   const start = Number(item.start || 0);
   const len = Number(item.length || 0);
   const probe = () => {
@@ -483,6 +417,9 @@ function OverlayGradeSection({ item }) {
     <${GradeEditor} id=${item.id} saved=${fullGrade(item.grade)} probe=${probe}
       onSave=${(grade, label) => ops([{ op: "overlay.update", id: item.id, patch: { grade } }], { label: `片段${label}` })} />
     <p class="insp-hint"><${Icon} name="info" size=${14} /><span>只改這個片段自己的畫面（先調色再縮放、裁剪、去背），不影響其他軌道、字卡與 Logo。</span></p>
+    ${video && html`<${Field} label="多機位色調" hint="B 機、C 機跟主機位顏色不一樣時，量測同一時刻的畫面對齊白平衡，看過並排圖才寫入">
+      <${CamColorButton} ids=${[item.id]} />
+    <//>`}
   <//>`;
 }
 
@@ -868,12 +805,16 @@ function ClipBatchPanel({ project, type, items, anchor }) {
   const off = adjust ? "hidden" : "disabled";
   const name = (x) => (adjust ? x.name || "調整圖層" : x.name || ((project.media || {})[x.mediaId] || {}).name || "片段");
   const keys = batchKeys();
+  const videoIds = adjust ? [] : items.filter((x) => (((project.media || {})[x.mediaId] || {}).kind === "video")).map((x) => x.id);
   return html`<div class="insp-shot">
     <${Head} icon=${adjust ? "palette" : "layers"} title=${`已選 ${items.length} ${what}`}
       sub=${`Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的${adjust ? "調整圖層" : "片段"}`} />
     <div class="insp-scroll">
       ${keys && html`<p class="insp-hint dim">${keys}，${undoKeyText()}一次還原。</p>`}
       ${!adjust && html`<${OverlayBatchFields} project=${project} items=${items} anchor=${anchor} />`}
+      ${!adjust && videoIds.length > 0 && html`<${Field} label="多機位色調" hint="量測這幾段跟同一時刻主層鏡頭的白平衡差，看過並排圖才寫入">
+        <${CamColorButton} ids=${videoIds} />
+      <//>`}
       <ul class="batch-list">${[...items].sort((a, b) => Number(a.start || 0) - Number(b.start || 0)).map((x) => html`<li key=${x.id}>
         ${name(x)}<span class="dim">${fmtSeconds(Number(x.start || 0), 2)} 開始${x[off] ? "，已停用" : ""}</span></li>`)}</ul>
       <${Button} size="sm" onClick=${() => setState({ clipSel: null })}>取消多選<//>

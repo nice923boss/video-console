@@ -32,6 +32,7 @@ export function liftOps(project, clip, target, start) {
       ...(take.wave ? { wave: take.wave } : {}),
       ...(take.alphaCodec ? { alphaCodec: take.alphaCodec } : {}),
       ...(take.log ? { log: take.log } : {}),
+      ...(take.original ? { original: take.original } : {}),
     };
     list.push({ op: "media.add", media });
   }

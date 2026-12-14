@@ -49,6 +49,8 @@ def _prune(project: dict, restored: set[str]) -> int:
             for extra in ("thumb", "strip", "wave"):
                 if item.get(extra) and item[extra] not in restored:
                     item[extra] = item["file"] if extra == "thumb" and item.get("kind") == "image" else None
+            if item.get("original") and item["original"] not in restored:  # the export reads the copy then
+                del item["original"]
             for preview in ("preview2", "preview4", "previewAudio"):  # unset: made again when played
                 if preview in item and item[preview] not in restored:
                     del item[preview]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .. import autocolor, maskstickers, masktrack
+from .. import autocolor, camcolor, maskstickers, masktrack
 from ..opfields import _masks
 from ..server import FileResponse, Request, Router
 from ..util import AppError
@@ -36,6 +36,40 @@ def register(router: Router, app: App) -> None:
         label = str(body.get("label") or "自動調色")[:80]
         res = store.apply(pid, ops, origin="user", label=label)
         return {**res, "shots": report}
+
+    @router.route("GET", "/api/projects/{pid}/cam-color/{job}")
+    def cam_color_report(req: Request) -> dict:
+        """The report of a camcolor job (對齊主機位色調): per file and clip the status, reason, values and
+        residuals; a clip whose grade changed after the measurement carries "stale". Changes nothing."""
+        pid = req.params["pid"]
+        return camcolor.public(camcolor.load_report(store.project_dir(pid), req.params["job"]), store.get(pid))
+
+    @router.route("GET", "/api/projects/{pid}/cam-color/{job}/image")
+    def cam_color_image(req: Request) -> FileResponse:
+        """?clip= -> that clip's picture: one row per sample, columns now | proposed | main camera."""
+        pid, job = req.params["pid"], req.params["job"]
+        report = camcolor.load_report(store.project_dir(pid), job)
+        name = next((c["image"] for f in report["files"] for c in f["clips"]
+                     if c["id"] == req.query.get("clip") and c.get("image")), None)
+        path = camcolor.report_dir(store.project_dir(pid), job) / name if name else None
+        if path is None or not path.is_file():
+            raise AppError("找不到這段的比對圖", 404)
+        return FileResponse(path, cache="private, max-age=86400")
+
+    @router.route("POST", "/api/projects/{pid}/cam-color/{job}/apply")
+    def cam_color_apply(req: Request) -> dict:
+        """Write the proposals of the ticked clips (body.ids) as one undo step; a clip whose grade changed after
+        the measurement is skipped and listed."""
+        pid, job = req.params["pid"], req.params["job"]
+        body = req.json_object()
+        report = camcolor.load_report(store.project_dir(pid), job)
+        ops, skipped = camcolor.apply_ops(store.get(pid), report, body.get("ids"))
+        if not ops:
+            raise AppError("沒有可以套用的片段：" + ("；".join(f"{s['id']} {s['reason']}" for s in skipped[:5])
+                                                   or "沒有勾選任何片段"))
+        label = str(body.get("label") or "對齊主機位色調")[:80]
+        res = store.apply(pid, ops, origin="user", label=label)
+        return {**res, "applied": [op["id"] for op in ops], "skipped": skipped}
 
     @router.route("POST", "/api/projects/{pid}/shots/{sid}/masks/{index}/track")
     def track_mask(req: Request) -> dict:

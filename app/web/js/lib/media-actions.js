@@ -9,7 +9,8 @@ import { fitStart, layerSpans } from "./track-fit.js";
 // Library cards carry their media ids under this type while dragged (a JSON list).
 export const MEDIA_MIME = "application/x-vc-media";
 
-const TAKE_KEYS = ["kind", "file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio"];
+const TAKE_KEYS = ["kind", "file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "log",
+  "original"];
 
 export const isVisualMedia = (m) => m.kind === "image" || m.kind === "video";
 

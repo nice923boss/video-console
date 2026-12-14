@@ -16,6 +16,7 @@ from typing import Any
 from . import opfields, p5src
 from . import ops as opsmod
 from .cover import sync_hidden
+from .emptytracks import prune_ops
 from .events import EventBus
 from .paths import Paths
 from .sequence import summary as seq_summary
@@ -376,6 +377,12 @@ class ProjectStore:
             if synced:
                 inverse = opsmod.apply_ops(work, synced, self._defaults()) + inverse
                 ops_json = f"[{ops_json[1:-1]},{json.dumps(synced, ensure_ascii=False)[1:-1]}]"  # the journal replays both
+            # upper tracks and extra caption rows the edit left with nothing on them go, in the same step (emptytracks.py)
+            # (not in coalesced steps: undo keeps only their first inverse, so it could not bring the track back)
+            pruned = prune_ops(work, ops) if undoable and not coalesce else []
+            if pruned:
+                inverse = opsmod.apply_ops(work, pruned, self._defaults()) + inverse
+                ops_json = f"[{ops_json[1:-1]},{json.dumps(pruned, ensure_ascii=False)[1:-1]}]"
             self._commit(entry, work, ops_json)
             if undoable:
                 self._push_undo(entry, inverse, coalesce, label)
@@ -739,7 +746,7 @@ class ProjectStore:
         referenced: set[str] = set()
         kept = [m for m in project["media"].values() if not m.get("trashed")]
         for item in list(project["takes"].values()) + kept:
-            for key in ("file", "thumb", "strip", "wave", "preview2", "preview4", "previewAudio"):
+            for key in ("file", "original", "thumb", "strip", "wave", "preview2", "preview4", "previewAudio"):
                 if item.get(key):
                     referenced.add(item[key])
             referenced.update((item.get("previewAudioSpeeds") or {}).values())

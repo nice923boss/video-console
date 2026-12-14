@@ -34,13 +34,13 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import masktrack
+from . import masktrack, originals
 from .edits import _clip_at, _clips, r3
 from .export import mask_box
 from .media import AS_709, NO_WINDOW, TO_709, Media
 from .sequence import video_take
 from .store import ProjectStore
-from .takes import TAKE_DIR, commit_takes, find_item, find_shot, item_path, linked, new_take, shot_label, stage_file
+from .takes import TAKE_DIR, commit_takes, find_item, find_shot, linked, new_take, shot_label, stage_file
 from .util import AppError, clamp, new_id
 
 if TYPE_CHECKING:
@@ -236,7 +236,11 @@ def run(store: ProjectStore, media: Media, ctl: "JobControl", work: Path) -> dic
     python = find_python()
     start, end = float(p["from"]), float(p["to"])
     out = work / "erase.mp4"
-    render(media, python, item_path(pdir, item), out, start, end - start, item, p["boxes"], p["frame"], work,
+    # From the camera original the import kept, cut to the range: the copy then starts at 0, so do the boxes' paths.
+    src, at = originals.master_copy(media, pdir, item, work, start, end - start, ctl.cancelled,
+                                    lambda f: ctl.progress(0.02 + f * 0.2, "讀取原檔"))
+    boxes = p["boxes"] if at == start else shift_masks(p["boxes"], at - start)
+    render(media, python, src, out, at, end - start, item, boxes, p["frame"], work,
            ctl.cancelled, lambda f: ctl.progress(0.02 + f * 0.9, "擦除"))
     ctl.check()
     tid = new_id("t")

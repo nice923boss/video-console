@@ -11,7 +11,7 @@ import { fileUrl, fmtSeconds, shotLabel, newId, round, clamp } from "../lib/form
 import { buildSequence, audioLength, audioSpeed, audioMedia, audioTrack, clipSpeed, VOICE_TRACK } from "../lib/sequence.js";
 import { shiftKeys, keyPatch, takeKeys } from "../lib/keyframes.js";
 import { VOICE_STATES, voiceState, castMember } from "../lib/voice.js";
-import { fitStart, fitGap, edgeRoom, layerSpans, groupShift } from "../lib/track-fit.js";
+import { fitStart, fitGap, fitExact, edgeRoom, layerSpans, groupShift } from "../lib/track-fit.js";
 import { playsOwnSound, packCaptionLanes, captionSeams } from "../lib/track-select.js";
 import { parseGlossary, glossaryHits, hitText } from "../lib/glossary.js";
 import { Icon } from "./icons.js";
@@ -43,6 +43,9 @@ const TILE_INSET = 11; // the row's 1px bottom border, then .tl-clip sits 5px in
 const STRIP_FRAMES = 8;
 const SOURCE_ICON = { video: "video", image: "image", empty: "film" };
 const BLOCKED = "這條軌道在這裡沒有足夠的空間，放開不會移動";
+const LOCKED = "這條軌道同一時間已有片段，放開不會移動（按住 Shift 只換軌道、時間不變）";
+const KEEP_TIME = "，時間不變（Shift）";
+const BLOCKED_AUDIO = "這條音軌在這裡沒有足夠的空間，放開不會移動（按住 Shift 可重疊）";
 
 // A clip's keyframes as diamonds along its bottom edge. While its left edge is being trimmed they keep
 // their place on the timeline, as they will once the trim lands.
@@ -134,7 +137,7 @@ export function clipActions(ctx, select, dbl) {
 
 export function Tip({ tip, pps }) {
   if (!tip) return null;
-  return html`<div class=${`tl-drag-tip mono${tip.text === BLOCKED ? " is-blocked" : ""}`} style=${`left:${tip.t * pps}px`}>${tip.text}</div>`;
+  return html`<div class=${`tl-drag-tip mono${[BLOCKED, LOCKED, BLOCKED_AUDIO].includes(tip.text) ? " is-blocked" : ""}`} style=${`left:${tip.t * pps}px`}>${tip.text}</div>`;
 }
 
 export function Handles({ onDown }) {
@@ -202,6 +205,7 @@ function Tiles({ clip, geo, pid, pps, ar, scale }) {
 }
 
 export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
+  const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const transitions = useStore((s) => s.presets.transitions || []);
   const [drag, setDrag] = useState(null);
   const shown = drag && drag.clips ? drag.clips : clips;
@@ -222,24 +226,32 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       axis: "xy",
       onMove: (dx, ev) => {
         const hit = copy ? null : pipLaneAt(ev);
+        // Shift: only up onto an upper track at the same time; the shots never reorder.
+        const lock = !copy && ev.shiftKey;
         if (hit && hit.target !== "video") {
-          const want = round(Math.max(0, snapRange(clip.start + dx / pps, clip.length, snap, ev)), 3);
-          const fit = hit.target.startsWith("layer:") ? fitGap(want, clip.length, layerSpans(project.overlays, hit.target.slice(6))) : want;
+          const want = lock ? clip.start : round(Math.max(0, snapRange(clip.start + dx / pps, clip.length, snap, ev)), 3);
+          const taken = hit.target.startsWith("layer:") ? layerSpans(project.overlays, hit.target.slice(6)) : null;
+          const fit = !taken ? want : lock ? fitExact(want, clip.length, taken) : fitGap(want, clip.length, taken);
           const dy = hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top;
           if (fit == null) {
             lift = null;
             blocked = true;
-            setDrag({ id, dx: (want - clip.start) * pps, dy, insert: null, blocked: true, tip: { t: want, text: BLOCKED } });
+            setDrag({ id, dx: (want - clip.start) * pps, dy, insert: null, blocked: true, tip: { t: want, text: lock ? LOCKED : BLOCKED } });
             return;
           }
-          const start = round(fit, 3);
+          const start = lock ? fit : round(fit, 3);
           lift = { target: hit.target, start };
           const where = hit.target === "new-layer" ? "放到新的畫面軌" : "移到這條上層軌";
-          setDrag({ id, dx: (start - clip.start) * pps, dy, insert: null, tip: { t: start, text: `${where}，開始 ${start.toFixed(2)} 秒${start !== want ? "，對齊相鄰片段" : ""}，原位留空白` } });
+          setDrag({ id, dx: (start - clip.start) * pps, dy, insert: null, tip: { t: start, text: `${where}，開始 ${start.toFixed(2)} 秒${lock ? KEEP_TIME : start !== want ? "，對齊相鄰片段" : ""}，原位留空白` } });
           return;
         }
         lift = null;
         blocked = false;
+        if (lock) {
+          k = ci;
+          setDrag({ id, dx: 0, insert: null, tip: { t: clip.start, text: "按住 Shift 只能往上拖到上層軌，時間不變" } });
+          return;
+        }
         const center = clip.start + clip.length / 2 + dx / pps;
         k = rest.filter((c) => c.start + c.length / 2 < center).length;
         const at = !rest.length || (!copy && k === ci) ? null : k < rest.length ? rest[k].start : rest[k - 1].start + rest[k - 1].length;
@@ -330,7 +342,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
     const geo = drag && drag.geo && drag.id === id ? drag.geo : { start: clip.start, length: clip.length, in: clip.in };
     const moving = drag && drag.dx != null && drag.id === id && !drag.copy;
     const cls = ["tl-clip", `is-${clip.source}`, shotSel && (focus === id || picked.includes(id)) && "is-selected", moving && "is-dragging",
-      moving && drag.blocked && "is-blocked", clip.shot.color && "has-color", (clip.shot.disabled || clip.shot.pictureHidden) && "is-off"].filter(Boolean).join(" ");
+      moving && drag.blocked && "is-blocked", clip.shot.color && "has-color", (clip.shot.disabled || clip.shot.pictureHidden) && "is-off", cutId === id && "is-cut"].filter(Boolean).join(" ");
     const label = shotLabel(clip.shot, clip.index);
     const state = clip.shot.disabled ? "已停用，"
       : clip.shot.pictureHidden ? (clip.shot.pictureAuto ? "被上方畫面蓋滿，自動隱藏畫面（原聲保留），" : "已隱藏畫面（原聲保留），") : "";
@@ -338,7 +350,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
       + (clip.shot.color ? `;--shot-color:${clip.shot.color}` : "")
       + (moving ? `;transform:translate(${drag.dx}px,${drag.dy || 0}px)` : "");
     return html`<div key=${id} class=${cls} style=${style} data-sel=${`shot:${id}`}
-      title=${`${label}，${state}${fmtSeconds(clip.length, 2)}${clip.shot.notes ? `\n${clip.shot.notes}` : ""}\n${trim ? "修剪模式：拖曳左右邊緣滾動剪接點，拖曳中間滑動內容，按住 Shift 拖曳滑移鏡頭" : clipActions(ctx, "拖曳左右邊緣修剪，拖曳中間調整順序，按住 Alt 拖曳複製一份，往上拖到上層軌變成上層片段，雙擊跳到該處，右鍵看更多操作與標籤顏色", "雙擊跳到該處")}`}
+      title=${`${label}，${state}${fmtSeconds(clip.length, 2)}${clip.shot.notes ? `\n${clip.shot.notes}` : ""}\n${trim ? "修剪模式：拖曳左右邊緣滾動剪接點，拖曳中間滑動內容，按住 Shift 拖曳滑移鏡頭" : clipActions(ctx, "拖曳左右邊緣修剪，拖曳中間調整順序，按住 Alt 拖曳複製一份，往上拖到上層軌變成上層片段（按住 Shift 時間不變），雙擊跳到該處，右鍵看更多操作與標籤顏色", "雙擊跳到該處")}`}
       onPointerDown=${(e) => (trim ? trimDown(e, { clips, clip, side: null, ctx, setDrag }) : beginMove(e, clip))} onDblClick=${(e) => setTime(laneTime(e, pps))}>
       <${Tiles} clip=${clip} geo=${geo} pid=${project.id} pps=${pps} ar=${ctx.ar} scale=${ctx.scale} />
       <div class="tl-clip-label"><${Icon} name=${clip.shot.pictureHidden ? "eye-off" : SOURCE_ICON[clip.source]} size=${12} /><span>${label}</span></div>
@@ -383,6 +395,7 @@ function movedSince(cap) {
 }
 
 export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = packCaptionLanes(rowCaptions(project, track)) }) {
+  const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const [drag, setDrag] = useState(null);
   const [ktTip, setKtTip] = useState(null);
   const { pps } = ctx;
@@ -503,7 +516,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
     const kt = wipeMarks(project, cap);
     const cls = ["tl-cap", kt && "has-kt", sel && "is-selected", live(cap) && "is-dragging",
       voice === "stale" && "is-stale", cap.disabled && "is-off", typos.length && "has-typo",
-      seams.next.has(cap.id) && "joins-next", seams.prev.has(cap.id) && "joins-prev"].filter(Boolean).join(" ");
+      seams.next.has(cap.id) && "joins-next", seams.prev.has(cap.id) && "joins-prev", cutId === cap.id && "is-cut"].filter(Boolean).join(" ");
     const who = member ? `${member.name || "未命名"}，${VOICE_STATES[voice].label}\n` : "";
     const bound = cap.shot ? project.shots.findIndex((s) => s.id === cap.shot) : -1;
     const link = bound >= 0 ? `\n綁定 ${shotLabel(project.shots[bound], bound)}` : "";
@@ -546,6 +559,7 @@ function trackSpans(project, skip, key) {
 }
 
 export function AudioClip({ project, item, ctx, selected }) {
+  const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const [drag, setDrag] = useState(null);
   const { pps } = ctx;
   const media = audioMedia(project, item);
@@ -590,6 +604,9 @@ export function AudioClip({ project, item, ctx, selected }) {
         let dy = 0;
         let text;
         if (mode === "move") {
+          // Shift: the clip goes where it is dropped and may overlap the clips on the track (two pieces of music
+          // crossing), on its own track or the one it is moved to.
+          const overlap = ev.shiftKey;
           const want = round(Math.max(0, snapRange(base.start + shift, span, snap, ev)), 3);
           if (vertical) {
             if (!shown) {
@@ -603,25 +620,29 @@ export function AudioClip({ project, item, ctx, selected }) {
           // On a music track the clip slides into a free stretch, lined up with the clip it would run into; moved
           // over to another music track, only the free stretch under it will do.
           const dest = target || own;
-          const fit = dest === VOICE_TRACK || dest === "new" ? want
-            : dest === own ? fitStart(want, span, mates) : fitGap(want, span, trackSpans(project, item.id, dest));
+          const packs = dest === VOICE_TRACK || dest === "new";
+          const spans = packs ? [] : dest === own ? mates : trackSpans(project, item.id, dest);
+          const fit = packs || overlap ? want : dest === own ? fitStart(want, span, spans) : fitGap(want, span, spans);
           if (fit == null) {
             next = null;
             patch = null;
-            setDrag({ ...base, start: want, mode, dy, copy, blocked: true, tip: { t: want, text: BLOCKED } });
+            setDrag({ ...base, start: want, mode, dy, copy, blocked: true, tip: { t: want, text: BLOCKED_AUDIO } });
             return;
           }
           const start = round(fit, 3);
           next = { ...base, start };
           patch = { start };
           text = `${copy ? COPY : ""}開始 ${start.toFixed(2)} 秒`;
-          if (start !== want) text += "，對齊相鄰片段";
+          if (overlap && fitExact(start, span, spans) == null) text += "，和相鄰片段重疊（Shift）";
+          else if (start !== want) text += "，對齊相鄰片段（按住 Shift 可重疊）";
           if (target === "new") text += "，放到新的音軌";
           else if (target === VOICE_TRACK) text += "，移到配音軌";
           else if (target) text += "，合併到這條音軌";
         } else if (mode === "l") {
           const s = snap(base.start + shift, ev) - base.start;
-          const floor = ev.ctrlKey ? prevEnd - earliest : prevEnd; // pushed clips go back as far as 0 s
+          // Ctrl pushes the clips before it back (as far as 0 s); Shift lets the edge run over them.
+          const over = ev.shiftKey && !ev.ctrlKey;
+          const floor = ev.ctrlKey ? prevEnd - earliest : over ? 0 : prevEnd;
           const tIn = round(clamp(a0 + s * sp, Math.max(0, a0 - base.start * sp, a0 + (floor - base.start) * sp), b0 - MIN_ITEM * sp), 3);
           const start = round(base.start + (tIn - a0) / sp, 3);
           const gap = ev.ctrlKey ? prevEnd - start : 0;
@@ -630,9 +651,11 @@ export function AudioClip({ project, item, ctx, selected }) {
           patch = { start, in: tIn };
           text = `入點 ${tIn.toFixed(2)} 秒`;
           if (pushed.length) text += `，往前推 ${pushed.length} 段`;
-          else if (Math.abs(start - prevEnd) < 1e-3) text += "，碰到相鄰片段（按住 Ctrl 推開）";
+          else if (over && start < prevEnd - 1e-3) text += "，和相鄰片段重疊（Shift）";
+          else if (Math.abs(start - prevEnd) < 1e-3) text += "，碰到相鄰片段（按住 Ctrl 推開、Shift 重疊）";
         } else {
-          const roof = ev.ctrlKey ? cap : Math.min(cap, a0 + (nextStart - base.start) * sp);
+          const over = ev.shiftKey && !ev.ctrlKey;
+          const roof = ev.ctrlKey || over ? cap : Math.min(cap, a0 + (nextStart - base.start) * sp);
           const tOut = round(clamp((snap(base.start + span + shift, ev) - base.start) * sp + a0, a0 + MIN_ITEM * sp, roof), 3);
           const end = base.start + (tOut - a0) / sp;
           const gap = ev.ctrlKey ? end - nextStart : 0;
@@ -641,7 +664,8 @@ export function AudioClip({ project, item, ctx, selected }) {
           patch = { out: full > 0 && tOut >= full - 1e-3 ? null : tOut };
           text = `出點 ${tOut.toFixed(2)} 秒`;
           if (pushed.length) text += `，往後推 ${pushed.length} 段`;
-          else if (Math.abs(end - nextStart) < 1e-3) text += "，碰到相鄰片段（按住 Ctrl 推開）";
+          else if (over && end > nextStart + 1e-3) text += "，和相鄰片段重疊（Shift）";
+          else if (Math.abs(end - nextStart) < 1e-3) text += "，碰到相鄰片段（按住 Ctrl 推開、Shift 重疊）";
         }
         const t = mode === "r" ? next.start + audioLength(next, media) : next.start;
         setDrag({ ...next, mode, dy, copy, tip: { t, text } });
@@ -703,14 +727,14 @@ export function AudioClip({ project, item, ctx, selected }) {
   const width = Math.max(4, len * pps);
   const name = item.name || (media && media.name) || "音訊";
   const cls = ["tl-audio", selected && "is-selected", item.muted && "is-muted", !media && "is-missing", live && "is-dragging",
-    live && live.blocked && "is-blocked"].filter(Boolean).join(" ");
+    live && live.blocked && "is-blocked", cutId === item.id && "is-cut"].filter(Boolean).join(" ");
   const fi = Math.min(Number(shown.fadeIn || 0), len / 2) * pps;
   const fo = Math.min(Number(shown.fadeOut || 0), len / 2) * pps;
   const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "");
   const ghost = drag && drag.copy ? drag : null;
   return html`<div class=${cls} style=${style} data-sel=${`audio:${item.id}`}
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(len, 2)}\n${clipActions(ctx,
-      `${free ? "上下拖曳換音軌，" : ""}按住 Alt 拖曳複製一份，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段`, "雙擊跳到開頭")}`}
+      `${free ? "上下拖曳換音軌，" : ""}按住 Shift 拖曳或拉邊緣可和相鄰片段重疊，按住 Alt 拖曳複製一份，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段`, "雙擊跳到開頭")}`}
     onPointerDown=${(e) => begin(e, "move")} onDblClick=${() => setTime(cur.start)}>
     ${media && html`<${Wave} pid=${project.id} media=${media} tIn=${cur.in} len=${len} speed=${sp} width=${width} item=${shown}
       start=${cur.start} win=${ctx.win} />`}
@@ -782,6 +806,7 @@ function pipLaneAt(ev) {
 }
 
 export function OverlayClip({ project, item, ctx, selected }) {
+  const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const [drag, setDrag] = useState(null);
   const { pps } = ctx;
   const media = (project.media || {})[item.mediaId];
@@ -812,22 +837,26 @@ export function OverlayClip({ project, item, ctx, selected }) {
         let text;
         insert = null;
         if (mode === "move") {
-          const want = round(Math.max(0, snapRange(base.start + shift, base.length, snap, ev)), 3);
+          // Shift: only the track changes, the time stays (so no going in among the shots either).
+          const lock = ev.shiftKey;
+          const want = lock ? base.start : round(Math.max(0, snapRange(base.start + shift, base.length, snap, ev)), 3);
           const hit = pipLaneAt(ev);
-          target = hit && hit.lane !== home && (hit.target !== "video" || (media && !copy)) ? hit.target : null;
+          target = hit && hit.lane !== home && (hit.target !== "video" || (media && !copy && !lock)) ? hit.target : null;
           const layer = !target ? item.layer : target.startsWith("layer:") ? target.slice(6) : null;
-          const fit = !layer ? want : target ? fitGap(want, base.length, spansOn(layer)) : fitStart(want, base.length, spansOn(layer));
+          const fit = !layer ? want : lock ? fitExact(want, base.length, spansOn(layer))
+            : target ? fitGap(want, base.length, spansOn(layer)) : fitStart(want, base.length, spansOn(layer));
           if (fit == null) {
             next = null;
-            dy = hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top;
-            setDrag({ ...base, start: want, mode, dy, copy, insert: null, blocked: true, tip: { t: want, text: BLOCKED } });
+            dy = hit ? hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top : 0;
+            setDrag({ ...base, start: want, mode, dy, copy, insert: null, blocked: true, tip: { t: want, text: lock ? LOCKED : BLOCKED } });
             ctx.onPipGap(null);
             return;
           }
-          const start = round(fit, 3);
+          const start = lock ? fit : round(fit, 3);
           next = { ...base, start };
           text = `${copy ? COPY : ""}開始 ${start.toFixed(2)} 秒`;
-          if (start !== want) text += "，對齊相鄰片段";
+          if (lock) text += KEEP_TIME;
+          else if (start !== want) text += "，對齊相鄰片段";
           if (target) {
             dy = hit.lane.getBoundingClientRect().top - home.getBoundingClientRect().top;
             if (target === "video") {
@@ -893,12 +922,12 @@ export function OverlayClip({ project, item, ctx, selected }) {
   const name = item.name || (media && media.name) || "片段";
   const thumb = media ? media.thumb || (still ? media.file : "") : "";
   const cls = ["tl-clip", "tl-pip", still ? "is-image" : "is-video", selected && "is-selected", !media && "is-missing",
-    live && "is-dragging", live && live.blocked && "is-blocked", item.disabled && "is-off"].filter(Boolean).join(" ");
+    live && "is-dragging", live && live.blocked && "is-blocked", item.disabled && "is-off", cutId === item.id && "is-cut"].filter(Boolean).join(" ");
   const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "");
   const ghost = drag && drag.copy ? drag : null;
   return html`<div class=${cls} style=${style} data-sel=${`overlay:${item.id}`}
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(cur.length, 2)}\n${clipActions(ctx,
-      "拖曳移動，按住 Alt 拖曳複製一份（p5 與人名字卡會另存獨立的素材），上下拖曳換軌道，拖進「畫面」軌可穿插成鏡頭，拖曳左右邊緣修剪，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段",
+      "拖曳移動，按住 Alt 拖曳複製一份（p5 與人名字卡會另存獨立的素材），上下拖曳換軌道，按住 Shift 上下拖曳只換軌道、時間不變，拖進「畫面」軌可穿插成鏡頭，拖曳左右邊緣修剪，雙擊跳到開頭，Ctrl+點擊逐一加選，Shift+點擊選取同一軌中間的片段",
       "雙擊跳到開頭")}`}
     onPointerDown=${(e) => begin(e, "move")} onDblClick=${() => setTime(cur.start)}>
     ${thumb && html`<div class="tl-tiles" style=${`background-image:url("${fileUrl(project.id, thumb)}");background-size:auto 100%`}></div>`}

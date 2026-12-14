@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from . import logcolor
+from . import logcolor, originals
 from .media import Media, image_size
 from .sequence import clip_bounds, clip_speed, video_take
 from .util import AppError, kind_of, new_id, now
@@ -44,10 +44,12 @@ def stage_file(
 ) -> dict:
     """Move src to project_dir/folder/<item_id><ext> and describe it.
 
-    Videos the browser cannot play become MP4 (Media.to_web_video; the original is removed). A log picture
-    (logcolor.decide with `log_choice`, CL-01) is turned into Rec.709 colour in that same conversion. Returns the
+    Videos the browser cannot play become MP4 (Media.to_web_video). A log picture (logcolor.decide with
+    `log_choice`, CL-01) is turned into Rec.709 colour in that same conversion. When the picture had to be
+    re-encoded, the camera original stays as <item_id>.orig<ext> and the MP4 is a preview copy at most 1920
+    pixels wide (originals.py); a container change alone keeps the picture and removes the original. Returns the
     file part of a take / media item: kind, file, thumb, strip, wave, width, height, duration, fps, hasAudio,
-    and log when the picture was shot in log. `log_choice` is the import's choice (auto, off, a curve); None, for a
+    log when the picture was shot in log, and original when one is kept. `log_choice` is the import's choice (auto, off, a curve); None, for a
     file the app made itself, skips the check.
     """
     kind = kind_of(src.name)
@@ -67,11 +69,13 @@ def stage_file(
         elif kind == "video":
             dst = _stage_video(media, dst, thumbs, item_id, info, cancelled, on_progress, log_choice)
             info["file"] = f"{folder}/{dst.name}"
+            if info.get("original"):
+                info["original"] = f"{folder}/{info['original']}"
         else:
             _stage_audio(media, dst, thumbs / f"{item_id}{WAVE_SUFFIX}", info)
     except BaseException:
         dst.unlink(missing_ok=True)
-        for leftover in thumbs.glob(f"{item_id}*"):
+        for leftover in [*dst_dir.glob(f"{item_id}.*"), *thumbs.glob(f"{item_id}*")]:  # a kept original too
             leftover.unlink(missing_ok=True)
         raise
     return info
@@ -105,13 +109,20 @@ def _stage_video(media: Media, path: Path, thumbs: Path, item_id: str, info: dic
         raise AppError("這個影片檔沒有畫面軌", 415)
     found = logcolor.decide(path, probe, log_choice) if log_choice else None
     restore = bool(found and found["restored"])
+    original = None
     if restore or not media.web_playable(probe, path):
         web = path.with_name(f"{item_id}.web.mp4")
         cube = path.with_name(f"{item_id}.log.cube")
         colour, step = None, None
+        # The camera original is kept and a smaller preview copy made (originals.py), unless only the container
+        # was the problem (the picture is then copied as it is) or the picture is see-through (the copy loses it).
+        keep = (restore or not media.web_copyable(probe)) and not probe.get("alpha")
+        size = originals.proxy_size(probe["width"], probe["height"]) if keep else None
+        if keep:
+            info.update(width=probe["width"], height=probe["height"], fps=round(float(probe["fps"] or 0.0), 3))
         if restore:
             cube.write_text(logcolor.build_cube(found["curve"], found["gamut"]), encoding="utf-8")
-            colour = logcolor.video_filter(found["curve"], cube.name)
+            colour = logcolor.video_filter(found["curve"], cube.name, size=size)
             text = f"還原 {found['label']} 色彩"
             if on_progress:
                 on_progress(0.06, text)
@@ -119,20 +130,27 @@ def _stage_video(media: Media, path: Path, thumbs: Path, item_id: str, info: dic
         elif on_progress:
             on_progress(0.97, "轉換成瀏覽器可播放的格式")
         try:
-            media.to_web_video(path, web, cancelled, colour=colour, on_progress=step)
+            media.to_web_video(path, web, cancelled, colour=colour, on_progress=step, size=size)
         except BaseException:
             web.unlink(missing_ok=True)
             raise
         finally:
             cube.unlink(missing_ok=True)
-        path.unlink(missing_ok=True)
+        if keep:
+            original = path.with_name(f"{item_id}.orig{path.suffix.lower()}")
+            path.replace(original)
+        else:
+            path.unlink(missing_ok=True)
         final = path.with_name(f"{item_id}.mp4")
         web.replace(final)
         path = final
         probe = media.probe(path)
     duration = float(probe["duration"] or 0.0)
-    info.update(width=probe["width"], height=probe["height"], duration=round(duration, 3),
-                fps=round(float(probe["fps"] or 0.0), 3), hasAudio=bool(probe["hasAudio"]))
+    info.update(duration=round(duration, 3), hasAudio=bool(probe["hasAudio"]))
+    if original is None:
+        info.update(width=probe["width"], height=probe["height"], fps=round(float(probe["fps"] or 0.0), 3))
+    else:
+        info["original"] = original.name  # stage_file adds the folder
     if found:
         info["log"] = found
     if probe.get("alpha"):
@@ -184,6 +202,11 @@ def _stage_audio(media: Media, path: Path, wave: Path, info: dict) -> None:
                 wave=f"{THUMB_DIR}/{wave.name}")
 
 
+# What stage_file returns only for some files: a waveform, a see-through codec, the log record, the kept camera
+# original (originals.py).
+OPTIONAL_KEYS = ("wave", "alphaCodec", "log", "original")
+
+
 def new_take(shot_id: str | None, staged: dict, *, source: dict, prompt: str = "", negative: str = "",
              seed: int | None = None, params: dict | None = None, parent: str | None = None,
              job_id: str | None = None, label: str = "", take_id: str | None = None) -> dict:
@@ -205,12 +228,7 @@ def new_take(shot_id: str | None, staged: dict, *, source: dict, prompt: str = "
         "label": label,
         "jobId": job_id,
     }
-    if staged.get("wave"):
-        take["wave"] = staged["wave"]
-    if staged.get("alphaCodec"):
-        take["alphaCodec"] = staged["alphaCodec"]
-    if staged.get("log"):
-        take["log"] = staged["log"]
+    take.update({k: staged[k] for k in OPTIONAL_KEYS if staged.get(k)})
     return take
 
 
@@ -218,16 +236,12 @@ def new_media(staged: dict, name: str, media_id: str) -> dict:
     item = {"id": media_id, "name": name[:200], "created": now(), "favorite": False, "note": ""}
     item.update({k: staged.get(k) for k in ("kind", "file", "thumb", "strip", "width", "height", "duration", "fps",
                                              "hasAudio")})
-    if staged.get("wave"):
-        item["wave"] = staged["wave"]
-    if staged.get("alphaCodec"):
-        item["alphaCodec"] = staged["alphaCodec"]
-    if staged.get("log"):
-        item["log"] = staged["log"]
+    item.update({k: staged[k] for k in OPTIONAL_KEYS if staged.get(k)})
     return item
 
 
-RELINK_KEYS = ("file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "alphaCodec", "log")
+RELINK_KEYS = ("file", "thumb", "strip", "wave", "width", "height", "duration", "fps", "hasAudio", "alphaCodec", "log",
+               "original")
 
 
 def relink_ops(project: dict, item: dict, staged: dict) -> list[dict]:

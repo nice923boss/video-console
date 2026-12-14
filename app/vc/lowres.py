@@ -2,7 +2,8 @@
 1/4, the video files the sequence and the picture-in-picture clips play are copied at that size on a background
 thread, so long or 4K footage decodes faster in the browser. The copies are saved in media/thumbs next to the
 other derived files and recorded on the take or media item (preview2 / preview4), so each is made once; the
-export always reads the original. Files above 30 fps (59.94 / 60 fps camera footage) are copied at half the
+export never reads them. The size is a fraction of the item's width and height, which for an item that kept its
+camera original (originals.py) are the original's: its file, the import's preview copy, often is the 1/2 copy. Files above 30 fps (59.94 / 60 fps camera footage) are copied at half the
 frame rate: at full rate they dropped frames in the preview, most of all while the player sped a picture up to
 catch up with the sound."""
 from __future__ import annotations
@@ -107,22 +108,47 @@ class LowRes:
         src = pdir / item["file"] if item else None
         if src is None or not src.is_file() or not lacks_copy(item, scale):
             return
-        dst = pdir / THUMB_DIR / f"{item_id}_p{scale}{'h' if halved(item) else ''}.mp4"
-        part = dst.with_name(f"{dst.stem}.part.mp4")  # the browser never sees a half-written file
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        self._media().run(transcode_args(src, part, scale, float(item.get("fps") or 0)), timeout=3 * 3600)
-        part.replace(dst)
-        self._store.apply(pid, [{"op": "item.derive", "id": item_id,
-                                 "patch": {f"preview{scale}": f"{THUMB_DIR}/{dst.name}"}}],
+        size = target_size(item, scale)
+        if item.get("original") and is_copy(item, scale, self._media().probe(src)):
+            # The import's preview copy of a kept original (originals.py) is already this small.
+            rel = item["file"]
+        else:
+            dst = pdir / THUMB_DIR / f"{item_id}_p{scale}{'h' if halved(item) else ''}.mp4"
+            part = dst.with_name(f"{dst.stem}.part.mp4")  # the browser never sees a half-written file
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            self._media().run(transcode_args(src, part, scale, float(item.get("fps") or 0), size), timeout=3 * 3600)
+            part.replace(dst)
+            rel = f"{THUMB_DIR}/{dst.name}"
+        self._store.apply(pid, [{"op": "item.derive", "id": item_id, "patch": {f"preview{scale}": rel}}],
                           origin="job", undoable=False)
         log.info("Made the 1/%d preview copy of %s in %s", scale, item_id, pid)
 
 
-def transcode_args(src: Path, dst: Path, scale: int, fps: float = 0.0) -> list[str]:
-    """H.264 at 1/scale of the picture size (even sides) and half the frame rate above 30 fps, a keyframe every
-    15 frames so seeking stays quick, and the first sound stream, which the preview plays from the same element."""
+def target_size(item: dict, scale: int) -> tuple[int, int] | None:
+    """1/scale of the item's picture size (even sides): an item that kept its camera original records the
+    original's size, while its file is a smaller copy. None when the item has no size: then of the file's."""
+    w, h = int(item.get("width") or 0), int(item.get("height") or 0)
+    if w <= 0 or h <= 0:
+        return None
+    return max(2, w // scale // 2 * 2), max(2, h // scale // 2 * 2)
+
+
+def is_copy(item: dict, scale: int, info: dict) -> bool:
+    """Whether the item's file can serve as its 1/scale copy: an original was kept, the file is no larger than
+    that size, and no frame rate needs halving."""
+    size = target_size(item, scale)
+    return bool(item.get("original") and size and not halved(item)
+                and int(info.get("width") or 0) <= size[0] + 2 and int(info.get("height") or 0) <= size[1] + 2)
+
+
+def transcode_args(src: Path, dst: Path, scale: int, fps: float = 0.0,
+                   size: tuple[int, int] | None = None) -> list[str]:
+    """H.264 at 1/scale of the picture size (size, or the file's own; even sides) and half the frame rate above
+    30 fps, a keyframe every 15 frames so seeking stays quick, and the first sound stream, which the preview plays
+    from the same element."""
     rate = f"fps={frame_rate(fps / 2)}," if fps > HIGH_FPS else ""
+    dims = f"{size[0]}:{size[1]}" if size else f"trunc(iw/{scale}/2)*2:trunc(ih/{scale}/2)*2"
     return ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?", "-sn",
-            "-vf", f"{rate}scale=trunc(iw/{scale}/2)*2:trunc(ih/{scale}/2)*2:flags=bilinear",
+            "-vf", f"{rate}scale={dims}:flags=bilinear",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "15", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]

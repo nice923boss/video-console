@@ -24,6 +24,12 @@ export function fitStart(want, len, taken) {
 
 // Where a clip moved over from another track lands: inside the free stretch under its middle, lined up with a
 // neighbour it would run into, or null when that stretch is too short (it is not pushed on to some other gap).
+// `start` itself when a clip `len` long fits there without overlapping any of `taken`, else null: a Shift+drag
+// up or down keeps the clip's time and only changes its track.
+export function fitExact(start, len, taken) {
+  return taken.some((sp) => sp.s < start + len - EPS && sp.e > start + EPS) ? null : start;
+}
+
 export function fitGap(want, len, taken) {
   const mid = Math.max(0, want) + len / 2;
   if (taken.some((sp) => mid > sp.s + EPS && mid < sp.e - EPS)) return null;

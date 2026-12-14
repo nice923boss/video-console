@@ -20,7 +20,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
-from . import maskstickers, masktrack
+from . import maskstickers, masktrack, originals
 from .captions import ass_text as _ass_text
 from .captions import ass_time as _ass_time
 from .captions import caption_ass, shown_captions
@@ -37,7 +37,7 @@ from .media import ALPHA_DECODERS, AS_709, TAGS_709, TO_709, Media, lut_filter
 from .overlayshape import backdrop, framed, shape_overlay
 from .personlayer import frames_on, person_fades, person_layer, retreat_frames, split_frames
 from .sequence import VOICE_TRACK, XFADE_NAMES, audio_media, audio_track, build_sequence, overlay_speed, total_duration
-from .transform import transform_filter
+from .transform import reframe_size, transform_filter
 from .util import AppError, safe_filename
 from .voiceclean import ensure_stems, mix_lines, shot_sound, stems_for
 
@@ -331,18 +331,27 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
             if window and not (frame_at(start, fps) < window[1] and window[0] < frame_at(start + length, fps)):
                 continue  # covers no frame of the segment
             still = media["kind"] == "image"
+            # A video's picture comes from its camera original when the import kept one (originals.py), its sound
+            # from the file, then a second input. Shown no wider than the frame and not keyed (the key wants the
+            # file's own pixels), its restore may scale it down to cover the frame first.
+            widest = max([float(item.get("w") or 0.35),
+                          *(float(kf["w"]) for kf in item.get("keyframes") or [] if "w" in kf)])
+            small = (w, h) if widest <= 1 and not (item.get("chroma") or {}).get("on") else None
+            src, as_709 = (originals.picture_source(project_dir, media, small)
+                           if picture and not still and not layer.get("hidden") else (media["file"], AS_709))
+            span = [*DECODE_THREADS, "-ss", f"{float(item.get('in') or 0.0):.3f}", "-t", f"{length * speed:.3f}"]
             if still:
                 # One frame, decoded once; loop() below repeats it (an image read with -loop 1 was decoded anew,
                 # and every filter ran again, for each frame it covers).
                 inputs.append(["-threads", "1", "-i", media["file"]])
             else:
                 decoder = ALPHA_DECODERS.get(media.get("alphaCodec") or "")
-                inputs.append([*DECODE_THREADS, "-ss", f"{float(item.get('in') or 0.0):.3f}",
-                               "-t", f"{length * speed:.3f}", *(["-c:v", decoder] if decoder else []),
-                               "-i", media["file"]])
+                inputs.append([*span, *(["-c:v", decoder] if decoder else []), "-i", src])
             idx = len(inputs) - 1
             if loud:
-                sounds.append((idx, start, length, kf_expr(item, "volume", "t", 0.0, 1.0), speed))
+                if src != media["file"]:
+                    inputs.append([*span, "-i", media["file"]])
+                sounds.append((len(inputs) - 1, start, length, kf_expr(item, "volume", "t", 0.0, 1.0), speed))
             if layer.get("hidden") or not picture:
                 continue
             # The clip covers the frames from frame_at(start) to frame_at(end), the same frames the cuts below land
@@ -403,7 +412,7 @@ def _plan_overlays(project: dict, project_dir: Path, label: str, total: float, o
                 # timeline drops the rest after every filter ran on them. fps round=up keeps those same frames
                 # (ceil(t * rate) <= n exactly when t <= n / rate) and drops the rest before the filters.
                 chain = [f"setpts={pts}+{on:.3f}/TB", *([f"trim=start={seg_start - SKIP_MARGIN:.3f}"] if skip else []),
-                         f"fps={frame_rate(fps)}:round=up", AS_709, *key, *fade_first, *size, *pad, *look, *fade_last]
+                         f"fps={frame_rate(fps)}:round=up", as_709, *key, *fade_first, *size, *pad, *look, *fade_last]
             if pad:
                 x, y = 0, 0
             elif shape:
@@ -560,23 +569,38 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
                          f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}[v{i}]")
             video_index.setdefault(i, len(inputs) - 1)
             continue
+        visible = clip["source"] in ("video", "image") and not (disabled or hidden)
+        # A reframed shot (二次構圖) is fitted larger than the frame, as far as its file has the detail, and its
+        # transform crops that straight to the frame (transform.reframe_size).
+        fw, fh = reframe_size(clip["shot"], clip["take"], opts["fit"], w, h) if visible else (w, h)
+        src, as_709 = None, AS_709
         if disabled or (hidden and clip["source"] != "video"):
             # A disabled shot keeps its place on the timeline as black and silence.
             inputs.append(["-f", "lavfi", "-t", f"{length:.3f}", "-i", f"color=c=black:s={w}x{h}:r={frame_rate(fps)}"])
         elif clip["source"] == "video":
-            inputs.append([*DECODE_THREADS, "-ss", f"{clip['in']:.3f}", "-t", f"{length * speed:.3f}",
-                           "-i", clip["take"]["file"]])
+            # The picture from the camera original when the import kept one (originals.py); a hidden picture
+            # only needs the file's sound.
+            # fit (below) scales it to the frame (fw x fh) next, so its restore may scale it down to cover that first.
+            src, as_709 = (clip["take"]["file"], AS_709) if hidden else originals.picture_source(project_dir,
+                                                                                                    clip["take"],
+                                                                                                    (fw, fh))
+            inputs.append([*DECODE_THREADS, "-ss", f"{clip['in']:.3f}", "-t", f"{length * speed:.3f}", "-i", src])
         elif clip["source"] == "image":
             inputs.append(["-loop", "1", "-framerate", frame_rate(fps), "-t", f"{length:.3f}", "-i", clip["take"]["file"]])
         else:
             inputs.append(["-f", "lavfi", "-t", f"{length:.3f}", "-i", f"color=c={SLATE_COLOR}:s={w}x{h}:r={frame_rate(fps)}"])
         idx = len(inputs) - 1
         video_index[i] = idx
+        if src and src != clip["take"]["file"] and not window and _clip_sounds(clip):
+            # Its sound, from the file: video_index is where _plan_audio reads a clip's sound.
+            inputs.append([*DECODE_THREADS, "-ss", f"{clip['in']:.3f}", "-t", f"{length * speed:.3f}",
+                           "-i", clip["take"]["file"]])
+            video_index[i] = len(inputs) - 1
         # setpts must come before fps: after setpts the link has no constant rate and xfade rejects it.
         pts = "PTS-STARTPTS" if speed == 1 or disabled else f"(PTS-STARTPTS)/{speed:.4f}"
         lut = f"{lut_filter(shot_luts[i])}," if shot_luts and i in shot_luts else ""
         if clip["source"] == "video":
-            lut = f"{AS_709},{lut}"
+            lut = f"{as_709},{lut}"
         # Masks sit on the fitted frame, so a box drawn over the preview lands on the same pixels. Erase boxes draw
         # nothing: the shot plays a copy with them taken out (erase.py), or they wait for one (exportcheck eraseStale).
         masks = ([m for m in clip["shot"].get("masks") or [] if m.get("mode") != "erase"]
@@ -592,7 +616,6 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         black = "drawbox=c=black:t=fill," if hidden and clip["source"] == "video" else ""
         # Opacity, move, scale, rotate, trim and distort (ED-30) work on the fitted, masked frame, so the boxes move
         # with the picture, as the preview's matrix3d carries them.
-        visible = clip["source"] in ("video", "image") and not (disabled or hidden)
         # A keyed shot (green screen) loses its key colour after it is fitted and masked; what it leaves open,
         # including the bars of a contained fit, which are padded in the key colour, shows its backdrop picture
         # (or black). The transform then moves the keyed person alone, over a backdrop that stays put.
@@ -603,12 +626,12 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         # old recording, set beside new slides on the course backdrop).
         backed = keyed or (visible and bool(clip["shot"].get("backdrop"))
                            and bool(transform_filter(clip["shot"].get("transform"), w, h)))
-        tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=backed) if visible else ""
+        tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=backed, picture=(fw, fh)) if visible else ""
         # ED-32: a slowed shot set to 補幀 gets in-between frames by motion interpolation instead of repeated ones,
         # made on the fitted frame (output size, whatever the file's).
         smooth = (f"minterpolate=fps={frame_rate(fps)}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
                   if visible and clip["source"] == "video" and speed < 1 and clip["shot"].get("smoothSlow") else "")
-        fit = _fit_filter(opts['fit'], w, h, '0x' + chroma['color'][1:] if keyed else 'black')
+        fit = _fit_filter(opts['fit'], fw, fh, '0x' + chroma['color'][1:] if keyed else 'black')
         hold = f"tpad=stop_mode=clone:stop_duration={length:.3f},trim=end_frame={n}"
         base = (f"[{idx}:v]setpts={pts},{lut}{fit},"
                 f"{black}setsar=1,{smooth}fps={frame_rate(fps)},{TO_709},{hold}")
@@ -667,7 +690,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         out = f"v{i}s" if thin else f"v{i}"
         main = f"v{i}t" if tf and masks else out
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
-        graph.extend(_mask_chains(main, masks, w, h, clip["in"], speed, sticker))
+        graph.extend(_mask_chains(main, masks, fw, fh, clip["in"], speed, sticker))
         if tf and masks:
             graph.append(f"[{main}]{tf}[{out}]")
         if thin:
