@@ -934,6 +934,9 @@ a.exp-doc:hover { border-color: var(--border-strong); background: var(--surface-
 .cast-cloud { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: calc(11.5px * var(--text-scale)); }
 .cast-cloud > .select { flex: 1; min-width: 0; max-width: 200px; }
 .cast-lines { font-size: calc(11.5px * var(--text-scale)); text-align: right; white-space: nowrap; }
+.cast-reading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: calc(11.5px * var(--text-scale)); }
+.cast-rd { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cast-rd > .num { width: 82px; flex: none; }
 .cast-look { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: calc(11.5px * var(--text-scale)); }
 .cast-look > .input { flex: 1; min-width: 0; }
 .cast-look-ref { flex: none; width: 30px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-input); overflow: hidden; background: none; cursor: pointer; }

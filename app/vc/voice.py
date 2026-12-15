@@ -1,9 +1,16 @@
 """AI voice-over through Audio8Voice (local) or VoAI (cloud), and the "voice" job that speaks one caption.
 
 A caption names a speaker (a cast member: name, engine, voice, speed, volume; a VoAI member also has
-a style and a model version). The job asks the member's engine for the line, stages the WAV as
-project media and puts it on the audio track at the caption's start, replacing the caption's previous
-voice-over. Audio8Voice jobs share the "comfy" lane so they never run on the GPU at the same time as a
+a style and a model version, an Audio8Voice member may set its reading: temperature, sentence pause,
+clause pause, pitch, treble, loudness). The job asks the member's engine for the line, stages the WAV as project media and puts it
+on the audio track at the caption's start, replacing the caption's previous voice-over. What is said is
+the caption's "say" (念法: punctuation, readings of names) when it has one, else its text.
+
+A voice job with {"captionId": first, "through": last} speaks the captions from first to last (one
+caption track, in time order) as one line, so the voice keeps its flow across them (AU-16): the clip
+starts at the first caption and carries the captions' ids in its media source; each caption after the
+first moves to where the voice reaches its words. Voicing any caption of such a span again voices the
+whole span. Audio8Voice jobs share the "comfy" lane so they never run on the GPU at the same time as a
 ComfyUI render; VoAI jobs run on a cloud lane of their own.
 
 A voice job with payload {"prepare": voice} speaks nothing: it has Audio8Voice transcribe and encode
@@ -17,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -58,6 +66,14 @@ VOAI_KEY = "voai.api_key"
 VOAI_TIMEOUT = 120
 VOAI_SPEED = (0.5, 1.5)
 VOAI_RETRIES = 3  # 529 means too many requests at once: back off and retry
+READING = ("temperature", "pause", "comma", "pitch", "treble", "loudness")  # an Audio8Voice member's reading, sent as is
+SPAN_MAX = 40  # captions in one span
+SPAN_CHARS = 1000  # characters said in one span
+SPACES = re.compile(r"[ \u3000]+")
+CJK = "\u3400-\u9fff\uf900-\ufaff"
+PHRASE_GAP = re.compile(rf"(?<=[{CJK}])[ \u3000]+(?=[{CJK}])")  # a space between two hanzi parts two phrases
+STOPS = "，。！？、；：,.!?;:…"  # a piece ending in one of these (closing quotes after it aside) needs no comma
+CLOSERS = "」』）)】》\"”’"
 VOAI_BACKOFF = 2.0  # seconds before the first retry, doubling after
 VOAI_GAIN = 10 ** (6 / 20)  # VoAI lines come back quiet, so they go on the track 6 dB up
 SPEAKER_TTL = 600  # the speaker list changes with the contract, not between two lines
@@ -104,10 +120,12 @@ class Audio8Voice:
     def presets(self) -> list[dict]:
         return self._get("/presets")
 
-    def synthesize(self, text: str, voice: str, speed: float) -> bytes:
+    def synthesize(self, text: str, voice: str, speed: float, reading: dict | None = None) -> bytes:
+        """reading: temperature / pause / comma / pitch / treble / loudness (an Audio8Voice without one ignores it)."""
         base = self.url()
+        body = {"text": text, "voice": voice, "speed": speed, **(reading or {})}
         try:
-            resp = net.request("POST", base + "/synthesize", json_body={"text": text, "voice": voice, "speed": speed},
+            resp = net.request("POST", base + "/synthesize", json_body=body,
                                timeout=SYNTH_TIMEOUT, max_bytes=200 * 1024 * 1024)
         except net.HttpError as exc:
             raise _explain(exc, base) from None
@@ -297,20 +315,158 @@ def is_voai(member: dict) -> bool:
     return member.get("engine") == VOAI_BACKEND
 
 
-def voice_line(project: dict, caption_id: str) -> tuple[dict, dict, str]:
-    """(caption, cast member, text) for a caption that is ready to be voiced; raises why it is not."""
-    cap = next((c for c in project.get("captions") or [] if c.get("id") == caption_id), None)
-    if cap is None:
+def said(cap: dict) -> str:
+    """What the voice says for one caption: its say (念法) when set, else its text."""
+    return (cap.get("say") or "").strip() or (cap.get("text") or "").strip()
+
+
+def span_piece(cap: dict) -> str:
+    """A caption's words inside a span: a space between two hanzi parts phrases and is read as a comma; the
+    spacing around latin words and digits (最後是 Claude 篇, 大約 20 秒) stays a space."""
+    say = (cap.get("say") or "").strip()
+    return say or SPACES.sub(" ", PHRASE_GAP.sub("，", (cap.get("text") or "").strip()))
+
+
+def ends_phrase(text: str) -> bool:
+    """Whether text ends in punctuation (closing quotes after it aside): 「拆圖層」 does not, 好吃。」 does."""
+    bare = text.rstrip(CLOSERS)
+    return not bare or bare[-1] in STOPS
+
+
+def join_pieces(pieces: list[str], as_written: list[bool] | None = None) -> tuple[str, list[int]]:
+    """The span's text, a comma between pieces that end without punctuation, and where each piece starts.
+    A piece marked as_written (a caption's 念法) gets no comma after it: a 念法 ending without punctuation runs
+    on into the next caption's words (Peel Studio 的每一個按鈕 / 都有對應的 A P I)."""
+    text, starts, run_on = "", [], False
+    for i, piece in enumerate(pieces):
+        if text and piece and not run_on and not ends_phrase(text):
+            text += "，"
+        starts.append(len(text))
+        text += piece
+        if piece:
+            run_on = bool(as_written and as_written[i])
+    return text, starts
+
+
+def span_line(caps: list[dict]) -> tuple[str, list[int]]:
+    """What a span of captions says, and where each caption's piece starts in it."""
+    return join_pieces([span_piece(c) for c in caps], [bool((c.get("say") or "").strip()) for c in caps])
+
+
+def own_span(cap: dict) -> tuple[int, int | None]:
+    """Where a caption's own words begin and end in its 念法. A 念法 may lead in or go on with words the caption
+    does not show (a title card read aloud), and the caption should show only while its own words are said:
+    (where they begin, where the words after them begin, or None when nothing follows). (0, None) without a 念法
+    or when its words cannot be found there (a 念法 that only changes how they are read)."""
+    say = (cap.get("say") or "").strip()
+    keep = [i for i, ch in enumerate(say) if ch.isalnum()]
+    hay = "".join(say[i].lower() for i in keep)
+    own = "".join(ch.lower() for ch in cap.get("text") or "" if ch.isalnum())
+    size = min(4, len(own))
+    tries = range(min(4, len(own) - size + 1))  # the first or last words may be read differently (20 → 二十)
+    if not say or size < 2:
+        return 0, None
+    head = next(((at, w) for w in tries if (at := hay.find(own[w: w + size])) >= 0), None)
+    if head is None:
+        return 0, None
+    first = max(0, head[0] - head[1])
+    tail = next((at + size + w for w in tries if (at := hay.find(own[len(own) - w - size: len(own) - w], first)) >= 0),
+                None)
+    return keep[first], keep[tail] if tail is not None and tail < len(keep) else None
+
+
+def time_at(times: list[float | None] | None, offset: int, length: int, duration: float) -> float:
+    """When the voice says the character at offset: its char time, or by character count without one."""
+    t = times[offset] if times and offset < len(times) and times[offset] is not None else None
+    return float(t) if t is not None else duration * offset / max(1, length)
+
+
+def span_ids(project: dict, caption_id: str) -> list[str] | None:
+    """The captions of the span voice-over (AU-16) that covers caption_id, if one does."""
+    for clip in project.get("audio") or []:
+        source = ((project.get("media") or {}).get(clip.get("mediaId")) or {}).get("source") or {}
+        if caption_id in (source.get("captionIds") or []):
+            return list(source["captionIds"])
+    return None
+
+
+def voice_span(project: dict, first: str, last: str) -> list[dict]:
+    """Captions from first to last (either order) on first's caption track, in time order."""
+    caps = project.get("captions") or []
+    head = next((c for c in caps if c.get("id") == first), None)
+    tail = next((c for c in caps if c.get("id") == last), None)
+    if head is None or tail is None:
         raise AppError("找不到這句字幕", 404)
-    text = (cap.get("text") or "").strip()
+    track = head.get("track") or ""
+    if (tail.get("track") or "") != track:
+        raise AppError("連成一段配音的字幕要在同一條字幕軌")
+    row = sorted((c for c in caps if (c.get("track") or "") == track), key=lambda c: (float(c["start"]), c["id"]))
+    i, j = sorted((row.index(head), row.index(tail)))
+    span = row[i: j + 1]
+    if len(span) > SPAN_MAX:
+        raise AppError(f"一段配音最多 {SPAN_MAX} 句字幕，這段有 {len(span)} 句")
+    return span
+
+
+def voice_line(project: dict, caption_id: str, through: str | None = None) -> tuple[list[dict], dict, str]:
+    """(captions, cast member, text) for a line that is ready to be voiced; raises why it is not. through: the
+    last caption of a span; without it a caption inside an earlier span voices that whole span again."""
+    if through is None and (ids := span_ids(project, caption_id)):
+        alive = [c for c in project.get("captions") or [] if c.get("id") in ids]
+        if len(alive) > 1:
+            alive.sort(key=lambda c: float(c["start"]))
+            caption_id, through = alive[0]["id"], alive[-1]["id"]
+    caps = voice_span(project, caption_id, through or caption_id)
+    if len(caps) == 1:
+        text = said(caps[0])
+    else:
+        text, _ = span_line(caps)
+        if len(text) > SPAN_CHARS:
+            raise AppError(f"一段配音最多 {SPAN_CHARS} 字，這段有 {len(text)} 字")
     if not text:
         raise AppError("這句字幕沒有文字可以配音")
-    member = next((m for m in project.get("cast") or [] if m.get("id") == cap.get("speaker")), None)
+    speaker = next((c.get("speaker") for c in caps if c.get("speaker")), None)  # captions without one join in
+    if any(c.get("speaker") not in (None, "", speaker) for c in caps):
+        raise AppError("連成一段配音的字幕要是同一個人物")
+    member = next((m for m in project.get("cast") or [] if m.get("id") == speaker), None)
     if member is None:
         raise AppError("請先替這句字幕指定人物")
     if not member.get("voice") or (is_voai(member) and not (member.get("style") and member.get("model"))):
         raise AppError(f"人物「{member.get('name') or '未命名'}」還沒有設定配音聲音，請到人物表選擇")
-    return cap, member, text
+    return caps, member, text
+
+
+def span_times(project: dict, caps: list[dict], start: float, duration: float,
+               times: list[float | None] | None) -> list[dict]:
+    """caption.update ops moving each caption after the first of a span to where the voice (starting at start)
+    says its own first word (the char times, or by character count without them) and ending every caption where
+    the next one starts, or where the words its 念法 adds after its own begin; the last ends with the voice, but
+    never past the next caption after the span."""
+    text, starts = span_line(caps)
+    spans = [own_span(c) for c in caps]
+    at = [round(start + time_at(times, offset + own[0], len(text), duration), 3) for own, offset in zip(spans, starts)]
+    stop = [None if own[1] is None else round(start + time_at(times, offset + own[1], len(text), duration), 3)
+            for own, offset in zip(spans, starts)]
+    at[0] = round(float(caps[0]["start"]), 3)
+    for k in range(1, len(at)):
+        at[k] = max(at[k], at[k - 1] + 0.1)
+    span = {c["id"] for c in caps}
+    track = caps[0].get("track") or ""
+    later = [float(c["start"]) for c in project["captions"] if c["id"] not in span
+             and (c.get("track") or "") == track and float(c["start"]) > float(caps[-1]["start"])]
+    last_end = round(max(at[-1] + 0.1, min([start + duration, *later])), 3)
+    if stop[-1] is not None:
+        last_end = round(max(at[-1] + 0.1, min([stop[-1], *later])), 3)
+    ops = []
+    for k, cap in enumerate(caps):
+        end = at[k + 1] if k + 1 < len(caps) else last_end
+        if stop[k] is not None and k + 1 < len(caps):
+            end = round(max(at[k] + 0.1, min(end, stop[k])), 3)
+        patch = {"start": at[k], "end": end}
+        patch = {key: v for key, v in patch.items() if abs(float(cap[key]) - v) > 1e-3}
+        if patch:
+            ops.append({"op": "caption.update", "id": cap["id"], "patch": patch})
+    return ops
 
 
 def voice_end(project: dict, cap: dict, duration: float) -> float:
@@ -335,7 +491,8 @@ def replace_ops(project: dict, caption_id: str) -> list[dict]:
     """Ops removing a caption's earlier voice-over: its clips go, and generated media nothing else plays moves
     to the project trash (AU-14), where the library can put it back until the trash is emptied."""
     ops: list[dict] = []
-    old = [c for c in project["audio"] if c.get("captionId") == caption_id]
+    old = [c for c in project["audio"] if c.get("captionId") == caption_id or caption_id in (
+        ((project["media"].get(c.get("mediaId")) or {}).get("source") or {}).get("captionIds") or [])]
     for clip in old:
         ops.append({"op": "audio.delete", "id": clip["id"]})
         media = project["media"].get(clip.get("mediaId")) or {}
@@ -362,24 +519,35 @@ class VoiceJobs:
         caption_id = str(payload.get("captionId") or "")
         if payload.get("repair") or is_repair(project, caption_id):
             return self._repair.prepare(project, caption_id, LANE)
-        _, member, text = voice_line(project, caption_id)
+        through = str(payload.get("through") or "") or None
+        caps, member, text = voice_line(project, caption_id, through)
         if is_voai(member) and not self._cloud.configured():
             raise AppError("還沒有設定 VoAI API 金鑰，請到「引擎 › 配音」貼上金鑰")
         short = text if len(text) <= 16 else text[:15] + "…"
-        return {"title": f"配音：{member.get('name') or '未命名'}「{short}」",
-                "lane": VOAI_LANE if is_voai(member) else LANE, "shotId": None, "payload": {"captionId": caption_id}}
+        span = {"captionId": caps[0]["id"], "through": caps[-1]["id"]} if len(caps) > 1 else {"captionId": caps[0]["id"]}
+        count = f"（{len(caps)} 句）" if len(caps) > 1 else ""
+        return {"title": f"配音：{member.get('name') or '未命名'}「{short}」{count}",
+                "lane": VOAI_LANE if is_voai(member) else LANE, "shotId": None, "payload": span}
 
     def execute(self, ctl: JobControl) -> dict:
         if ctl.payload.get("prepare"):
             return self._prepare_voice(ctl)
         if ctl.payload.get("repair"):
             return self._repair.execute(ctl)
-        caption_id = ctl.payload["captionId"]
-        # read the caption again: its text or speaker may have changed while the job was queued
-        cap, member, text = voice_line(self._store.get(ctl.pid), caption_id)
+        # read the captions again: their text or speaker may have changed while the job was queued
+        caps, member, text = voice_line(self._store.get(ctl.pid), ctl.payload["captionId"], ctl.payload.get("through"))
+        caption_id = caps[0]["id"]
+        ids = [c["id"] for c in caps]
         speed = float(member.get("speed") or 1.0)
         source = {"backend": BACKEND, "captionId": caption_id, "castId": member["id"], "voice": member["voice"],
                   "voiceName": member.get("voiceName") or "", "text": text, "speed": speed}
+        if len(caps) > 1:
+            source.update(captionIds=ids, texts=[(c.get("text") or "").strip() for c in caps],
+                          says=[(c.get("say") or "").strip() for c in caps])
+        elif (caps[0].get("say") or "").strip():
+            source["say"] = text
+        reading = {k: member[k] for k in READING if not is_voai(member) and member.get(k) is not None}
+        source.update(reading)
         quota = ""
         if is_voai(member):
             ctl.progress(0.1, f"VoAI 雲端合成中：{member.get('name')}")
@@ -388,7 +556,7 @@ class VoiceJobs:
         else:
             self._client.ensure(_ticker(ctl))
             ctl.progress(0.1, f"Audio8Voice 合成中：{member.get('name')}")
-            wav = self._client.synthesize(text, member["voice"], speed)
+            wav = self._client.synthesize(text, member["voice"], speed, reading)
         ctl.check()
         ctl.progress(0.8, "加入音軌")
         pdir = self._store.project_dir(ctl.pid)
@@ -402,29 +570,49 @@ class VoiceJobs:
         finally:
             shutil.rmtree(work, ignore_errors=True)
         name = f"{member.get('name') or '配音'}：{text}"[:120]
+        if len(caps) > 1:
+            name = f"{member.get('name') or '配音'}（{len(caps)} 句）：{text}"[:120]
         item = {**new_media(staged, name, mid), "source": source}
         times = voice_char_times(self._media(), pdir / staged["file"], text)
         if times is not None:
             item["charTimes"] = times
         project = self._store.get(ctl.pid)
-        if not any(c.get("id") == caption_id for c in project["captions"]):
+        now = {c["id"]: c for c in project["captions"]}
+        if any(i not in now for i in ids):
             raise AppError("字幕在配音期間被刪除了，配音沒有加入音軌", 410)
         volume = float(member.get("volume", 1.0))
         if is_voai(member):
             volume = min(4.0, volume * VOAI_GAIN)
-        cap = next(c for c in project["captions"] if c["id"] == caption_id)  # its times as they are now
+        cap = now[caption_id]  # its times as they are now
         duration = float(staged.get("duration") or 0.0)
-        end = voice_end(project, cap, duration)
-        ops = [*replace_ops(project, caption_id), {"op": "media.add", "media": item},
-               {"op": "audio.add", "item": {"id": new_id("a"), "mediaId": mid, "name": name, "start": cap["start"],
+        # a 念法 leading in with words the caption does not show starts the voice that much earlier
+        own = own_span(cap)  # a span's first caption starts the span's text
+        lead = time_at(times, own[0], len(text), duration) if own[0] else 0.0
+        begin = round(max(0.0, float(cap["start"]) - lead), 3)
+        old: list[dict] = []
+        for i in ids:
+            old += [op for op in replace_ops(project, i) if op not in old]
+        ops = [*old, {"op": "media.add", "media": item},
+               {"op": "audio.add", "item": {"id": new_id("a"), "mediaId": mid, "name": name, "start": begin,
                                             "volume": round(volume, 4), "captionId": caption_id}}]
-        if end > float(cap["end"]) + 1e-3:
-            ops.append({"op": "caption.update", "id": caption_id, "patch": {"end": end}})
+        if len(caps) > 1:
+            moved = span_times(project, [now[i] for i in ids], begin, duration, times)
+            ops += moved
+            last = now[ids[-1]]
+            end = next((float(op["patch"].get("end", last["end"])) for op in moved if op["id"] == ids[-1]),
+                       float(last["end"]))
+            over = begin + duration - end
+            message = f"配音完成：{len(caps)} 句連成一段，{duration:.1f} 秒，字幕時間跟著配音調整 {len(moved)} 句"
+        else:
+            said_until = duration if own[1] is None else time_at(times, own[1], len(text), duration)
+            end = voice_end(project, cap, begin + said_until - float(cap["start"]))
+            if end > float(cap["end"]) + 1e-3:
+                ops.append({"op": "caption.update", "id": caption_id, "patch": {"end": end}})
+            over = begin + duration - end
+            message = f"配音完成：{duration:.1f} 秒"
+            if end > float(cap["end"]) + 0.05:
+                message += f"，字幕延長 {end - float(cap['end']):.1f} 秒"
         self._store.apply(ctl.pid, ops, origin="job", undoable=False)
-        over = float(cap["start"]) + duration - end
-        message = f"配音完成：{duration:.1f} 秒"
-        if end > float(cap["end"]) + 0.05:
-            message += f"，字幕延長 {end - float(cap['end']):.1f} 秒"
         if over > 0.3:
             message += f"，比字幕長 {over:.1f} 秒（下一句字幕擋住）"
         if quota:

@@ -7,7 +7,7 @@ import { html } from "../lib/h.js";
 import { getState, useStore } from "../lib/store.js";
 import { ops, navigate } from "../lib/actions.js";
 import { newId, round } from "../lib/format.js";
-import { loadVoices, prepareVoice, prepareJob, isVoai, startAudio8Voice } from "../lib/voice.js";
+import { loadVoices, prepareVoice, prepareJob, isVoai, startAudio8Voice, READING } from "../lib/voice.js";
 import { openModal, Modal, confirmDialog, openMenu } from "../components/overlay.js";
 import { Button, IconButton, DraftText, NumberInput, Select, Empty, Spinner, Dot } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
@@ -122,11 +122,44 @@ function voiceOptions(member, voices, online) {
   return list;
 }
 
+// An Audio8Voice preset's reading (voice.js READING) for a cast member; fields it leaves out go back to null,
+// Audio8Voice's own default.
+const presetReading = (p) => Object.fromEntries(READING.map((k) => [k, p[k] ?? null]));
+const readingText = (p) => [p.temperature != null && `變化 ${p.temperature}`, p.pause != null && `句間 ${p.pause} 秒`,
+  p.comma != null && `逗號 ${p.comma} 秒`, p.pitch != null && `音高 ${p.pitch > 0 ? "+" : ""}${p.pitch} 半音`,
+  p.treble != null && `高頻 ${p.treble > 0 ? "+" : ""}${p.treble} dB`,
+  p.loudness != null && `${p.loudness} LUFS`].filter(Boolean).join("，");
+
 function presetMenu(e, presets, onPick) {
   openMenu(e, [
     { header: "Audio8Voice 角色預設" },
-    ...presets.map((p) => ({ label: p.name, hint: `${p.voice_name || p.voice}，${p.speed} 倍`, onClick: () => onPick(p) })),
+    ...presets.map((p) => ({ label: p.name, hint: [`${p.voice_name || p.voice}，${p.speed} 倍`, readingText(p)].filter(Boolean).join("，"),
+      onClick: () => onPick(p) })),
   ]);
+}
+
+// An Audio8Voice member's reading: 語氣變化 (sampling temperature), 句間停頓 (each sentence said on its own with
+// this gap), 逗號停頓 (the pauses at a sentence's commas lengthened to at least this), 音高 (semitones, formants
+// kept), 高頻 (a high shelf, dB)
+// and 響度 (the line normalized to this loudness). Empty: Audio8Voice's default.
+function ReadingRow({ member }) {
+  const set = (key, label) => (v) => update(member.id, { [key]: v }, label);
+  const field = (label, input) => html`<label class="cast-rd"><span class="dim">${label}</span>${input}</label>`;
+  return html`<div class="cast-reading">
+    <span class="dim" title="Audio8Voice 的朗讀參數；空白用 Audio8Voice 預設（變化 0.8、句子併段念、不拉長逗號、不調音高、高頻與響度）">朗讀</span>
+    ${field("變化", html`<${NumberInput} value=${member.temperature ?? null} nullable min=${0.1} max=${1.5} step=${0.05} digits=${2} placeholder="預設"
+      title="語氣變化：越大起伏越多也越不穩定，越小越平穩" onCommit=${set("temperature", "人物語氣變化")} />`)}
+    ${field("句間", html`<${NumberInput} value=${member.pause ?? null} nullable min=${0} max=${3} step=${0.05} digits=${2} suffix="秒" placeholder="預設"
+      title="句間停頓：每句分開念、句子之間停這麼久（成品裡的秒數，不受語速影響）；空白是整段一起念、間隔 0.2 秒" onCommit=${set("pause", "人物句間停頓")} />`)}
+    ${field("逗號", html`<${NumberInput} value=${member.comma ?? null} nullable min=${0} max=${1.5} step=${0.02} digits=${2} suffix="秒" placeholder="預設"
+      title="逗號停頓：句子裡逗號、頓號處的停頓至少這麼久（成品裡的秒數，只拉長不縮短）；空白照模型自己的停頓" onCommit=${set("comma", "人物逗號停頓")} />`)}
+    ${field("音高", html`<${NumberInput} value=${member.pitch ?? null} nullable min=${-6} max=${6} step=${0.1} digits=${1} suffix="半音" placeholder="預設"
+      title="音高：整段升高（正）或降低（負）幾個半音，音色與長度不變；仿出來的聲音比本人高或低時用；空白不調" onCommit=${set("pitch", "人物音高")} />`)}
+    ${field("高頻", html`<${NumberInput} value=${member.treble ?? null} nullable min=${-12} max=${12} step=${0.5} digits=${1} suffix="dB" placeholder="預設"
+      title="高頻：4 kHz 以上提高（正）或降低（負）幾 dB，聲音偏悶時調高；空白不調" onCommit=${set("treble", "人物高頻")} />`)}
+    ${field("響度", html`<${NumberInput} value=${member.loudness ?? null} nullable min=${-40} max=${-5} step=${1} digits=${1} suffix="LUFS" placeholder="預設"
+      title="響度：把每段配音調到這個響度（LUFS，常見旁白 -16 到 -23）；空白不調" onCommit=${set("loudness", "人物響度")} />`)}
+  </div>`;
 }
 
 function PrepNote({ job }) {
@@ -177,13 +210,13 @@ function MemberRow({ project, member, lines, voices, presets, online, voai, prep
     prepareVoice(id);
   };
   const applyPreset = (p) => {
-    update(member.id, { voice: p.voice, voiceName: p.voice_name || "", speed: p.speed }, "套用角色預設");
+    update(member.id, { voice: p.voice, voiceName: p.voice_name || "", speed: p.speed, ...presetReading(p) }, "套用角色預設");
     prepareVoice(p.voice);
   };
   const cloud = isVoai(member);
   const pickEngine = (engine) => {
     if (engine === (cloud ? "voai" : "audio8voice")) return;
-    const clear = { engine, voice: "", voiceName: "", style: "", model: "" };
+    const clear = { engine, voice: "", voiceName: "", style: "", model: "", ...presetReading({}) };
     if (engine === "audio8voice") return update(member.id, clear, "改用 Audio8Voice 本機配音");
     const model = ((voai && voai.models) || NONE)[0];
     const speed = Number(member.speed ?? 1) > VOAI_MAX_SPEED ? { speed: VOAI_MAX_SPEED } : {};
@@ -211,6 +244,7 @@ function MemberRow({ project, member, lines, voices, presets, online, voai, prep
     <${IconButton} icon="trash" size=${15} title="刪除人物" onClick=${remove} />
     ${cloud && picker.extra}
     ${prep && html`<${PrepNote} job=${prep} />`}
+    ${!cloud && html`<${ReadingRow} member=${member} />`}
     <${LookRow} project=${project} member=${member} />
   </li>`;
 }
@@ -232,7 +266,7 @@ function CastBody({ close }) {
     const st = online ? voice.status : {};
     add({ name: `人物 ${cast.length + 1}`, voice: st.voice || "", voiceName: st.voice_name || "" });
   };
-  const addPreset = (e) => presetMenu(e, presets, (p) => add({ name: p.name, voice: p.voice, voiceName: p.voice_name || "", speed: p.speed }));
+  const addPreset = (e) => presetMenu(e, presets, (p) => add({ name: p.name, voice: p.voice, voiceName: p.voice_name || "", speed: p.speed, ...presetReading(p) }));
 
   const footer = html`<span class="modal-foot-note dim"><${Icon} name="info" size=${14} />在字幕屬性替每句字幕選擇人物</span>
     <${Button} icon="sparkles" disabled=${!presets.length} onClick=${addPreset}

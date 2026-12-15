@@ -483,6 +483,7 @@ CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _s
                   "track": _opt_id,  # one of project.captionTracks; None: the main 字幕 row
                   "pair": _opt_id,  # the caption this one translates (bilingual import); speech alignment times both
                   "kt": _kt,  # KTV wipe marks (lyrics alignment, dragged on the timeline); see _kt
+                  "say": _opt_str(500),  # 念法: what a voice job says instead of the text (punctuation, readings)
                   "disabled": _bool}
 # Sizes and distances are pixels on a 1080-high frame, as in the burnt-in ASS script.
 CAPTION_STYLE_FIELDS = {
@@ -531,7 +532,10 @@ STARTER_CAPTION_STYLE = {**DEFAULT_CAPTION_STYLE, "name": "常用：白字細黑
                          "shadow": False, "marginV": 42.0}
 CAST_FIELDS = {"name": _str(40), "voice": _str(200), "voiceName": _str(80), "speed": _float(0.5, 2.0),
                "volume": _float(0, 4), "engine": _str(20), "style": _str(40), "model": _str(20),
-               "look": _str(1000), "lookRef": _opt_id}  # look: appearance text for picture prompts (SB-11)
+               "look": _str(1000), "lookRef": _opt_id,  # look: appearance text for picture prompts (SB-11)
+               # Audio8Voice reading (voice.py READING); None: Audio8Voice's own default
+               "temperature": _opt_float(0.1, 1.5), "pause": _opt_float(0, 3), "comma": _opt_float(0, 1.5),
+               "pitch": _opt_float(-6, 6), "treble": _opt_float(-12, 12), "loudness": _opt_float(-40, -5)}
 SETTINGS_FIELDS = {
     "width": _int(64, 4096),
     "height": _int(64, 4096),

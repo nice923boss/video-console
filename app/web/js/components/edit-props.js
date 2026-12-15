@@ -12,7 +12,7 @@ import { AUDIO_SPEEDS, MIN_SPEED, MAX_SPEED, audioSpeedPatch } from "../lib/audi
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { hasKeys, valueAt } from "../lib/keyframes.js";
 import { withDips } from "../lib/declip.js";
-import { VOICE_STATES, voiceState, voiceClip, voiceEnd, generateVoices } from "../lib/voice.js";
+import { VOICE_STATES, voiceState, voiceClip, voiceEnd, voiceSpan, voiceSpanJob, castMember, generateVoices } from "../lib/voice.js";
 import { openCastDialog } from "../dialogs/cast-dialog.js";
 import { openCaptionStyleDialog } from "../dialogs/caption-style-dialog.js";
 import { DEFAULT_RATE, readChars, maxChars, tooLong, openCaptionCondense } from "../dialogs/caption-condense.js";
@@ -464,23 +464,34 @@ function VoiceField({ project, cap }) {
   const fitEnd = clip ? voiceEnd(project, cap, clipLen) : cap.end;
   const options = [{ value: null, label: "未指定" }, ...cast.map((m) => ({ value: m.id, label: m.name || "未命名" }))];
   const canRun = ["none", "stale", "ready"].includes(state);
-  return html`<${Field} label="人物與配音" hint="配音放在這句字幕的開始時間；字幕或人物改了之後可以重新生成">
+  const span = voiceSpan(project, cap.id);
+  const at = span ? span.findIndex((c) => c.id === cap.id) + 1 : 0;
+  return html`<${Field} label="人物與配音" hint=${span
+    ? "這句和前後幾句連成一段配音：重新生成會整段一起念，字幕時間跟著配音調整"
+    : "配音放在這句字幕的開始時間；字幕或人物改了之後可以重新生成；多選幾句字幕可以連成一段配音"}>
     <div class="combo-row">
       <${Select} value=${cap.speaker || null} options=${options} title="誰說這句話"
         onChange=${(speaker) => updateCaption(cap.id, { speaker }, "字幕人物")} />
       <${Button} size="sm" kind="ghost" icon="users" onClick=${openCastDialog} title="新增人物、挑選聲音">人物表<//>
     </div>
-    <div class="voice-row">
+    <div class="voice-row voice-status">
       <${Badge} tone=${info.tone}>${info.label}<//>
       ${clip && html`<button type="button" class="voice-clip" title="選取這句的配音音軌"
         onClick=${() => setState({ editSel: { type: "audio", id: clip.id } })}>
-        配音 ${fmtSeconds(clipLen, 1)}${over > 0.3 ? html`<span class="warn-text">，比字幕長 ${fmtSeconds(over, 1)}</span>` : ""}</button>`}
+        ${span ? `整段配音第 ${at}／${span.length} 句，共 ${fmtSeconds(clipLen, 1)}`
+          : html`配音 ${fmtSeconds(clipLen, 1)}${over > 0.3 ? html`<span class="warn-text">，比字幕長 ${fmtSeconds(over, 1)}</span>` : ""}`}</button>`}
       <span class="grow"></span>
       <${Button} size="sm" icon="mic" disabled=${!canRun} onClick=${() => generateVoices([cap.id])}>
-        ${state === "ready" || state === "stale" ? "重新生成" : "生成配音"}<//>
+        ${span ? "重新生成整段" : state === "ready" || state === "stale" ? "重新生成" : "生成配音"}<//>
     </div>
+    ${cap.speaker && html`<div class="voice-row">
+      <span class="dim">念法</span>
+      <${DraftText} class="grow" value=${cap.say || ""} maxlength="500" placeholder="和字幕相同"
+        title="配音改念這段文字，字幕不變：英文、數字、專有名詞的讀音，或加標點控制停頓"
+        onCommit=${(v) => updateCaption(cap.id, { say: v.trim() || null }, "配音念法")} />
+    </div>`}
     <${VoiceRepair} project=${project} cap=${cap} busy=${state === "queued"} />
-    ${over > 0.05 && html`<div class="voice-row">
+    ${over > 0.05 && !span && html`<div class="voice-row">
       <${Button} size="sm" kind="ghost" icon="arrow-right" disabled=${fitEnd <= cap.end + 1e-3}
         title=${fitEnd <= cap.end + 1e-3 ? "下一句字幕緊接在後，字幕無法再延長"
           : `字幕結尾延長到 ${fmtSeconds(fitEnd, 2)}${fitEnd < cap.start + clipLen - 1e-3 ? "（到下一句字幕開頭為止）" : ""}`}
@@ -837,6 +848,10 @@ function CaptionBatchPanel({ project, items }) {
     closePanel();
     ops(items.map((c) => ({ op: "caption.delete", id: c.id })), { label: `刪除 ${items.length} 句字幕` });
   };
+  const speakers = new Set(items.map((c) => c.speaker).filter(Boolean));
+  const member = speakers.size === 1 ? castMember(project, [...speakers][0]) : null;
+  const spanWhy = speakers.size > 1 ? "這幾句的人物不同，要同一個人物才能連成一段"
+    : !member ? "先替其中一句指定人物" : !member.voice ? `人物「${member.name || "未命名"}」還沒有設定聲音` : "";
   const extendKey = keyLabel("edit.extendCaption");
   const keys = [batchKeys(), extendKey && `${extendKey} 一起接到下一句的開頭`, "在時間軸拖曳其中一句會一起移動時間"]
     .filter(Boolean).join("，");
@@ -847,6 +862,13 @@ function CaptionBatchPanel({ project, items }) {
       <${Field} label="字幕樣式" hint="這幾句一起改用同一個樣式；要改樣式本身的外觀，點單一句字幕再按「編輯樣式」">
         <${Select} value=${looks.size === 1 ? [...looks][0] : ""} options=${options} placeholder="各句不同"
           title="這幾句字幕用的樣式" onChange=${restyle} />
+      <//>
+      <${Field} label="連成一段配音" hint="從最早到最晚這幾句（中間沒選到的也算）用同一個人物一次念完，語氣與停頓連貫；第二句起的開始時間移到配音念到的位置">
+        <div class="voice-row">
+          ${spanWhy && html`<span class="dim">${spanWhy}</span>`}
+          <span class="grow"></span>
+          <${Button} size="sm" icon="mic" disabled=${!!spanWhy} onClick=${() => voiceSpanJob(project, items.map((c) => c.id))}>連成一段配音<//>
+        </div>
       <//>
       <${Field} label="拖曳範圍" hint="在預覽畫面按住其中一句字幕拖曳時，哪些字幕移到那裡">
         <${Segmented} size="sm" value=${scope} options=${BATCH_DRAG_SCOPES} onChange=${setDragScope} />

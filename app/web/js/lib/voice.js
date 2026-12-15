@@ -1,24 +1,17 @@
 // AI voice-over: the Audio8Voice (local) and VoAI (cloud) catalogs the cast editor picks from, whether
-// a caption's voice-over still matches its line, and submitting voice jobs (one per caption; Audio8Voice
-// runs on the ComfyUI lane, VoAI on its own cloud lane).
+// a caption's voice-over still matches its line, and submitting voice jobs (one per caption, or one per span
+// of captions said as one line, AU-16; Audio8Voice runs on the ComfyUI lane, VoAI on its own cloud lane).
 import { api } from "./api.js";
 import { getState, setState } from "./store.js";
 import { submitJob, submitBatch } from "./jobs-actions.js";
 import { newId } from "./format.js";
 import { dbToGain } from "../dialogs/import-gain.js";
 import { toast, toastError } from "../components/toast.js";
+import { VOICE_STATES, isVoai, castMember, sourceOf, voiceClip, voiceSpan, saidText, spanText, READING, isActive, voiceState }
+  from "./voice-state.js";
 
-export const VOICE_STATES = {
-  queued: { label: "配音排隊中", tone: "info" },
-  blank: { label: "沒有文字", tone: "neutral" },
-  unassigned: { label: "未指定人物", tone: "neutral" },
-  novoice: { label: "人物未設定聲音", tone: "warn" },
-  none: { label: "未配音", tone: "neutral" },
-  stale: { label: "需要重新生成", tone: "warn" },
-  ready: { label: "已配音", tone: "ok" },
-};
+export { VOICE_STATES, isVoai, castMember, voiceClip, voiceSpan, saidText, spanText, READING, voiceState };
 
-export const isVoai = (member) => !!member && member.engine === "voai";
 const NO_VOAI = { configured: false, online: false, error: "", models: [] };
 
 // Offline is a normal state shown in the cast editor, not an error toast. refresh re-reads the VoAI
@@ -70,9 +63,6 @@ export async function startAudio8Voice() {
   await loadVoices();
 }
 
-export const castMember = (project, id) => (id ? (project.cast || []).find((m) => m.id === id) || null : null);
-export const voiceClip = (project, capId) => (project.audio || []).find((a) => a.captionId === capId) || null;
-
 // Where a caption should end to cover a voice-over `length` seconds long (AU-12, as voice.py voice_end does
 // after a voice job): the voice's end, but never past the start of the next caption.
 export function voiceEnd(project, cap, length) {
@@ -85,7 +75,8 @@ export function voiceEnd(project, cap, length) {
 // speaker's (VoAI 6 dB up) when the line has none.
 export function restoreVoiceOps(project, media, cap) {
   const audio = project.audio || [];
-  const old = audio.filter((a) => a.captionId === cap.id);
+  const ids = [cap.id, ...((media.source || {}).captionIds || [])];
+  const old = audio.filter((a) => ids.includes(a.captionId) || (sourceOf(project, a).captionIds || []).some((i) => ids.includes(i)));
   const out = [];
   for (const clip of old) {
     out.push({ op: "audio.delete", id: clip.id });
@@ -101,11 +92,10 @@ export function restoreVoiceOps(project, media, cap) {
   out.push({ op: "media.update", id: media.id, patch: { trashed: false } },
     { op: "audio.add", item: { id: newId("a"), mediaId: media.id, name: media.name, start: cap.start, volume, captionId: cap.id } });
   const end = voiceEnd(project, cap, Number(media.duration || 0));
-  if (end > cap.end + 1e-3) out.push({ op: "caption.update", id: cap.id, patch: { end } });
+  if (end > cap.end + 1e-3 && ids.length === 1) out.push({ op: "caption.update", id: cap.id, patch: { end } });
   return out;
 }
 
-const isActive = (j) => j.status === "queued" || j.status === "running";
 
 // A voice's first line also waits for Audio8Voice to transcribe its reference clip (about 30 s, 180 s
 // with the GPU busy). Picking a voice queues that on the ComfyUI lane right away instead, in the
@@ -121,32 +111,26 @@ export const prepareJob = (jobs, voiceId) => (voiceId
   ? jobs.find((j) => j.kind === "voice" && isActive(j) && j.payload && j.payload.prepare === voiceId) || null
   : null);
 
-// One of VOICE_STATES' keys. A voice-over is stale once the line, the speaker or the speaker's engine,
-// voice, VoAI style and model, or speed differ from what it was generated from.
-export function voiceState(project, cap, jobs = []) {
-  if (jobs.some((j) => j.kind === "voice" && j.pid === project.id && isActive(j) && j.payload && j.payload.captionId === cap.id)) {
-    return "queued";
-  }
-  const text = (cap.text || "").trim();
-  if (!text) return "blank";
-  const member = castMember(project, cap.speaker);
-  if (!member) return "unassigned";
-  if (!member.voice || (isVoai(member) && (!member.style || !member.model))) return "novoice";
-  const clip = voiceClip(project, cap.id);
-  if (!clip) return "none";
-  const src = ((project.media || {})[clip.mediaId] || {}).source || {};
-  const same = src.text === text && src.castId === member.id && src.voice === member.voice
-    && Number(src.speed) === Number(member.speed ?? 1)
-    && (src.backend || "audio8voice") === (isVoai(member) ? "voai" : "audio8voice")
-    && (src.style || "") === (member.style || "") && (src.model || "") === (member.model || "");
-  return same ? "ready" : "stale";
-}
-
 export function generateVoices(captionIds) {
-  const { pid } = getState();
+  const { pid, project } = getState();
   if (!pid || !captionIds.length) return null;
+  if (project) {  // a span is one job, however many of its captions are asked for
+    const seen = new Set();
+    captionIds = captionIds.filter((id) => {
+      const key = (voiceSpan(project, id) || [{ id }])[0].id;
+      return !seen.has(key) && seen.add(key);
+    });
+  }
   if (captionIds.length === 1) return submitJob("voice", null, { captionId: captionIds[0] });
   return submitBatch(captionIds.map((captionId) => ({ kind: "voice", pid, shotId: null, payload: { captionId } })));
+}
+
+// AU-16: the captions from the earliest to the latest of ids said as one line by one voice job, the
+// captions after the first moved to where the voice says them.
+export function voiceSpanJob(project, ids) {
+  const caps = (project.captions || []).filter((c) => ids.includes(c.id)).sort((a, b) => Number(a.start) - Number(b.start));
+  if (caps.length < 2) return null;
+  return submitJob("voice", null, { captionId: caps[0].id, through: caps[caps.length - 1].id });
 }
 
 // Every caption with a speaker whose voice-over is missing or stale.
