@@ -66,6 +66,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `markers` | 時間軸標記陣列 `{id, start, color, name}`，`start` 是序列秒數；color 可用 `blue`、`red`、`orange`、`yellow`、`green`、`purple` |
 | `review` | 整體的客戶意見，格式同鏡頭的 `review`；客戶寫的整體意見與已刪除鏡頭的意見放在這裡，用 `project.update` 的 `patch.review` 整組取代 |
 | `folder` | 首頁的專案資料夾代號（設定 `ui.projectFolders` 的 `{id, name}` 之一，最多 40 字），`""` 是不放資料夾；代號不在設定裡（資料夾已刪除）時顯示在最上層。用 `project.update` 的 `patch.folder` 修改 |
+| `flashIgnored` | 輸出前檢查略過的閃幀（`export-check` 的 `flashes[].key`，最多 500 個，超過時留最新的）。用 `project.update` 的 `patch.flashIgnored` 整組取代，可復原 |
 | `media` | 素材庫。`tags` 是標籤陣列（每個最多 30 字、每個素材最多 20 個，重複的只留一個），用 `media.update` 的 `patch.tags` 整組取代。p5 動畫輸出的影片可以有 `p5`：`{"page", "segment", "edits": [{"file", "at", "old", "new"}]}`（4.1 節）。`sync` 是多機位對齊 `{cam, t0, rate, loud?}`：這個檔的第 s 秒發生在時鐘的 `t0 + rate * s` 秒（`cam` 是攝影機代號，最多 20 字、不能空白，例如 A、B、C、DJI_D；`t0` 在 ±10000000 內；`rate` 0.9~1.1，修正兩台時鐘的漂移；`loud` −120~0 dB 是人聲段的響度估計，`mcAudio` 用來補音量），`null` 清除；由 `mcsync` 工作、`mcSyncFromOverlay`、`mcNudge` 寫入（3.7.3 節），防抖版本沿用原始檔的 `sync`（加上它的起點）。格式不對時回 400「機位對齊資料格式不正確」 |
 
 鏡頭常用欄位：
@@ -192,7 +193,7 @@ POST /api/projects/{pid}/ops
 | `captionTrack.add` | `{"track": {"id": "ct_...", "name": "English", "hidden": false}, "index": 1}`：新增字幕軌，`index` 不給時加在最下面；名稱 40 字內 |
 | `captionTrack.update` | `{"id": "ct_...", "patch": {"name": "...", "hidden": true}}` |
 | `captionTrack.delete` | `{"id": "ct_..."}`：連同軌道上的字幕一起刪除，復原時一起回來 |
-| `project.update` | `{"patch": {"name", "notes", "settings", "style", "tracks", "review", "folder"}}` |
+| `project.update` | `{"patch": {"name", "notes", "settings", "style", "tracks", "review", "folder", "flashIgnored"}}` |
 | `batch` | `{"op": "batch", "ops": [...]}`：多個 op 包成一組 |
 | `linked` | `{"op": "linked", "ops": [...]}`：鏡頭變動時字幕、配音、上層畫面跟著移動；加 `"shift": false` 只收起、放回，不平移 |
 
@@ -743,7 +744,7 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 首頁的「批次輸出」就是對每個勾選的專案各送一個 `export` 工作（`POST /api/jobs/batch`），輸出通道一次跑一個。
 
-輸出前可先 `GET /api/projects/{pid}/export-check`，回傳 `{"duration", "empty", "missing", "disabled", "missingAudio", "missingOverlays", "audioPastEnd", "captionsPastEnd", "videoHidden", "eraseStale", "glossary"}`：`empty`、`missing`、`disabled` 是鏡頭清單的編號（沒有畫面、檔案不見、停用；隱藏畫面或整段被滿版上層片段蓋住的鏡頭看不到文字卡，不列入 `empty`、`missing`），`missingAudio`、`missingOverlays` 是不見的檔名，`...PastEnd` 是超出影片結尾、會被切掉的數量。`glossary` 是字幕疑似錯字 `[{caption, term, fix}]`（顯示中的字幕，依設定的字幕用語表；沒有詞庫時是空陣列）。`eraseStale` 是擦除框還沒擦除（沒按過「擦除」，或擦除後改過框、輸出尺寸）的鏡頭編號，停用與看不到的鏡頭不列；輸出時這些擦除框不處理。只列出問題，不會擋下輸出。
+輸出前可先 `GET /api/projects/{pid}/export-check`，回傳 `{"duration", "empty", "missing", "disabled", "missingAudio", "missingOverlays", "audioPastEnd", "captionsPastEnd", "videoHidden", "eraseStale", "glossary", "flashes"}`：`empty`、`missing`、`disabled` 是鏡頭清單的編號（沒有畫面、檔案不見、停用；隱藏畫面或整段被滿版上層片段蓋住的鏡頭看不到文字卡，不列入 `empty`、`missing`），`missingAudio`、`missingOverlays` 是不見的檔名，`...PastEnd` 是超出影片結尾、會被切掉的數量。`glossary` 是字幕疑似錯字 `[{caption, term, fix}]`（顯示中的字幕，依設定的字幕用語表；沒有詞庫時是空陣列）。`eraseStale` 是擦除框還沒擦除（沒按過「擦除」，或擦除後改過框、輸出尺寸）的鏡頭編號，停用與看不到的鏡頭不列；輸出時這些擦除框不處理。`flashes` 是閃幀：畫面切換處只出現 0.25 秒以內的別的畫面，依輸出的影格逐格判斷看得到的是哪個畫面（蓋滿畫面且不透明的最上層上層片段，否則畫面軌的鏡頭；同一個檔連續播的片段算同一段，整條時間軸只有一段時不列），格式 `[{key, start, end, frames, kind, label, layer | shot, before, after, ignored}]`：`start`、`end` 是第一格與最後一格之後那格的時間，`kind` 是 `shot`、`overlay` 或 `black`，`before`、`after` 是前後畫面 `{kind, label, layer | shot}`（開頭、結尾為 `null`），`ignored` 是 `key` 在專案 `flashIgnored` 裡（使用者按了略過；`key` 由前、本身、後三段畫面組成，片段移動後前後畫面一樣就仍算略過）。只列出問題，不會擋下輸出。
 
 分段快取：分段輸出的每一段存在專案的 `media/cache/segments/<key>.ts`。`key` 是 `vc.BUILD`、ffmpeg 版本、該段的影格範圍、濾鏡圖（這次輸出的字幕檔與 LUT 檔名換成內容的 SHA-1）、編碼參數、每個輸入檔的路徑、大小與修改時間的 SHA-1 前 24 碼；同一個 key 已有檔案就直接沿用（更新修改時間），不重新輸出。每段燒的字幕只含該段前後 1 秒內的事件，所以改一句字幕只影響顯示它的段。混好的聲音存成同一資料夾的 `<key>.wav`（pcm_f32le、48 kHz 雙聲道，每分鐘約 23 MB；有響度時是套完第二階段的結果），響度量測報告存成同名 `.json`（沒有響度時是 `null`）；這個 `key` 用同樣的算法，但濾鏡圖換成純聲音的 `plan_audio_export`（影格範圍為 `null`），編碼參數換成 `["sound", 響度設定, 序列秒數]`，所以只要聲音片段、音量、響度、聲音素材檔都沒變就不重新混音。輸出結束時保留這次用到的段與聲音，其他 `.ts`、`.wav` 依修改時間從新到舊保留到總大小等於這次用到的，其餘刪除（刪 `.wav` 時一併刪同名 `.json`）。`GET /api/projects/{pid}/usage` 與 `POST .../purge` 不含這個資料夾。app.log 記「分段快取：N 段沿用上次輸出、M 段重新輸出」與「混音快取：沿用上次輸出」或「混音快取：重新混音」。
 
@@ -825,6 +826,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/projects/{pid}/exports` | 輸出檔列表：匯出資料夾裡這個專案輸出的檔案，加上專案資料夾的舊檔，`path` 可直接給 `file?path=` |
 | DELETE | `/api/projects/{pid}/exports/{name}` | 刪除輸出檔（`name` 是檔名，只能刪這個專案輸出的檔） |
 | GET | `/api/projects/{pid}/export-check` | 輸出前檢查（第 7 節） |
+| GET | `/api/projects/{pid}/flash-frames` | 只算閃幀，回 `{"flashes"}`（格式同 `export-check`） |
 | GET | `/api/projects/{pid}/captions.srt` | 字幕 SRT |
 | POST | `/api/projects/{pid}/save-srt` | 字幕 SRT 存到匯出資料夾 |
 | POST | `/api/projects/{pid}/captions.srt` | 匯入 SRT 字幕（第 6 節） |
