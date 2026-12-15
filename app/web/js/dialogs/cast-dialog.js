@@ -154,7 +154,7 @@ function ReadingRow({ member }) {
     ${field("逗號", html`<${NumberInput} value=${member.comma ?? null} nullable min=${0} max=${1.5} step=${0.02} digits=${2} suffix="秒" placeholder="預設"
       title="逗號停頓：句子裡逗號、頓號處的停頓至少這麼久（成品裡的秒數，只拉長不縮短）；空白照模型自己的停頓" onCommit=${set("comma", "人物逗號停頓")} />`)}
     ${field("音高", html`<${NumberInput} value=${member.pitch ?? null} nullable min=${-6} max=${6} step=${0.1} digits=${1} suffix="半音" placeholder="預設"
-      title="音高：整段升高（正）或降低（負）幾個半音，音色與長度不變；仿出來的聲音比本人高或低時用；空白不調" onCommit=${set("pitch", "人物音高")} />`)}
+      title="音高：整段升高（正）或降低（負）幾個半音，音色與長度不變；會帶進不自然的聲音，一般留空，聲音比本人高或低時先換參考音" onCommit=${set("pitch", "人物音高")} />`)}
     ${field("高頻", html`<${NumberInput} value=${member.treble ?? null} nullable min=${-12} max=${12} step=${0.5} digits=${1} suffix="dB" placeholder="預設"
       title="高頻：4 kHz 以上提高（正）或降低（負）幾 dB，聲音偏悶時調高；空白不調" onCommit=${set("treble", "人物高頻")} />`)}
     ${field("響度", html`<${NumberInput} value=${member.loudness ?? null} nullable min=${-40} max=${-5} step=${1} digits=${1} suffix="LUFS" placeholder="預設"
