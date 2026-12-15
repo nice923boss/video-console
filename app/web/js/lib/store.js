@@ -39,6 +39,8 @@ const INITIAL = {
   overlayDraft: null,       // {id, patch}: an upper clip's opacity, move, scale, rotation and crop while a control is dragged
   editRange: null,          // {in, out}: the timeline range marked with I and O (seconds)
   clipMarks: null,          // {pid, times}: where the preview mix went over 0 dB while playing (audio-meter.js)
+  flashReview: null,        // {pid, key, n}: open the flash frame bar over the edit view at that flash (lib/flash-frames.js)
+  flashMarks: null,         // {pid, list, cur}: the flashes the bar lists, marked on the timeline ruler; cur: the one gone to
   solo: null,               // {pid, keys}: timeline rows heard alone in the preview; never saved or exported (MX-03)
   audioSel: null,           // audio clip ids Ctrl+clicked together; counts only while it holds editSel (tl-tracks.js)
   clipSel: null,            // upper-track clip, adjustment layer or caption ids selected together, the same way (tl-clip-sel.js)

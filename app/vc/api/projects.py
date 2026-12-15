@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import edits, folderpick, scriptsync, shake
 from ..exportcheck import export_check
+from ..flashframes import flash_frames
 from ..exportdir import export_root, remove_shared_exports
 from ..ops import apply_ops
 from ..pacing import break_down, fill_coverage, pace_notes
@@ -294,6 +295,10 @@ def register(router: Router, app: App) -> None:
     def project_export_check(req: Request) -> dict:
         pid = req.params["pid"]
         return export_check(store.get(pid), store.project_dir(pid))
+
+    @router.route("GET", "/api/projects/{pid}/flash-frames")
+    def project_flash_frames(req: Request) -> dict:
+        return {"flashes": flash_frames(store.get(req.params["pid"]))}
 
     @router.route("POST", "/api/projects/{pid}/purge")
     def project_purge(req: Request) -> dict:

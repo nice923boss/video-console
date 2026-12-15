@@ -145,7 +145,7 @@ function useVideoForm(project, clips, close) {
     ${clips.length > 0 && html`<p class="dim exp-estimate">${estimate
       ? `預估輸出時間約 ${fmtDuration(Math.max(1, estimate.seconds))}（依最近 ${estimate.count} 次輸出的速度）`
       : "第一次輸出後才能估算輸出時間"}</p>`}
-    ${clips.length > 0 && html`<${ExportCheck} pid=${project.id} />`}
+    ${clips.length > 0 && html`<${ExportCheck} pid=${project.id} close=${close} />`}
     ${!ffmpegOk && html`<div class="note note-warn">
       <${Icon} name="alert" size=${15} />
       <span class="note-text">找不到 ffmpeg，無法輸出影片。請到設定頁的「依賴元件」按「一鍵安裝」，或指定 ffmpeg.exe 位置後重新偵測。</span>

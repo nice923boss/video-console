@@ -504,6 +504,14 @@ a.exp-doc:hover { border-color: var(--border-strong); background: var(--surface-
 .exp-lede { font-size: calc(13px * var(--text-scale)); line-height: 1.65; }
 .exp-estimate { margin-top: -6px; font-size: calc(12px * var(--text-scale)); }
 .exp-check ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.6; }
+.exp-flash-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.exp-flash-head .btn { margin-left: auto; }
+.exp-flash-list li { display: flex; align-items: baseline; gap: 8px; }
+.exp-flash-list li > span { flex: 1; min-width: 0; }
+.exp-flash .dim, .exp-flash-skipped { margin: 4px 0 0; font-size: calc(12px * var(--text-scale)); }
+.exp-link { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
+.exp-link:hover { text-decoration: underline; }
+.exp-flash-skip { color: var(--text-2); flex: none; }
 .exp-preset { display: flex; align-items: center; gap: 8px; }
 .exp-preset > :first-child { flex: 1; min-width: 0; }
 .exp-contents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; list-style: none; }

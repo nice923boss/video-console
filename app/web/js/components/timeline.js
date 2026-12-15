@@ -52,7 +52,7 @@ import { AdjustTrack, AdjustAddButton, ADJUST_H, addAdjustmentAt } from "./tl-ad
 import { PersonLayerButton } from "./tl-person.js";
 import { useShy } from "./tl-shy.js";
 import { Minimap } from "./tl-minimap.js";
-import { useViewWindow, inView, REVEAL_EVENT } from "./tl-view.js";
+import { useViewWindow, inView, REVEAL_EVENT, ZOOM_EVENT } from "./tl-view.js";
 import { ToolButtons } from "./tl-roll.js";
 import { toggleRangeTool, rangeDown } from "./tl-range.js";
 import { marqueeDown } from "./tl-marquee.js";
@@ -160,6 +160,7 @@ function overMenu(e, t) {
 
 function Ruler({ width, pps, onScrub, markers, range }) {
   const overs = useStore((s) => (s.clipMarks && s.clipMarks.pid === s.pid ? s.clipMarks.times : null));
+  const flashes = useStore((s) => (s.flashMarks && s.flashMarks.pid === s.pid ? s.flashMarks : null));
   let step = STEPS.find((s) => s * pps >= MAJOR_PX) || STEPS[STEPS.length - 1];
   const span = width / pps;
   while (span / step > MAX_TICKS) step *= 2;
@@ -183,6 +184,9 @@ function Ruler({ width, pps, onScrub, markers, range }) {
     ${overs && overs.map((t) => html`<i key=${`over${t}`} class="tl-over" style=${`left:${t * pps}px`}
       title=${`爆音 ${fmtTime(t)}：播放時超過 0dB；調整後從前面一點重播，沒再超過就消失。點一下跳到這裡，右鍵清除`} onPointerDown=${(e) => jump(e, { start: t })}
       onContextMenu=${(e) => overMenu(e, t)}></i>`)}
+    ${flashes && flashes.list.map((f) => html`<i key=${`flash${f.key}`} class=${`tl-flash${f.key === flashes.cur ? " is-cur" : ""}`}
+      style=${`left:${f.start * pps}px;width:${Math.max(3, (f.end - f.start) * pps)}px`}
+      title=${`疑似閃幀 ${fmtTime(f.start)}：${f.frames} 幀。點一下跳到這裡`} onPointerDown=${(e) => jump(e, f)}></i>`)}
   </div>`;
 }
 
@@ -281,7 +285,8 @@ function contentSpan(project, clips) {
 }
 
 export function Timeline({ project, clips, hotkeys = true }) {
-  const { editSel, focus, picked, editRange, editTool, watch, audioSel, clipSel, solo } = useStore((s) => ({
+  const { editSel, focus, picked, editRange, editTool, watch, audioSel, clipSel, solo, flashCur } = useStore((s) => ({
+    flashCur: s.flashMarks && s.flashMarks.pid === s.pid ? s.flashMarks.list.find((f) => f.key === s.flashMarks.cur) || null : null,
     editSel: s.editSel, focus: s.focus, picked: s.selected, editRange: s.editRange, editTool: s.editTool, watch: s.watch, audioSel: multiAudio(s),
     clipSel: multiClip(s),
     solo: s.solo && s.solo.pid === s.pid ? s.solo.keys : null,
@@ -475,6 +480,18 @@ export function Timeline({ project, clips, hotkeys = true }) {
     const on = (e) => reveal(e.detail);
     document.addEventListener(REVEAL_EVENT, on);
     return () => document.removeEventListener(REVEAL_EVENT, on);
+  }, []);
+  useEffect(() => {
+    const on = (e) => {
+      const { t, pps: want } = e.detail;
+      const sc = scrollRef.current;
+      const next = round(clamp(Math.max(ppsRef.current, want), PPS_MIN, PPS_MAX), 2);
+      if (!sc || next === ppsRef.current) return centerOn(t);
+      anchorRef.current = { time: t, offset: (sc.clientWidth - LABEL_W) / 2 };
+      setPps(next);
+    };
+    document.addEventListener(ZOOM_EVENT, on);
+    return () => document.removeEventListener(ZOOM_EVENT, on);
   }, []);
   const stepScale = (dir) => {
     const i = TRACK_SCALES.indexOf(dataRef.current.scale) + dir;
@@ -898,6 +915,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
           ${label("music", "音訊")}
           ${lane("tl-lane-audio", html`<span class="tl-lane-hint dim">${watch ? "還沒有音訊" : "把音樂或旁白檔案拖到這裡，或按「加入音訊」"}</span>`)}
         </div>`}
+        ${flashCur && html`<div class="tl-flash-band" style=${`left:${LABEL_W + flashCur.start * pps}px;width:${Math.max(2, (flashCur.end - flashCur.start) * pps)}px`}></div>`}
         ${editRange && html`<div class="tl-range" style=${`left:${LABEL_W + editRange.in * pps}px;width:${(editRange.out - editRange.in) * pps}px`}></div>`}
         <div class="tl-playhead" ref=${headRef} style=${`left:${LABEL_W}px`}></div>
       </div>

@@ -13,6 +13,7 @@ from . import twins
 from .cover import covered_shots
 from .erase import needs_render
 from .export import prepare_clips
+from .flashframes import flash_frames
 from .glossary import caption_hits
 from .sequence import VOICE_TRACK, audio_media, audio_track, total_duration
 
@@ -64,6 +65,8 @@ def export_check(project: dict, project_dir: Path, glossary: str | None = None) 
         "captionsPastEnd": captions_past,
         "videoHidden": bool(tracks.get("videoHidden")),
         # Suspect words in shown captions (CP-12): [{caption, term, fix}].
+        # A picture that shows for only a few frames where the picture switches (flashframes.py), skipped ones too.
+        "flashes": flash_frames(project),
         "glossary": caption_hits(project.get("captions") or [],
                                  twins.glossary_text() if glossary is None else glossary),
     }

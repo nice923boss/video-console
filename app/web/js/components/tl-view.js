@@ -30,6 +30,11 @@ export const inView = (win, start, length) => !win || (start < win.to && start +
 export const REVEAL_EVENT = "vc-tl-reveal";
 export const revealTime = (t) => document.dispatchEvent(new CustomEvent(REVEAL_EVENT, { detail: t }));
 
+// A panel outside the timeline (the flash frame bar) zooms the lanes in to at least pps px a second with time t
+// mid-view, so a gap of a few frames shows.
+export const ZOOM_EVENT = "vc-tl-zoom-to";
+export const zoomToTime = (t, pps) => document.dispatchEvent(new CustomEvent(ZOOM_EVENT, { detail: { t, pps } }));
+
 // Moves the playhead to t and scrolls the lanes to where it landed when that is out of view. For the keys and panel
 // buttons that move the playhead while paused (↑ ↓, Home, End, the frame and second steps, 跳到開頭): the timeline
 // follows the playhead by itself only while playing.

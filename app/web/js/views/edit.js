@@ -20,6 +20,7 @@ import { layoutMenu } from "../components/layouts.js";
 import { ChatPanel } from "../components/chat-panel.js";
 import { MulticamPanel } from "../components/multicam-panel.js";
 import { CaptionFindBar } from "../components/caption-find-bar.js";
+import { FlashBar, closeFlashReview } from "../components/flash-bar.js";
 
 const TL_DEFAULT = 280;
 const TL_MIN = 170;
@@ -43,7 +44,8 @@ function pickedText() {
 }
 
 export function EditView() {
-  const { project, editSel, watch } = useStore((s) => ({ project: s.project, editSel: s.editSel, watch: s.watch }));
+  const { project, editSel, watch, flashReview } = useStore((s) => ({ project: s.project, editSel: s.editSel, watch: s.watch,
+    flashReview: s.flashReview }));
   const [height, setHeight] = usePref("vc.edit.tlh", TL_DEFAULT, validHeight);
   const [meters, setMeters] = usePref("vc.edit.meters", true, isBool);
   const toggleMeters = () => setMeters(!meters);
@@ -197,6 +199,8 @@ export function EditView() {
         ${meters && html`<${AudioMeters} />`}
       </div>
       ${find && !watch && html`<${CaptionFindBar} project=${project} request=${find} onClose=${() => setFind(null)} />`}
+      ${flashReview && flashReview.pid === project.id && !watch && html`<${FlashBar} project=${project} request=${flashReview}
+        onClose=${closeFlashReview} />`}
     </section>
     ${!watch && html`<${EditProps} project=${project} sel=${editSel} />`}
   </div>`;

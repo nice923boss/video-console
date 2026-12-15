@@ -22,6 +22,8 @@ from .opfields import (
 )
 from .util import AppError
 
+MAX_FLASH_IGNORED = 500
+
 
 # ---------------------------------------------------------------- handlers
 # Each handler: (project, op) -> inverse op (or None when the op was a no-op).
@@ -40,6 +42,9 @@ def _project_update(p: dict, op: dict) -> dict | None:
     if "folder" in patch:  # the home page folder it is filed under (settings ui.projectFolders); "" = none
         inverse["folder"] = p.get("folder", "")
         p["folder"] = _str(40)(patch["folder"])
+    if "flashIgnored" in patch:  # flash frames the user skipped in the export check (flashframes.py)
+        inverse["flashIgnored"] = p.get("flashIgnored", [])
+        p["flashIgnored"] = _flash_keys(patch["flashIgnored"])
     if "review" in patch:  # the client's comments on the whole film (review.py)
         inverse["review"] = p.get("review", [])
         p["review"] = _review(patch["review"])
@@ -54,6 +59,15 @@ def _project_update(p: dict, op: dict) -> dict | None:
             inverse[key] = {k: p[key].get(k) for k in clean}
             p[key] = {**p[key], **clean}
     return {"op": "project.update", "patch": inverse} if inverse else None
+
+
+def _flash_keys(v: Any) -> list[str]:
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        raise AppError("略過的閃幀清單格式不正確")
+    keys = list(dict.fromkeys(_str(300)(k) for k in v if isinstance(k, str) and k))
+    return keys[-MAX_FLASH_IGNORED:]
 
 
 def _project_replace(p: dict, op: dict) -> dict | None:

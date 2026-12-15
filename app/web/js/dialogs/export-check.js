@@ -1,7 +1,10 @@
 // Pre-export check in the export dialog: what the exported video would show wrong (shots without a picture,
 // missing files, things past the end), plus captions that look misspelt against the settings word list. Read
-// once when the dialog opens; it only warns, the export still runs.
+// once when the dialog opens; it only warns, the export still runs. Flash frames (a picture showing for only a few
+// frames where the picture switches) are listed apart, each one a link to its place on the timeline and a 略過.
 import { html, useState, useEffect } from "../lib/h.js";
+import { fetchFlashes, flashText, flashTime, flashTitle, skipFlash, startFlashReview, unskipAllFlashes } from "../lib/flash-frames.js";
+import { Button } from "../components/ui.js";
 import { api } from "../lib/api.js";
 import { getState } from "../lib/store.js";
 import { parseGlossary, glossaryHits } from "../lib/glossary.js";
@@ -44,23 +47,67 @@ function typoWarning() {
   return n ? [`${n} 則字幕可能有錯字（比對字幕用語詞庫），剪輯頁時間軸上有波浪底線標示`] : [];
 }
 
-export function ExportCheck({ pid }) {
+const FLASHES_SHOWN = 8;
+
+// close: closes the export dialog, before going to a flash on the timeline.
+function FlashList({ flashes, close, onSkip, onUnskip }) {
+  const shown = flashes.filter((f) => !f.ignored);
+  const skipped = flashes.length - shown.length;
+  if (!shown.length && !skipped) return null;
+  const review = (key = null) => { close(null); startFlashReview(key); };
+  if (!shown.length) {
+    return html`<p class="dim exp-flash-skipped">已略過 ${skipped} 處閃幀提醒。
+      <button type="button" class="exp-link" onClick=${onUnskip}>全部恢復提醒</button></p>`;
+  }
+  return html`<div class="note note-warn exp-check exp-flash">
+    <${Icon} name="alert" size=${15} />
+    <div class="note-text">
+      <div class="exp-flash-head">
+        <b>疑似閃幀 ${shown.length} 處</b>
+        <span class="dim">切換畫面時有幾幀是別的畫面；確認是刻意的（例如跳幀效果）就按「略過」</span>
+        <${Button} size="sm" icon="scissors" onClick=${() => review()}>逐一檢查<//>
+      </div>
+      <ul class="exp-flash-list">${shown.slice(0, FLASHES_SHOWN).map((f) => html`<li key=${f.key}>
+        <button type="button" class="exp-link mono" title=${`${flashTitle(f)}\n點一下關閉這個視窗，到時間軸上這個位置`}
+          onClick=${() => review(f.key)}>${flashTime(f.start)}</button>
+        <span>${flashText(f)}</span>
+        <button type="button" class="exp-link exp-flash-skip" title="這裡是刻意的，之後不再提醒" onClick=${() => onSkip(f.key)}>略過</button>
+      </li>`)}</ul>
+      ${shown.length > FLASHES_SHOWN && html`<p class="dim">還有 ${shown.length - FLASHES_SHOWN} 處，按「逐一檢查」一處處看</p>`}
+      ${skipped > 0 && html`<p class="dim">已略過 ${skipped} 處。<button type="button" class="exp-link" onClick=${onUnskip}>全部恢復提醒</button></p>`}
+    </div>
+  </div>`;
+}
+
+export function ExportCheck({ pid, close }) {
   const [warnings, setWarnings] = useState(null);
+  const [flashes, setFlashes] = useState([]);
   useEffect(() => {
     let alive = true;
     api.get(`/api/projects/${encodeURIComponent(pid)}/export-check`).then(
-      (c) => alive && setWarnings([...exportWarnings(c), ...typoWarning()]),
+      (c) => {
+        if (!alive) return;
+        setWarnings([...exportWarnings(c), ...typoWarning()]);
+        setFlashes(c.flashes || []); // a server from before flashframes.py has no such list
+      },
       // The export itself reports the same problems, so a failed check only drops the list.
       () => alive && setWarnings(typoWarning()),
     );
     return () => { alive = false; };
   }, [pid]);
-  if (!warnings || !warnings.length) return null;
+  // Read again from the server: a refused skip keeps its row, and an edit the skip set off (a covered shot's picture
+  // shown again) can turn a flash into another one.
+  const sync = () => fetchFlashes(pid).then(setFlashes, () => {});
+  const onSkip = (key) => skipFlash(key).then(sync, sync);
+  const onUnskip = () => unskipAllFlashes().then(sync, sync);
+  const list = close && html`<${FlashList} flashes=${flashes} close=${close} onSkip=${onSkip} onUnskip=${onUnskip} />`;
+  if (!warnings || !warnings.length) return list || null;
   return html`<div class="note note-warn exp-check">
     <${Icon} name="alert" size=${15} />
     <div class="note-text">
       <b>輸出前檢查</b>
       <ul>${warnings.map((w) => html`<li>${w}</li>`)}</ul>
     </div>
-  </div>`;
+  </div>
+  ${list}`;
 }
