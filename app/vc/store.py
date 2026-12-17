@@ -11,7 +11,7 @@ import threading
 import time
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import opfields, p5src
 from . import ops as opsmod
@@ -402,7 +402,9 @@ class ProjectStore:
                 del undo[0]
         redo.clear()
 
-    def _step(self, pid: str, source: str) -> dict:
+    def _step(self, pid: str, source: str, where: Callable[[dict, dict], float | None] | None = None) -> dict:
+        """One undo or redo. `where` (edits.change_at) is given the states before and after and says where on the
+        timeline the step changed something; the result then carries it as `at` (left out when it is None)."""
         entry = self._entry(pid)
         with entry.lock:
             undo, redo = entry.stacks()
@@ -418,17 +420,24 @@ class ProjectStore:
             except AppError:
                 stack.clear()
                 raise AppError("無法" + ("復原" if source == "undo" else "重做") + "：內容已被其他變更影響", 409)
+            before = entry.project
             self._commit(entry, work, ops_json)
             other.append({"ops": inverse, "label": item["label"], "coalesce": None, "time": time.time()})
             rev = work["rev"]
+            at = None
+            if where:
+                try:
+                    at = where(before, work)
+                except Exception:  # the step is taken; only the place to jump to is missing
+                    log.exception("Finding where %s changed %s failed", source, pid)
         self._publish(entry, None, source)
-        return {"rev": rev, "label": item["label"]}
+        return {"rev": rev, "label": item["label"], **({"at": at} if at is not None else {})}
 
-    def undo(self, pid: str) -> dict:
-        return self._step(pid, "undo")
+    def undo(self, pid: str, where: Callable[[dict, dict], float | None] | None = None) -> dict:
+        return self._step(pid, "undo", where)
 
-    def redo(self, pid: str) -> dict:
-        return self._step(pid, "redo")
+    def redo(self, pid: str, where: Callable[[dict, dict], float | None] | None = None) -> dict:
+        return self._step(pid, "redo", where)
 
     def _commit(self, entry: _Entry, work: dict, ops_json: str, force_snapshot: bool = False) -> None:
         old = entry.project

@@ -12,6 +12,7 @@ import { openDefaultUpdates } from "../dialogs/default-updates.js";
 import { maybeOpenTour } from "../dialogs/tour.js";
 import { upsertJobs } from "./jobs-actions.js"; // a cycle (jobs-actions imports this file); only called at run time
 import { undoKeyText } from "./keymap.js";
+import { seekShown } from "../components/tl-view.js";
 
 const EMPTY_UNDO = { undo: 0, redo: 0, undoLabel: "", redoLabel: "" };
 // With linking on (the timeline's link toggle), shot edits carry the items on the other tracks along.
@@ -390,10 +391,23 @@ async function step(kind) {
   try {
     // a quick second press reads the label before the first step's state arrives; the server knows which step it took
     const res = await api.post(`/api/projects/${enc(pid)}/${kind}`);
-    toast(`${kind === "undo" ? "已復原" : "已重做"}：${res?.label || label || "上一步"}`, { duration: 1600 });
+    const at = res && typeof res.at === "number" ? res.at : null; // where the step changed the timeline (edits.change_at)
+    toast(`${kind === "undo" ? "已復原" : "已重做"}：${res?.label || label || "上一步"}`, at == null ? { duration: 1600 }
+      : { duration: 8000, action: { label: "跳到修改位置", fn: () => jumpToChange(at) } });
   } catch (err) {
     toastError(err);
   }
+}
+
+// The undo/redo toast's 跳到修改位置: the playhead to t with the lanes scrolled to it, on the edit page (opened
+// first from another page, where the player that knows the sequence length is not mounted yet).
+function jumpToChange(t) {
+  if (getState().view === "edit") {
+    seekShown(t);
+    return;
+  }
+  navigate("edit");
+  setTimeout(() => seekShown(t), 200);
 }
 
 export const undo = () => step("undo");

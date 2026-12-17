@@ -138,6 +138,34 @@ def timeline(project: dict) -> dict:
     return {"duration": total_duration(clips), "clips": out_clips, "items": items, "markers": markers}
 
 
+def _changed(old: dict, new: dict) -> set:
+    return {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+
+
+def change_at(before: dict, after: dict) -> float | None:
+    """Where on the timeline the difference between two states of a project starts, for 跳到修改位置 after an
+    undo or redo: the earliest start among the shots (their versions included), track items and markers that were
+    added, removed or changed, at the place each holds in `after` (in `before` when it was removed). None when
+    nothing with a place on the timeline changed (settings, cast, styles...)."""
+    def by_id(p: dict, key: str) -> dict:
+        return {x["id"]: x for x in p.get(key) or [] if isinstance(x, dict) and x.get("id")}
+
+    times = []
+    for key in (*LISTS.values(), "markers"):
+        old, new = by_id(before, key), by_id(after, key)
+        times += [float((new.get(k) or old[k]).get("start") or 0.0) for k in _changed(old, new)]
+    old_takes, new_takes = before.get("takes") or {}, after.get("takes") or {}
+    shots = _changed(by_id(before, "shots"), by_id(after, "shots"))
+    shots |= {(new_takes.get(k) or old_takes[k]).get("shot") for k in _changed(old_takes, new_takes)}
+    old_order, new_order = [s["id"] for s in before["shots"]], [s["id"] for s in after["shots"]]
+    shots |= {a for a, b in zip(new_order, old_order) if a != b}  # a move shifts the shots between its two places
+    if shots:
+        starts = {c["shot"]["id"]: c["start"] for c in build_sequence(before)}
+        starts.update({c["shot"]["id"]: c["start"] for c in build_sequence(after)})
+        times += [starts[k] for k in shots if k in starts]
+    return r3(max(0.0, min(times))) if times else None
+
+
 # ---------------------------------------------------------------- targets
 def _target(project: dict, clips: list[dict], kind: str, item_id: str | None, t: float) -> dict:
     """The clip an edit at t acts on: {type, item, start, length, min, clip?, still?}."""

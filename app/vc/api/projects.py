@@ -260,11 +260,11 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/projects/{pid}/undo")
     def project_undo(req: Request) -> dict:
-        return store.undo(req.params["pid"])
+        return store.undo(req.params["pid"], where=edits.change_at)
 
     @router.route("POST", "/api/projects/{pid}/redo")
     def project_redo(req: Request) -> dict:
-        return store.redo(req.params["pid"])
+        return store.redo(req.params["pid"], where=edits.change_at)
 
     @router.route("GET", "/api/projects/{pid}/history")
     def project_history(req: Request) -> list[dict]:

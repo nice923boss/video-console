@@ -240,7 +240,7 @@ vc.ops(pid, [{"op": "linked", "ops": [{"op": "shot.delete", "id": sid}]}], label
 
 | 端點 | 說明 |
 |---|---|
-| `POST /api/projects/{pid}/undo`、`/redo` | 等同 Ctrl+Z／Ctrl+Shift+Z |
+| `POST /api/projects/{pid}/undo`、`/redo` | 等同 Ctrl+Z／Ctrl+Shift+Z。回應 `{rev, label, at?}`：`at` 是這一步改到的最早時間（秒，序列時間），給「跳到修改位置」用；只改了沒有時間位置的東西（設定、人物表等）時省略 |
 | `GET /api/projects/{pid}/history` | 伺服器端快照列表 |
 | `POST /api/projects/{pid}/history/{rev}/restore` | 還原到某個快照（可再復原） |
 
