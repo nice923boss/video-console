@@ -59,6 +59,8 @@ names it, the other fields beside it, e.g. {"op": "caption.update", "id": "c_ab1
   caption.update {"id", "patch": {fields to change}}   caption.delete {"id"}
   captionTrack.add {"track": {"name"}, "index"?}   captionTrack.update {"id", "patch": {"name"|"hidden"}}
   captionTrack.delete {"id"} (also removes the captions on that row)
+  layer.move {"id", "index"} (stacking order of the upper picture tracks: index 0 sits right above the picture \
+lane, the last one is drawn on top; the clips stay on their track)
   marker.add {"item": {"start", "color": "blue"|"red"|"orange"|"yellow"|"green"|"purple", "name"}}
   marker.update {"id", "patch"}   marker.delete {"id"}
   shot.update {"id", "patch": {"name"|"duration"|"disabled"|"speed"|...}} (duration: still or blank shots only, \
@@ -119,7 +121,8 @@ NUM = {"type": "number"}
 STR = {"type": "string"}
 TOOLS = [
     _tool("project_info", "Project summary: name, size, length, shot count, caption rows with how many captions "
-          "each holds, caption styles, the latest undo step. Call this first."),
+          "each holds, upper picture tracks bottom to top with how many clips each holds, caption styles, the "
+          "latest undo step. Call this first."),
     _tool("timeline", "Picture clips (shots) in order with start/length in timeline seconds, the items on the "
           "other tracks (overlay, audio, caption, adjust) and markers. from/to limit it to a window.",
           {"from": NUM, "to": NUM}),
@@ -517,10 +520,16 @@ class Agent:
         tracks = [{"id": "main", "name": "字幕", "captions": counts.get("main", 0)}]
         tracks += [{"id": t["id"], "name": t.get("name") or "", "hidden": bool(t.get("hidden")),
                     "captions": counts.get(t["id"], 0)} for t in rows]
+        per_layer: dict[str, int] = {}
+        for o in p.get("overlays") or []:
+            per_layer[o.get("layer")] = per_layer.get(o.get("layer"), 0) + 1
+        layers = [{"id": ly["id"], "name": ly.get("name") or f"畫面 {i + 2}", "hidden": bool(ly.get("hidden")),
+                   "clips": per_layer.get(ly["id"], 0)} for i, ly in enumerate(p.get("layers") or [])]
         s = p["settings"]
         return {"name": p["name"], "width": s.get("width"), "height": s.get("height"), "fps": s.get("fps"),
                 "duration": tl["duration"], "shots": len(tl["clips"]), "audio": len(p.get("audio") or []),
                 "overlays": len(p.get("overlays") or []), "markers": len(tl["markers"]), "captionTracks": tracks,
+                "layers": layers,
                 "captionStyles": [{"id": c["id"], "name": c.get("name") or ""} for c in p.get("captionStyles") or []],
                 "undo": self._app.store.undo_state(turn.pid)["undoLabel"]}
 

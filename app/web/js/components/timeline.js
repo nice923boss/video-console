@@ -748,7 +748,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const nearAudio = (a) => audioOn(a.id) || inView(win, Number(a.start || 0), audioLength(a, audioMedia(project, a)));
   const lane = (cls, body) => html`<div class=${`tl-lane ${cls}`} style=${`width:${contentW}px`} onPointerDown=${onLaneDown}>${body}</div>`;
   const label = (icon, text, extra = null) => html`<div class="tl-label">${typeof icon === "string"
-    ? html`<${Icon} name=${icon} size=${14} />` : icon}<span>${text}</span>${extra}</div>`;
+    ? html`<${Icon} name=${icon} size=${14} />` : icon}<span title=${typeof text === "string" ? text : undefined}>${text}</span>${extra}</div>`;
   // Shy rows (lib/shy.js) fold away while the switch is on; marked rows still in sight carry is-shy.
   const row = (key, height, body, { drop: target = null, hidden = false, muted = false } = {}) => isFolded(shy, key) ? null : html`<div key=${key}
     class=${["tl-row", hidden && "is-hidden", muted && "is-muted", target && drop && drop.row === target && "is-drop-target",
@@ -766,6 +766,36 @@ export function Timeline({ project, clips, hotkeys = true }) {
       <${Icon} name="chevron-up" size=${12} /></button>
     <button type="button" title="這條音軌下移" aria-label="這條音軌下移" disabled=${i === music.length - 1}
       onClick=${() => moveTrack(i, 1)}><${Icon} name="chevron-down" size=${12} /></button></div>`;
+  // Upper picture tracks stack in project.layers order (0 right above 畫面, the last on top) and are drawn top
+  // first, so up is a higher index. Moving a track takes its clips along; nothing else changes.
+  const moveLayer = (layer, index, what) => ops([{ op: "layer.move", id: layer.id, index }],
+    { label: `${layerName(layers, layer)}${what}` });
+  const layerOrderBtns = (layer) => {
+    const i = layers.indexOf(layer);
+    const name = layerName(layers, layer);
+    return layers.length > 1 && html`<div class="tl-order">
+      <button type="button" title=${`${name}上移一層（蓋在上面那條軌道之上）；右鍵軌道名稱可移到最上層`} aria-label=${`${name}上移一層`}
+        disabled=${i === layers.length - 1} onClick=${() => moveLayer(layer, i + 1, "上移一層")}>
+        <${Icon} name="chevron-up" size=${12} /></button>
+      <button type="button" title=${`${name}下移一層（被下面那條軌道蓋住）；右鍵軌道名稱可移到最下層`} aria-label=${`${name}下移一層`}
+        disabled=${i === 0} onClick=${() => moveLayer(layer, i - 1, "下移一層")}>
+        <${Icon} name="chevron-down" size=${12} /></button></div>`;
+  };
+  // The row-name right-click (tl-shy.js) of an upper picture track also offers the stacking moves.
+  const layerMenu = (key) => {
+    const layer = layers.find((l) => l.id === key);
+    if (!layer || layers.length < 2) return null;
+    const i = layers.indexOf(layer);
+    const top = i === layers.length - 1;
+    return [
+      { header: "軌道層級（上面的軌道蓋住下面的）" },
+      { label: "上移一層", icon: "chevron-up", disabled: top, onClick: () => moveLayer(layer, i + 1, "上移一層") },
+      { label: "下移一層", icon: "chevron-down", disabled: i === 0, onClick: () => moveLayer(layer, i - 1, "下移一層") },
+      { label: "移到最上層", icon: "arrow-up", disabled: top, onClick: () => moveLayer(layer, layers.length - 1, "移到最上層") },
+      { label: "移到最下層", icon: "arrow-down", hint: "畫面軌正上方", disabled: i === 0,
+        onClick: () => moveLayer(layer, 0, "移到最下層") },
+    ];
+  };
   const eyeBtn = (hidden, onClick) => html`<${IconButton} icon=${hidden ? "eye-off" : "eye"} size=${14} active=${hidden}
     title=${hidden ? "顯示這條軌道" : "隱藏這條軌道（預覽與輸出都不顯示）"} onClick=${onClick} />`;
   const muteBtn = (muted, onClick, what = "這條軌道") => html`<${IconButton} icon=${muted ? "volume-x" : "volume"} size=${14}
@@ -810,7 +840,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     ...(hasSourceAudio(clips) ? [{ key: "source-audio", name: "原聲" }] : []),
     ...(voiceRows.length ? [{ key: "voice", name: "配音" }] : []),
     ...music.map(({ key }) => ({ key, name: trackName(key) })),
-  ]);
+  ], layerMenu);
   const { shy } = shyCtl;
 
   return html`<div class=${`timeline ${drop ? "is-drop" : ""} ${!watch && editTool !== "select" ? `is-${editTool}` : ""} ${watch ? "is-watch" : ""}`}
@@ -880,6 +910,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
           const items = overlays.filter((o) => o.layer === layer.id);
           return row(layer.id, PIP_H, html`
             ${label("layers", name, html`
+              ${!watch && layerOrderBtns(layer)}
               ${eyeBtn(!!layer.hidden, () => ops([{ op: "layer.update", id: layer.id, patch: { hidden: !layer.hidden } }],
                 { label: layer.hidden ? `顯示${name}` : `隱藏${name}` }))}
               ${muteBtn(!!layer.muted, () => ops([{ op: "layer.update", id: layer.id, patch: { muted: !layer.muted } }],

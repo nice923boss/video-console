@@ -8,9 +8,10 @@ import { openMenu } from "./overlay.js";
 import { IconButton } from "./ui.js";
 import { toast } from "./toast.js";
 
-// rows: every row that can fold, top to bottom as drawn ({ key, name }). Returns the project's shy state, the
-// Shift+H toggle, the row-name right-click (true when it handled the click) and the toolbar buttons.
-export function useShy(project, rows) {
+// rows: every row that can fold, top to bottom as drawn ({ key, name }); more(key), when given, returns extra menu
+// items for that row's right-click (null for none). Returns the project's shy state, the Shift+H toggle, the
+// row-name right-click (true when it handled the click) and the toolbar buttons.
+export function useShy(project, rows, more = null) {
   const [prefs, setPrefs] = usePref(SHY_PREF, {}, validShyPrefs);
   const shy = shyOf(prefs, project.id);
   // Reads go to the saved pref so a menu reopened after a click (before the timeline renders again) builds on it.
@@ -51,7 +52,10 @@ export function useShy(project, rows) {
     const key = rowEl.dataset.shy;
     const marked = now().keys.includes(key);
     const name = (rows.find((r) => r.key === key) || {}).name || "這條軌道";
+    const extra = (more && more(key)) || [];
     openMenu(e, [
+      ...extra,
+      extra.length > 0 && { divider: true },
       { label: marked ? `「${name}」取消收起標記` : `「${name}」標記為收起軌道`, icon: "fold",
         onClick: () => set({ keys: toggleKey(now().keys, key) }) },
       { label: now().on ? "展開全部軌道" : "收起標記的軌道", hint: keyLabel("edit.shyToggle"), onClick: () => toggle() },

@@ -166,7 +166,7 @@ POST /api/projects/{pid}/ops
 
 - 一次呼叫是一個復原步驟（介面上的 Ctrl+Z 會整批收回）。
 - 修改讓鏡頭被上層片段蓋滿或不再蓋滿時，同一步驟裡自動隱藏或顯示該鏡頭的畫面（見 2 節 `pictureAuto`）。
-- 修改後沒有任何片段的上層畫面軌（`layers`）與額外字幕軌（`captionTracks`），同一步驟裡自動刪除（送出 `layer.delete`、`captionTrack.delete`，復原時一起回來）。這次修改自己 `layer.add`／`layer.update`／`captionTrack.add`／`captionTrack.update` 到的軌道保留（新增的空軌等下一次修改才移除）；`undoable: false`、帶 `coalesce` 的修改、`project.replace`、復原與重做不清理。「畫面」「原聲」與第一條「字幕」列不受影響，音訊軌本來就只在有片段時存在。上傳到已被移除的空軌時，伺服器先把那條軌加回最上層。
+- 修改後沒有任何片段的上層畫面軌（`layers`）與額外字幕軌（`captionTracks`），同一步驟裡自動刪除（送出 `layer.delete`、`captionTrack.delete`，復原時一起回來）。這次修改自己 `layer.add`／`layer.update`／`layer.move`／`captionTrack.add`／`captionTrack.update` 到的軌道保留（新增的空軌等下一次修改才移除）；`undoable: false`、帶 `coalesce` 的修改、`project.replace`、復原與重做不清理。「畫面」「原聲」與第一條「字幕」列不受影響，音訊軌本來就只在有片段時存在。上傳到已被移除的空軌時，伺服器先把那條軌加回最上層。
 - 回應不含整個專案，要最新內容請再 `GET /api/projects/{pid}`。
 - 一批最多 2000 個 op。
 - 其他本文欄位：`undoable: false` 不進復原堆疊；`coalesce`（64 字內字串，短時間內相同字串的連續修改合併成一個復原步驟，例如連續打字）；`batch`（64 字內字串，原樣附在這次修改的 `project` 事件上，供呼叫端辨認自己送出的修改）。
@@ -190,6 +190,7 @@ POST /api/projects/{pid}/ops
 | `item.derive` | `{"id": "m_...", "patch": {"wave": "media/thumbs/m_..._wave100.json", "alphaCodec": "vp9"}}`：重新讀檔得到的版本或素材資料（波形檔、縮圖 `thumb`、膠卷縮圖 `strip`、透明 webm 的編碼 `vp8`／`vp9`、預覽檔 `preview2`／`preview4`），開啟專案時的補齊流程使用，一般修改不需要 |
 | `item.relink` | `{"id": "m_...", "patch": {"file": "media/...", "duration": 8.0}, "unset": ["wave"]}`：把素材或版本換成另一個檔（重新連結），用到它的鏡頭與片段不動。由 `upload?target=relink` 的工作送出，一般不直接用 |
 | `captionStyle.*`、`take.*`、`media.*`、`layer.*` | 樣式庫、版本、素材、軌道 |
+| `layer.move` | `{"id": "l_...", "index": 0}`：調整上層畫面軌的疊放順序，`index` 0 是畫面軌正上方，最後一個蓋在最上面；軌道上的片段、名稱、隱藏、靜音跟著走，超出範圍時夾到頭尾，位置沒變時不算修改 |
 | `captionTrack.add` | `{"track": {"id": "ct_...", "name": "English", "hidden": false}, "index": 1}`：新增字幕軌，`index` 不給時加在最下面；名稱 40 字內 |
 | `captionTrack.update` | `{"id": "ct_...", "patch": {"name": "...", "hidden": true}}` |
 | `captionTrack.delete` | `{"id": "ct_..."}`：連同軌道上的字幕一起刪除，復原時一起回來 |

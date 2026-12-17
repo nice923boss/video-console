@@ -397,6 +397,19 @@ def _layer_update(p: dict, op: dict) -> dict | None:
     return {"op": "layer.update", "id": layer["id"], **undo}
 
 
+def _layer_move(p: dict, op: dict) -> dict | None:
+    """Puts the track at `index` in the stack (0 = right above the picture lane, last = on top); clips stay on it."""
+    i = _find(p["layers"], op.get("id"))
+    if i < 0:
+        return None
+    target = max(0, min(len(p["layers"]) - 1, int(op.get("index", i))))
+    if target == i:
+        return None
+    layer = p["layers"].pop(i)
+    p["layers"].insert(target, layer)
+    return {"op": "layer.move", "id": layer["id"], "index": i}
+
+
 def _layer_delete(p: dict, op: dict) -> dict | None:
     """Removes the track and the clips on it; undo puts both back."""
     i = _find(p["layers"], op.get("id"))
@@ -539,6 +552,7 @@ HANDLERS: dict[str, Callable[..., dict | None]] = {
     "item.relink": _item_relink,
     "layer.add": _layer_add,
     "layer.update": _layer_update,
+    "layer.move": _layer_move,
     "layer.delete": _layer_delete,
     "overlay.add": _list_add("overlays", OVERLAY_FIELDS),
     "overlay.update": _list_update("overlays", OVERLAY_FIELDS),

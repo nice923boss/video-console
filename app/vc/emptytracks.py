@@ -3,7 +3,7 @@
 After an edit, every upper picture track (project["layers"]) with no clip and every extra caption row
 (project["captionTracks"]) with no caption is deleted in the same undo step (store.apply), so a track whose
 last clip was moved off, cut or deleted does not linger. Tracks the edit itself added or changed (layer.add,
-layer.update, captionTrack.add, captionTrack.update) stay: 新增軌道 makes an empty track for the next drop, and
+layer.update, layer.move, captionTrack.add, captionTrack.update) stay: 新增軌道 makes an empty track for the next drop, and
 hiding or renaming an empty track should not make it vanish. The fixed rows (畫面, 原聲, the first caption row)
 are not in these lists; music tracks have no list of their own, they exist only while a clip names them.
 """
@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
-_KEEP_OPS = {"layer.add": "layer", "layer.update": "id", "captionTrack.add": "track", "captionTrack.update": "id"}
+_KEEP_OPS = {"layer.add": "layer", "layer.update": "id", "layer.move": "id", "captionTrack.add": "track",
+             "captionTrack.update": "id"}
 
 
 def _touched(ops: Any, out: set[str]) -> bool:
