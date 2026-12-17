@@ -8,7 +8,8 @@ import { showEditCat } from "../lib/edit-panes.js";
 import { getState, setState } from "../lib/store.js";
 import { clock, setTime, setPlaying, onClock } from "../lib/clock.js";
 import { newId, round, clamp, fmtTime } from "../lib/format.js";
-import { clipIndexAt, clipSpeed, audioLength, audioMedia, videoTake } from "../lib/sequence.js";
+import { clipIndexAt, clipSpeed, audioLength, audioMedia, videoTake, sequenceDuration } from "../lib/sequence.js";
+import { overlayExtendTarget, overlayExtendMany } from "../lib/overlay-extend.js";
 import { slipRange } from "../lib/roll.js";
 import { showQueued, submitJob, upsertJobs } from "../lib/jobs-actions.js";
 import { keyHint, undoKeyText } from "../lib/keymap.js";
@@ -91,9 +92,13 @@ export function toggleFull(project, clips, sel) {
 }
 
 // The selected caption runs on to where the next caption on its row starts; one that overlaps it is cut back there.
-// With several captions selected together, each of them does, as one undo step.
+// With several captions selected together, each of them does, as one undo step. On an upper-track picture or still
+// the key does extendOverlay.
 export async function extendCaption(project, clips, sel) {
-  const many = sel && sel.type === "caption" && multiClip(getState());
+  if (sel && sel.type === "overlay") return extendOverlay(project, clips, sel);
+  if (sel && sel.type === "shot") return warn("畫面軌的鏡頭前後相接，E 延長的是字幕和上方軌的圖片、靜幀片段");
+  if (!sel || sel.type !== "caption") return warn("先選取字幕，或上方軌的圖片、靜幀片段");
+  const many = multiClip(getState());
   if (many && many.includes(sel.id)) return extendMany(project, many);
   const to = extendTarget(project, sel && sel.type === "caption" ? sel.id : null);
   if (to.error) return warn(to.error);
@@ -111,6 +116,28 @@ async function extendMany(project, ids) {
   const what = [list.length - cut && `延長 ${list.length - cut} 句`, cut && `縮短 ${cut} 句重疊的`].filter(Boolean).join("、");
   const skip = ids.length - list.length;
   if (res) toast(`已把選取的字幕接到下一句的開頭（${what}${skip ? `，${skip} 句不用改` : ""}），${undoKeyText()}一次還原`, { level: "success" });
+}
+
+// E on an upper-track image or still: it runs on to the next clip on its track, else to the end of the video
+// (lib/overlay-extend.js). With several clips selected together, each still does, as one undo step.
+async function extendOverlay(project, clips, sel) {
+  const end = sequenceDuration(clips);
+  const many = multiClip(getState());
+  if (many && many.includes(sel.id) && many.length > 1) {
+    const list = overlayExtendMany(project, many, end);
+    if (!list.length) return warn("選取的片段都已經接到下一段或影片結尾，或是影片片段");
+    const res = await ops(list.map(({ id, length }) => ({ op: "overlay.update", id, patch: { length } })),
+      { label: `延長選取的圖片（${list.length} 段）` });
+    const skip = many.length - list.length;
+    if (res) toast(`已延長 ${list.length} 段${skip ? `，${skip} 段不用改或是影片片段` : ""}，${undoKeyText()}一次還原`, { level: "success" });
+    return;
+  }
+  const to = overlayExtendTarget(project, sel.id, end);
+  if (to.error) return warn(to.error);
+  const where = to.to === "next" ? "下一段" : "影片結尾";
+  const res = await ops([{ op: "overlay.update", id: sel.id, patch: { length: to.length } }],
+    { label: to.shortened ? `圖片結尾縮到${where}` : `延長圖片到${where}` });
+  if (res && to.shortened) toast("這段超過影片結尾，已把結尾縮到影片結尾", { id: "tl-extend" });
 }
 
 // Every caption on one row ends where the next one starts (gaps close, overlaps are cut back), as one undo step: the row header button

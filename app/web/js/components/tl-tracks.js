@@ -866,14 +866,15 @@ export function OverlayClip({ project, item, ctx, selected }) {
           }
         } else if (mode === "l") {
           const end = base.start + base.length;
-          const lo = Math.max(room.lo, still ? end - MAX_STILL : base.start - base.in / sp);
+          const lo = Math.max(room.lo, still ? end - Math.max(MAX_STILL, base.length) : base.start - base.in / sp);
           const start = round(clamp(snap(base.start + shift, ev), lo, end - minLen), 3);
           const tIn = still ? base.in : round(Math.max(0, base.in + (start - base.start) * sp), 3);
           next = { start, in: tIn, length: round(end - start, 3) };
           text = still ? `長度 ${next.length.toFixed(2)} 秒` : `入點 ${tIn.toFixed(2)} 秒`;
           if (room.lo > 0 && Math.abs(start - room.lo) < 1e-3) text += "，碰到相鄰片段";
         } else {
-          const hi = Math.min(room.hi - base.start, still ? MAX_STILL : full > 0 ? (full - base.in) / sp : MAX_TIME);
+          // A still E ran past MAX_STILL (to the video end) keeps its length: the edge never jumps back.
+          const hi = Math.min(room.hi - base.start, still ? Math.max(MAX_STILL, base.length) : full > 0 ? (full - base.in) / sp : MAX_TIME);
           const length = round(clamp(snap(base.start + base.length + shift, ev) - base.start, minLen, hi), 3);
           next = { ...base, length };
           text = `長度 ${length.toFixed(2)} 秒`;

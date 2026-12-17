@@ -268,7 +268,7 @@ function OverlayPanel({ project, item }) {
           <${Seconds} value=${start} onCommit=${(v) => update({ start: v }, "移動片段")} />
         <//>
         <${Field} label="長度">
-          <${Seconds} value=${len} min=${MIN_LEN} max=${video ? (full > 0 ? fileLeft(tIn) : MAX_TIME) : 600}
+          <${Seconds} value=${len} min=${MIN_LEN} max=${video ? (full > 0 ? fileLeft(tIn) : MAX_TIME) : Math.max(600, len)}
             onCommit=${(v) => update({ length: v }, "修剪片段")} />
         <//>
       </div>
