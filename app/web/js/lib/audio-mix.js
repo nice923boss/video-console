@@ -26,6 +26,7 @@ let compReady = false;
 const reductions = new Map(); // clip id -> {db, at}: the compressor's latest gain reduction, for the meter
 const routes = new WeakMap(); // element -> {src, gain, value, track, c, voice, comp}
 const trackBuses = new Map(); // row key -> {input, analysers}
+const outRouters = new Map(); // `${row}|${output}` -> the node that puts a sound on one side (outputInto)
 const bufs = [new Float32Array(FFT), new Float32Array(FFT)];
 const trackBuf = new Float32Array(TRACK_FFT);
 
@@ -245,24 +246,50 @@ export function readReduction(id) {
   return r && performance.now() - r.at < 300 ? r.db : null;
 }
 
+// An audio clip's 輸出聲道 (opfields.py AUDIO_FIELDS output): null plays it as it is; "left" / "right" mix it to mono
+// on that side only, the other side silent; "mono" mixes it to mono on both sides. As export.py output_pan renders
+// it: the mono sum is (L+R)/2, what a one-channel GainNode's speaker downmix gives. One router per row and side,
+// shared by every sound going there (the routing is linear).
+const SIDES = { left: [0], right: [1], mono: [0, 1] };
+
+function outputInto(dest, key, output) {
+  const sides = SIDES[output];
+  if (!sides) return dest;
+  const k = `${key}|${output}`;
+  let r = outRouters.get(k);
+  if (!r) {
+    r = ctx.createGain();
+    r.channelCount = 1;
+    r.channelCountMode = "explicit";
+    r.channelInterpretation = "speakers";
+    const merge = ctx.createChannelMerger(2);
+    for (const side of sides) r.connect(merge, 0, side);
+    merge.connect(dest);
+    outRouters.set(k, r);
+  }
+  return r;
+}
+
 // The context (null before the first playback) and where a sound of timeline row `track` joins the mix: the row's
-// bus, or the mix itself for no row. For the sample scheduler (components/player-audio.js).
+// bus, or the mix itself for no row; through the router of its 輸出聲道 `output` when it has one. For the sample
+// scheduler (components/player-audio.js).
 export const mixContext = () => ctx;
-export const mixInput = (track = "") => (ctx ? (track ? trackBus(track).input : bus) : null);
+export const mixInput = (track = "", output = null) =>
+  (ctx ? outputInto(track ? trackBus(track).input : bus, track, output) : null);
 
 // Sets an element's gain (linear, may exceed 1), routing it into the mix the first time, through the bus of
 // timeline row `track`. False while the mix is not running and the element is not routed yet; the caller
 // then uses element.volume instead. voice {channels, plan, monitor}: the element plays stems (voiceclean.py) of
 // that many channels per stem, remixed by buildVoice; voice {comp, id} (channels 0 without stems): clip `id`'s
-// 壓縮器 settings, applied after the remix.
-export function routeGain(media, gain, track = "", voice = null) {
+// 壓縮器 settings, applied after the remix. output: the clip's 輸出聲道 (mixInput).
+export function routeGain(media, gain, track = "", voice = null, output = null) {
   let r = routes.get(media);
   if (!r) {
     if (!ctx || ctx.state !== "running") return false;
     const src = ctx.createMediaElementSource(media);
     const node = ctx.createGain();
     node.gain.value = gain;
-    r = { src, gain: node, value: gain, track: null, c: -1, voice: null, comp: null };
+    r = { src, gain: node, value: gain, track: null, out: null, c: -1, voice: null, comp: null };
     routes.set(media, r);
   }
   const c = voice ? voice.channels : 0;
@@ -282,10 +309,12 @@ export function routeGain(media, gain, track = "", voice = null) {
     r.comp.id = voice.id;
     tuneComp(r.comp, comp);
   }
-  if (r.track !== track) {
+  const out = SIDES[output] ? output : null;
+  if (r.track !== track || r.out !== out) {
     if (r.track !== null) r.gain.disconnect();
-    r.gain.connect(track ? trackBus(track).input : bus);
+    r.gain.connect(mixInput(track, out));
     r.track = track;
+    r.out = out;
   }
   if (r.value !== gain) {
     r.value = gain;

@@ -282,6 +282,20 @@ def _choice(*values: str) -> Callable[[Any], str]:
     return conv
 
 
+# 輸出聲道 of an audio clip (export.py output_pan): where its sound goes in the stereo mix. None (立體聲) leaves it as
+# it is; left / right mix it to mono on that side alone; mono mixes it to mono on both. A KTV video carries the sung
+# version on one side and the backing track on the other.
+AUDIO_OUTPUTS = ("left", "right", "mono")
+
+
+def _audio_output(v: Any) -> str | None:
+    if v is None or v == "stereo":
+        return None
+    if v not in AUDIO_OUTPUTS:
+        raise AppError("輸出聲道只能是立體聲、左聲道、右聲道或單聲道")
+    return v
+
+
 def _font(v: Any) -> str:
     # ASS style lines are comma separated; braces would open an override block
     return re.sub(r"[,{}\\\r\n]", "", _str(80)(v)).strip()
@@ -471,6 +485,7 @@ AUDIO_FIELDS = {
     "dereverb": clean_dereverb,  # the classic echo remover
     "comp": clean_comp,  # 壓縮器 after the Logic Compressor (compressor.py)
     "channel": clean_channel,  # the one channel of its file the clip plays, or them all mixed to mono; None: all of them
+    "output": _audio_output,  # 輸出聲道: the side of the mix it plays on (left / right / mono); None: stereo as it is
 }
 CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _str(500), "position": _str(10),
                   "speaker": _opt_id,

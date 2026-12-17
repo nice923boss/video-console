@@ -23,7 +23,9 @@ const keysWithout = (item, fields) => (item.keyframes || [])
   .map((k) => Object.fromEntries(Object.entries(k).filter(([f]) => !fields.includes(f))))
   .filter((k) => Object.keys(k).some((f) => f !== "t"));
 
-// Volume, fades, 聲道, 降噪, 去回音 and 壓縮器 of an audio clip, or of a shot's own sound (own).
+const OUTPUT_NAMES = { left: "左聲道", right: "右聲道", mono: "單聲道" };
+
+// Volume, fades, 輸出聲道 (audio clips only), 聲道, 降噪, 去回音 and 壓縮器 of an audio clip, or of a shot's own sound (own).
 function soundRows(item, own) {
   const name = own ? "原聲" : "";
   const id = (k) => (own ? `own.${k}` : k);
@@ -35,6 +37,7 @@ function soundRows(item, own) {
       patch: { volume: 1 }, dropKeys: ["volume"] },
     Number(item.fadeIn || 0) > 0 && { key: id("fadeIn"), label: `${name}淡入`, detail: `${Number(item.fadeIn)} 秒`, patch: { fadeIn: 0 } },
     Number(item.fadeOut || 0) > 0 && { key: id("fadeOut"), label: `${name}淡出`, detail: `${Number(item.fadeOut)} 秒`, patch: { fadeOut: 0 } },
+    !own && item.output && { key: "output", label: "輸出聲道", detail: OUTPUT_NAMES[item.output] || item.output, patch: { output: null } },
     channel && { key: id("channel"), label: "聲道", detail: channel.mono ? "混成單聲道" : `只播聲道 ${Number(channel.index) + 1}`, patch: { channel: null } },
     denoise && { key: id("denoise"), label: "降噪", detail: onOff(denoise), unset: ["denoise"] },
     dereverb && { key: id("dereverb"), label: "去回音", detail: onOff(dereverb), unset: ["dereverb"] },

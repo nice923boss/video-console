@@ -223,9 +223,9 @@ export function createEngine(host, hooks = {}) {
   // Sound goes through the Web Audio mix once it runs (it plays gains above 1 and feeds the meters);
   // before that, and where Web Audio is missing, through the element's own volume, capped at 1.
   // track: the timeline row the sound belongs to (its own meter, and silent when another row is soloed).
-  function setGain(media, gain, track, voice = null) {
+  function setGain(media, gain, track, voice = null, output = null) {
     if (solo.length && !solo.includes(track)) gain = 0;
-    if (routeGain(media, gain, track, voice)) {
+    if (routeGain(media, gain, track, voice, output)) {
       media.volume = 1;
       media.muted = false;
     } else {

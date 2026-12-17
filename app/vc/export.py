@@ -797,6 +797,20 @@ def _file_input(inputs: list[list[str]], file: str) -> int:
     return len(inputs) - 1
 
 
+# 輸出聲道 (opfields.py AUDIO_FIELDS output): left / right put the clip's sound mixed to mono, (L+R)/2, on that side
+# alone; mono puts that on both sides. The preview routes it the same way (audio-mix.js outputInto).
+OUTPUT_PANS = {
+    "left": "pan=stereo|c0=0.5*c0+0.5*c1|c1=0*c0",
+    "right": "pan=stereo|c0=0*c0|c1=0.5*c0+0.5*c1",
+    "mono": "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1",
+}
+
+
+def output_pan(item: dict) -> str | None:
+    """The pan filter of an audio clip's 輸出聲道, or None for stereo as it is."""
+    return OUTPUT_PANS.get(item.get("output") or "")
+
+
 def _plan_audio(project: dict, project_dir: Path, clips: list[dict], opts: dict, total: float,
                 inputs: list[list[str]], graph: list[str], video_index: dict[int, int],
                 pip_sounds: list[tuple[int, float, float, str, float]]) -> None:
@@ -892,6 +906,9 @@ def _plan_audio(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             chain.append(f"afade=t=in:st=0:d={fi:.3f}")
         if fo > 0:
             chain.append(f"afade=t=out:st={length - fo:.3f}:d={fo:.3f}")
+        pan = output_pan(track)
+        if pan:
+            chain.append(pan)
         chain += [f"adelay=delays={int(round(start * 1000))}:all=1", fix_pts]
         graph.append(f"[{head}]{','.join(chain)}[ta{k}]")
         a_labels.append(f"ta{k}")

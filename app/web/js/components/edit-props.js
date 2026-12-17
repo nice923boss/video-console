@@ -50,6 +50,14 @@ import { DEFAULT_CHROMA } from "../lib/chroma.js";
 import { parseGlossary, glossaryHits, fixHits, hitText } from "../lib/glossary.js";
 
 const MAX_TIME = 36000;
+// 輸出聲道 of an audio clip (opfields.py AUDIO_FIELDS output, export.py output_pan).
+const OUTPUT_LABELS = { "": "立體聲", left: "左聲道", right: "右聲道", mono: "單聲道" };
+const OUTPUT_HINTS = {
+  "": "照原本的左右聲道播放",
+  left: "混成單聲道後只從左聲道出聲，右聲道沒有這段聲音；KTV 可把原唱放左、伴奏放右",
+  right: "混成單聲道後只從右聲道出聲，左聲道沒有這段聲音；KTV 可把伴奏放右、原唱放左",
+  mono: "混成單聲道，左右聲道一樣；只聽一邊也聽得到，適合 KTV 影片裡的音效與旁白",
+};
 const MIN_LEN = 0.1;
 const POSITIONS = [
   { value: "top", label: "上方" },
@@ -182,6 +190,11 @@ function AudioPanel({ project, item }) {
           <${Seconds} value=${Number(item.fadeOut || 0)} max=${30} onCommit=${(v) => updateAudio(item.id, { fadeOut: v }, "音軌淡出")} />
         <//>
       </div>
+      <${Field} label="輸出聲道" hint=${OUTPUT_HINTS[item.output || ""]}>
+        <${Segmented} size="sm" value=${item.output || ""}
+          options=${Object.entries(OUTPUT_LABELS).map(([value, label]) => ({ value, label }))}
+          onChange=${(v) => updateAudio(item.id, { output: v || null }, `輸出聲道：${OUTPUT_LABELS[v]}`)} />
+      <//>
       <${Toggle} checked=${!!item.muted} label="靜音" hint="保留在時間軸上，但預覽與匯出都不播放"
         onChange=${(muted) => updateAudio(item.id, { muted }, muted ? "音軌靜音" : "取消靜音")} />
       <${Field} label="所在音軌的用途" hint=${role === "bgm" ? "這條音軌遇到人聲自動降低，說完再拉回"

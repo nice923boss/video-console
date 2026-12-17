@@ -57,7 +57,7 @@ export function edgePoints(seg) {
 }
 
 // What makes a scheduled sound still right: when any of it changes, the sound is stopped and scheduled again.
-export const segKey = (seg) => [seg.id, seg.url, seg.s0, seg.f0, seg.f1, seg.fi, seg.fo, seg.track].join("|");
+export const segKey = (seg) => [seg.id, seg.url, seg.s0, seg.f0, seg.f1, seg.fi, seg.fo, seg.track, seg.out || ""].join("|");
 
 // Timeline frames [F - n, F) of a segment read backwards, under a Hann window and at gain v, into `out` (one array of
 // n samples per channel): a grain of J's backwards sound (P2-4). `parts` are its runs (pieces) with `data`, the

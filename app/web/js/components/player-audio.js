@@ -61,7 +61,7 @@ export function clipLevel(clip, local) {
 }
 
 // view(): {project, clips, total, solo, stems, monitor} of the engine as they are now. hooks.setGain(media, gain,
-// track, voice) sets an element's gain; hooks.pictureReady() is true once the picture can move; hooks.fade(t) is
+// track, voice, output) sets an element's gain; hooks.pictureReady() is true once the picture can move; hooks.fade(t) is
 // the project fade; hooks.enabled false keeps every sound on elements (the silent program window).
 export function createSound(view, hooks) {
   const tracks = new Map(); // audio clip id -> its elements (player-media.js), for the sounds played by element
@@ -169,7 +169,8 @@ export function createSound(view, hooks) {
       const ducked = bgm.includes(track);
       add({ id: `a:${item.id}`, url: fileUrl(project.id, file), s0, f0: toFrame(start),
         f1: toFrame(start + len), fi: toFrame(Math.min(Number(item.fadeIn || 0), len / 2)),
-        fo: toFrame(Math.min(Number(item.fadeOut || 0), len / 2)), track, fx, comp: compOf(item), compId: item.id,
+        fo: toFrame(Math.min(Number(item.fadeOut || 0), len / 2)), track, out: item.output || null, fx,
+        comp: compOf(item), compId: item.id,
         level: (t) => Number(valueAt(item, "volume", t - start, 1)) * hooks.fade(t) * (ducked ? duckGain(duckSpans, t, db) : 1) });
     }
     return segs;
@@ -224,7 +225,7 @@ export function createSound(view, hooks) {
         edge.connect(level);
       }
     }
-    level.connect(mixInput(seg.track));
+    level.connect(mixInput(seg.track, seg.out));
     edge.gain.setValueAtTime(edgeValue(seg, u0 - base), at(u0));
     for (const [F, value] of edgePoints(seg)) if (base + F > u0) edge.gain.linearRampToValueAtTime(value, at(base + F));
     return { sk: seg.key, seg, base, u0, env, edge, mix, comp, level, levelOf: null, levelTo: u0, sources: [], fedTo: u0,
@@ -464,7 +465,7 @@ export function createSound(view, hooks) {
         env.connect(level);
       }
       level.gain.value = edgeValue(seg, F) * seg.level(t);
-      level.connect(mixInput(seg.track));
+      level.connect(mixInput(seg.track, seg.out));
       env.gain.value = 0;
       env.gain.setValueAtTime(0, a);
       env.gain.linearRampToValueAtTime(1, a + SCRUB_FADE);
@@ -519,7 +520,7 @@ export function createSound(view, hooks) {
     } else {
       ch.env.connect(ch.level);
     }
-    ch.level.connect(mixInput(seg.track));
+    ch.level.connect(mixInput(seg.track, seg.out));
     backwards.chains.set(key, ch);
     return ch;
   }
@@ -701,7 +702,7 @@ export function createSound(view, hooks) {
       if (bgm.includes(track)) gain *= duckGain(duckSpans, t, db);
       const target = Number(item.in || 0) + local * sp;
       const { el, holder, at: elAt, voice: fx } = voicePlay(tr, target, project.id, mixOn && stems[item.id], mode);
-      hooks.setGain(el, gain, track, fx);
+      hooks.setGain(el, gain, track, fx, item.output || null);
       if (el.playbackRate !== speed) el.playbackRate = speed;
       if (Math.abs(el.currentTime - elAt) > DRIFT_PLAYING * Math.max(1, speed)) seekTo(el, holder, elAt);
       if (el.paused) playSafe(el);
