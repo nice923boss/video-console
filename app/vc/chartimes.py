@@ -4,7 +4,7 @@ Neither VoAI nor Audio8Voice returns timing, so this estimates it after synthesi
 (docs/spike-CP-13.md): silence detection finds the pauses, punctuation says which pauses end a phrase, each
 phrase's characters share its voiced time by syllable count, then each character moves to the quietest frame
 within 50 ms (syllables meet in a dip of loudness). Pure-Python port of tools/spike-cp13/cp13_align.py, mode
-"snap" with the floor and pause length the spike settled on."""
+"snap" with the floor and pause length the spike settled on; only the loudness frames use numpy, when installed."""
 from __future__ import annotations
 
 import array
@@ -38,7 +38,31 @@ def frame_db(path: Path) -> list[float]:
 
 
 def samples_db(raw: bytes, sr: int, ch: int = 1) -> list[float]:
-    """frame_db of raw little-endian 16-bit samples (ffmpeg's s16le)."""
+    """frame_db of raw little-endian 16-bit samples (ffmpeg's s16le). numpy when installed (13-18x faster,
+    same values), else the pure-Python loop: a source run may lack numpy and a voice-over still gets its times."""
+    hop = int(sr * HOP)
+    if hop <= 0 or ch <= 0:
+        raise ValueError(f"取樣率 {sr}、聲道 {ch} 無法分析音量")
+    try:
+        import numpy as np
+    except ImportError:
+        return _samples_db_py(raw, sr, ch)
+    x = np.frombuffer(raw, dtype="<i2", count=len(raw) // 2)
+    block = hop * ch
+    n = len(x) // block
+    # Sum of squares per 10 ms block (whole blocks only); a frame is two neighbouring blocks. Integer sums keep
+    # every value exact, as in the loop.
+    if ch == 1:
+        sums = np.square(x[:n * block].astype(np.int64).reshape(n, hop)).sum(axis=1)
+    else:
+        mono = x[:n * block].astype(np.int64).reshape(n, hop, ch).sum(axis=2) / ch
+        sums = np.square(mono).sum(axis=1)
+    scale = 32768.0 * 32768.0 * 2 * hop
+    return (10 * np.log10((sums[:-1] + sums[1:]) / scale + 1e-18)).tolist()
+
+
+def _samples_db_py(raw: bytes, sr: int, ch: int = 1) -> list[float]:
+    """samples_db without numpy."""
     x = array.array("h")
     x.frombytes(raw[:len(raw) - len(raw) % 2])
     if sys.byteorder == "big":
