@@ -2,7 +2,8 @@
 
 The job takes a stretch of the lecturer's footage where they speak plainly (captions in a row on the same
 file, never the line being fixed), has Audio8Voice import it as a voice (once per file: later repairs reuse
-it), speaks the caption's new text with it and puts the line on the voice track under the caption.
+it), speaks the caption's new text (its 念法 when set) with it at the speed and reading of the lecturer's cast
+member (REPAIR_READING until that has one) and puts the line on the voice track under the caption.
 
 The footage under the caption is cut out as a clip of its own, muted, and slowed so the picture lasts as long
 as the new line (never sped up: a shorter line leaves it as long as it was). Everything after it moves on by
@@ -38,6 +39,11 @@ REF_MAX = 12.0  # Audio8Voice clones best from about 5 to 15 seconds of speech
 REF_WANT = 6.0
 REF_MIN = 3.0
 REF_PAD = 0.1  # seconds of the footage kept around the run's captions
+# The reading a lecturer's voice gets until its cast member is given one (cast.add, or a member from before
+# repairs read with one): 文澤's narration settings (Audio8Voice preset 文澤（旁白）) without their speed, as
+# a repair at 1.0 is already about as fast as the lecturers speak. Loudness -16 LUFS lands near their footage
+# (about -17 to -19); a field the user clears stays cleared (None is kept, see repair_reading).
+REPAIR_READING = {"pause": 0.58, "comma": 0.31, "treble": 2.5, "loudness": -16.0}
 
 
 @dataclass(frozen=True)
@@ -111,13 +117,40 @@ def _repaired_shots(project: dict) -> set[str]:
 
 
 def caption_of(project: dict, caption_id: str) -> tuple[dict, str]:
+    """The caption and what its voice says: its 念法 when set, else its text (voice.py said)."""
     cap = next((c for c in project.get("captions") or [] if c.get("id") == caption_id), None)
     if cap is None:
         raise AppError("找不到這句字幕", 404)
-    text = (cap.get("text") or "").strip()
+    text = (cap.get("say") or "").strip() or (cap.get("text") or "").strip()
     if not text:
         raise AppError("這句字幕沒有文字可以配音")
     return cap, text
+
+
+def lecturer_of(project: dict, voice_id: str) -> dict | None:
+    """The cast member speaking with the lecturer's Audio8Voice voice, if there is one yet."""
+    return next((m for m in project.get("cast") or [] if m.get("voice") == voice_id and m.get("engine") != "voai"),
+                None)
+
+
+def _reading_keys() -> tuple[str, ...]:
+    from .voice import READING  # noqa: PLC0415 (voice.py imports this module)
+
+    return READING
+
+
+def _never_read(member: dict) -> bool:
+    """Whether the member has none of the reading fields, not even cleared ones."""
+    return not any(k in member for k in _reading_keys())
+
+
+def repair_reading(member: dict | None) -> dict:
+    """The reading (voice.py READING) a repair speaks with: the member's fields that are set, or REPAIR_READING
+    for a member that never had any (made before repairs read with one). A field present as None was cleared in
+    the cast dialog: Audio8Voice's own default, left alone."""
+    if member is None or _never_read(member):
+        return dict(REPAIR_READING)
+    return {k: member[k] for k in _reading_keys() if member.get(k) is not None}
 
 
 def locate(project: dict, cap: dict) -> Region:
@@ -426,8 +459,11 @@ class VoiceRepair:
             self._client.ensure(tick)
             voice = self._voice(ref, name, tick)
             ctl.check()
+            member = lecturer_of(self._store.get(ctl.pid), voice["id"])
+            speed = float((member or {}).get("speed") or 1.0)
+            reading = repair_reading(member)
             ctl.progress(0.4, f"Audio8Voice 合成中：{_short(text)}")
-            wav = self._client.synthesize(text, voice["id"], 1.0)
+            wav = self._client.synthesize(text, voice["id"], speed, reading)
             ctl.check()
             ctl.progress(0.8, "剪開畫面、加入音軌")
             out = work / "voice.wav"
@@ -437,7 +473,7 @@ class VoiceRepair:
         finally:
             shutil.rmtree(work, ignore_errors=True)
         try:
-            return self._place(ctl, caption_id, text, voice, staged, mid, comp, level, take,
+            return self._place(ctl, caption_id, text, voice, staged, mid, comp, level, take, speed, reading,
                                BACKEND, replace_ops, voice_char_times)
         except AppError:
             for key in ("file", "thumb", "strip", "wave"):
@@ -446,25 +482,29 @@ class VoiceRepair:
             raise
 
     def _place(self, ctl: JobControl, caption_id: str, text: str, voice: dict, staged: dict, mid: str,
-               comp: dict | None, level: float, take: dict, backend: str, replace_ops, char_times_of
-               ) -> dict:
+               comp: dict | None, level: float, take: dict, speed: float, reading: dict, backend: str,
+               replace_ops, char_times_of) -> dict:
         pdir = self._store.project_dir(ctl.pid)
         project = self._store.get(ctl.pid)  # as it is now: it may have changed during the synthesis
         cap, now_text = caption_of(project, caption_id)
         if now_text != text:
             raise AppError("字幕文字在生成期間改了，請再按一次修正語音", 409)
         cast_ops: list[dict] = []
-        member = next((m for m in project.get("cast") or [] if m.get("voice") == voice["id"]
-                       and m.get("engine") != "voai"), None)
+        member = lecturer_of(project, voice["id"])
         if member is None:
             member = {"id": new_id("p"), "name": f"講師原聲（{take.get('label') or '講師'}）"[:40],
-                      "voice": voice["id"], "voiceName": str(voice.get("name") or "")[:80], "speed": 1.0, "volume": 1.0}
+                      "voice": voice["id"], "voiceName": str(voice.get("name") or "")[:80], "speed": speed,
+                      "volume": 1.0, **reading}
             cast_ops.append({"op": "cast.add", "item": member})
+        elif _never_read(member) and reading == REPAIR_READING:
+            # a member from before repairs read with one gets the reading this line was said with
+            cast_ops.append({"op": "cast.update", "id": member["id"], "patch": dict(REPAIR_READING)})
         duration = float(staged.get("duration") or 0.0)
         reg = locate(project, cap)
         plan = plan_ops(project, cap, duration, member["id"])
         source = {"backend": backend, "captionId": caption_id, "castId": member["id"], "voice": member["voice"],
-                  "voiceName": member.get("voiceName") or "", "text": text, "speed": 1.0,
+                  "voiceName": member.get("voiceName") or "", "text": text, "speed": speed, **reading,
+                  **({"say": text} if (cap.get("say") or "").strip() else {}),
                   "repair": {"shot": plan.shot, "speed": reg.clip["speed"] if not reg.refit else
                              (_repair(project, caption_id) or {}).get("speed", 1.0), "level": round(level, 4)}}
         label = f"{member['name']}：{text}"[:120]
