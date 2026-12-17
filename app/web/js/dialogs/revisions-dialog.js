@@ -1,7 +1,8 @@
 // Client revision notes (vc/revisions.py): load what the client packed on the review page (a ZIP, or the folder
 // it unpacks to), go through each note on its frame, mark it 同意修改 / 微調 / 不採用, then apply the accepted ones.
 // A picture or clip goes in on a blank shot at its frame, a soundtrack replaces the background music; a written
-// note goes to the AI assistant. Right after loading, the notes can move to a copy so the original stays as it was.
+// note goes to the AI assistant (one asking to change a boxed word of a caption is done without it). Each applied
+// note leaves a green marker on the timeline saying what changed. Right after loading, the notes can move to a copy so the original stays as it was.
 import { html, useState, useEffect, useRef } from "../lib/h.js";
 import { getState } from "../lib/store.js";
 import { api, request, upload } from "../lib/api.js";
@@ -163,7 +164,7 @@ function MusicFile({ url, music }) {
   </div>`;
 }
 
-function Detail({ base, rid, item, busy, onDecide, onExtra, onApply }) {
+function Detail({ base, rid, item, busy, onDecide, onExtra, onApply, onReset }) {
   const status = STATUS[item.status];
   const locked = item.status === "done" || busy;
   const file = item.kind === "insert" || item.kind === "music" ? (item[item.kind] || {}).file : "";
@@ -190,6 +191,8 @@ function Detail({ base, rid, item, busy, onDecide, onExtra, onApply }) {
         onChange=${onDecide} />
       ${accepted(item) && html`<${Button} size="sm" icon="sparkles" busy=${busy === item.id} disabled=${!!busy}
         onClick=${onApply}>套用這條<//>`}
+      ${item.status === "done" && html`<${Button} size="sm" icon="retry" disabled=${!!busy}
+        title="判定錯了、或要重新套用時用；不會改回專案內容" onClick=${onReset}>改回待套用<//>`}
     </div>
     ${item.decision === "tweak" && html`<label class="rv-extra">
       <span>補充指示（AI 會照客戶意見，加上這段做法修改）</span>
@@ -236,6 +239,20 @@ function RevisionsBody({ pid, close }) {
       setItem((await request("PATCH", itemUrl(item), body)).item);
     } catch (err) {
       toastError(err, "無法儲存");
+    }
+  };
+  // Only the note's status goes back; what it changed in the project stays (undo or the version list takes it back).
+  const reset = async (item) => {
+    const ok = await confirmDialog({
+      title: "改回待套用",
+      message: "這條意見會回到待套用，可以改選項後重新套用。專案裡已經做的修改和綠色修改標記不會自動改回，要撤銷請用復原（Ctrl+Z）或版本紀錄。",
+      confirmLabel: "改回待套用",
+    });
+    if (!ok) return;
+    try {
+      setItem((await api.post(`${itemUrl(item)}/reset`)).item);
+    } catch (err) {
+      toastError(err, "無法改回待套用");
     }
   };
   const apply = async (item) => {
@@ -398,7 +415,7 @@ function RevisionsBody({ pid, close }) {
       </ol>
       ${item ? html`<${Detail} base=${base} rid=${rid} item=${item} busy=${busy}
         onDecide=${(decision) => patch(item, { decision })} onExtra=${(extra) => patch(item, { extra })}
-        onApply=${() => apply(item)} />` : html`<div></div>`}
+        onApply=${() => apply(item)} onReset=${() => reset(item)} />` : html`<div></div>`}
     </div>`}`;
   }
 

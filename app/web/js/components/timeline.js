@@ -135,12 +135,32 @@ async function nameMarker(m) {
   }
 }
 
-// Right-click on a marker: its name, colour, the chapter list, or delete it.
+// The marker's text: what to check or what was changed there (an applied client note writes it).
+async function noteMarker(m) {
+  const next = await promptDialog({
+    title: "標記內容", label: "內容", value: m.note || "", multiline: true,
+    placeholder: "例如：字幕「未」改成「為」，請確認念法", confirmLabel: "儲存",
+    hint: "滑過標記時顯示；套用修改意見時會自動寫上改了什麼。最多 2000 字，Ctrl+Enter 儲存",
+    validate: (v) => (v.length > 2000 ? "最多 2000 字" : ""),
+  });
+  if (next != null && next !== (m.note || "").trim()) {
+    ops([{ op: "marker.update", id: m.id, patch: { note: next } }], { label: "修改標記內容" });
+  }
+}
+
+// What shows on hover: time, name, its text, then what a click does.
+function markerTitle(m) {
+  const head = `${m.revision ? "修改標記" : "標記"} ${fmtTime(m.start)}${m.name ? `「${m.name}」` : ""}`;
+  return `${head}${m.note ? `\n${m.note}` : ""}\n點一下跳到這裡，右鍵命名、編輯內容、換顏色或刪除`;
+}
+
+// Right-click on a marker: its name, its text, colour, the chapter list, or delete it.
 function markerMenu(e, m) {
   e.stopPropagation();
   openMenu(e, [
-    { header: `標記 ${fmtTime(m.start)}${m.name ? `「${m.name}」` : ""}` },
+    { header: `${m.revision ? "修改標記" : "標記"} ${fmtTime(m.start)}${m.name ? `「${m.name}」` : ""}` },
     { label: "命名…", icon: "pencil", onClick: () => nameMarker(m) },
+    { label: m.note ? "編輯內容…" : "內容…", icon: "file", onClick: () => noteMarker(m) },
     { label: "複製 YouTube 章節", icon: "copy", onClick: () => copyChapters(getState().project) },
     { divider: true },
     ...MARKER_COLORS.map((c) => ({ label: c.label, swatch: c.hex, checked: m.color === c.value,
@@ -178,8 +198,8 @@ function Ruler({ width, pps, onScrub, markers, range }) {
   return html`<div class="tl-ruler" style=${`width:${width}px;--minor:${minor.toFixed(2)}px;--major:${(step * pps).toFixed(2)}px`}
     onPointerDown=${onScrub} title="拖曳移動播放頭">${ticks}
     ${range && html`<i class="tl-range-bar" style=${`left:${range.in * pps}px;width:${(range.out - range.in) * pps}px`}></i>`}
-    ${markers.map((m) => html`<i key=${m.id} class="tl-marker" style=${`left:${m.start * pps}px;--mk:${markerHex(m.color)}`}
-      title=${`標記 ${fmtTime(m.start)}${m.name ? `「${m.name}」` : ""}：點一下跳到這裡，右鍵命名、換顏色或刪除`} onPointerDown=${(e) => jump(e, m)}
+    ${markers.map((m) => html`<i key=${m.id} class=${`tl-marker${m.note ? " has-note" : ""}`} style=${`left:${m.start * pps}px;--mk:${markerHex(m.color)}`}
+      title=${markerTitle(m)} onPointerDown=${(e) => jump(e, m)}
       onContextMenu=${(e) => markerMenu(e, m)}></i>`)}
     ${overs && overs.map((t) => html`<i key=${`over${t}`} class="tl-over" style=${`left:${t * pps}px`}
       title=${`爆音 ${fmtTime(t)}：播放時超過 0dB；調整後從前面一點重播，沒再超過就消失。點一下跳到這裡，右鍵清除`} onPointerDown=${(e) => jump(e, { start: t })}

@@ -133,18 +133,19 @@ def register(router: Router, app: App) -> None:
         runs as a job), a soundtrack replaces the background music; a written note goes to the assistant, which
         blocks until the model is done."""
         pid, rid = req.params["pid"], req.params["rid"]
-        item = get_item(get_round(pid, rid), req.params["cid"])
+        round_ = get_round(pid, rid)
+        item = get_item(round_, req.params["cid"])
         if item["decision"] not in ("agree", "tweak"):
             raise AppError("這條意見還沒勾選「同意」或「微調」")
         if item["status"] == "done":
-            raise AppError("這條意見已經套用過了", 409)
+            raise AppError("這條意見已經套用過了，要重做請先按「改回待套用」", 409)
         try:
             if item["kind"] == "insert":
-                out = apply_insert(pid, rid, item)
+                out = apply_insert(pid, round_, item)
             elif item["kind"] == "music":
-                out = apply_music(pid, rid, item)
+                out = apply_music(pid, round_, item)
             else:
-                out = apply_note(pid, item)
+                out = apply_note(pid, round_, item)
         except AppError as exc:
             out = {"status": "manual" if exc.message == revisions.MOVED else "failed", "result": exc.message}
         except Exception as exc:  # the round keeps a readable reason; the log keeps the trace
@@ -152,9 +153,21 @@ def register(router: Router, app: App) -> None:
             out = {"status": "failed", "result": f"套用失敗：{exc}"}
         return {"item": update_item(pid, rid, {**item, **out, "applied": now()})}
 
-    def apply_insert(pid: str, rid: str, item: dict) -> dict:
+    @router.route("POST", "/api/projects/{pid}/revisions/{rid}/items/{cid}/reset")
+    def item_reset(req: Request) -> dict:
+        """An applied note back to waiting, to decide and apply again; the project is left as it is."""
+        pid, rid = req.params["pid"], req.params["rid"]
+        with lock:
+            round_ = get_round(pid, rid)
+            item = revisions.reset_item(get_item(round_, req.params["cid"]))
+            round_["items"] = [item if i["id"] == item["id"] else i for i in round_["items"]]
+            revisions.save_round(store.project_dir(pid), round_)
+        return {"item": item}
+
+    def apply_insert(pid: str, round_: dict, item: dict) -> dict:
         ins = item["insert"]
-        src = store.project_dir(pid) / revisions.ROUNDS / rid / ins["file"]
+        what = "圖片" if ins["type"] == "image" else "影片"
+        src = store.project_dir(pid) / revisions.ROUNDS / round_["id"] / ins["file"]
         if not src.is_file():
             raise AppError("找不到這條意見的附件（可能已被刪除）")
         rel = f"media/cache/upload-{new_id('u')}{PurePosixPath(ins['file']).suffix.lower()}"
@@ -163,12 +176,15 @@ def register(router: Router, app: App) -> None:
         shutil.copyfile(src, dst)
         try:
             with store.locked(pid):
-                plan = revisions.insert_plan(store.get(pid), item)
-                store.apply(pid, [{"op": "linked", "ops": plan["ops"]}], origin="user", label=plan["label"])
+                project = store.get(pid)
+                plan = revisions.insert_plan(project, item)
+                mark = revisions.marker_op(project, round_, item, plan["t"],
+                                           f"在 {plan['t']:.2f} 秒插入{what}「{ins['name']}」（新的空白鏡頭）",
+                                           f"插入{what}「{ins['name']}」")
+                store.apply(pid, [{"op": "linked", "ops": plan["ops"]}, mark], origin="user", label=plan["label"])
         except BaseException:
             dst.unlink(missing_ok=True)
             raise
-        what = "圖片" if ins["type"] == "image" else "影片"
         try:
             job = app.jobs.submit("ingest", pid, plan["id"], {"upload": rel, "name": ins["name"], "target": "shot",
                                                               "link": True})
@@ -179,10 +195,10 @@ def register(router: Router, app: App) -> None:
         return {"status": "done", "shotId": plan["id"], "job": job["id"],
                 "result": f"已在 {plan['t']:.2f} 秒插入空白鏡頭，{what}「{ins['name']}」在背景匯入中"}
 
-    def apply_music(pid: str, rid: str, item: dict) -> dict:
+    def apply_music(pid: str, round_: dict, item: dict) -> dict:
         """Staged here, not as an import job, so the swap is one step the user can undo."""
         pdir = store.project_dir(pid)
-        src = pdir / revisions.ROUNDS / rid / item["music"]["file"]
+        src = pdir / revisions.ROUNDS / round_["id"] / item["music"]["file"]
         if not src.is_file():
             raise AppError("找不到客戶的配樂檔（可能已被刪除）")
         mid = new_id("m")
@@ -196,8 +212,11 @@ def register(router: Router, app: App) -> None:
         media = new_media(staged, item["music"]["name"] or src.name, mid)
         try:
             with store.locked(pid):
-                plan = revisions.music_plan(store.get(pid), item, media)
-                store.apply(pid, plan["ops"], origin="user", label=plan["label"])
+                project = store.get(pid)
+                plan = revisions.music_plan(project, item, media)
+                # the new soundtrack starts at 0, so its marker goes there
+                mark = revisions.marker_op(project, round_, item, 0.0, plan["result"], f"更換配樂「{item['music']['name']}」")
+                store.apply(pid, [*plan["ops"], mark], origin="user", label=plan["label"])
         except BaseException:
             for rel in (staged["file"], staged.get("wave")):
                 if rel:
@@ -205,13 +224,41 @@ def register(router: Router, app: App) -> None:
             raise
         return {"status": "done", "result": plan["result"]}
 
-    def apply_note(pid: str, item: dict) -> dict:
+    def apply_note(pid: str, round_: dict, item: dict) -> dict:
+        """A note that boxes caption characters and says what they should read is made here; any other goes to
+        the assistant, and counts as done only when the project really changed (and, for such a note the box
+        did not settle, when only caption wording changed, to the words asked for)."""
+        with store.locked(pid):
+            project = store.get(pid)
+            plan = revisions.text_plan(project, item)
+            if plan is not None:
+                if plan["ops"]:
+                    mark = revisions.marker_op(project, round_, item, plan["t"], plan["result"], plan["title"])
+                    store.apply(pid, [*plan["ops"], mark], origin="user", label=plan["label"])
+                return {"status": "done", "result": plan["result"], "steps": 0}
         before = store.get(pid)
         reply = agent.run(pid, {"messages": [{"role": "user", "content": revisions.note_prompt(before, item)}]})
-        changed = store.get(pid)["rev"] != before["rev"] or any(s.get("job") for s in reply["steps"])
-        status, result = revisions.agent_outcome(reply, changed)
-        if status != "done" and reply["made"]:
-            result += roll_back(pid, reply["made"])
+        after = store.get(pid)
+        changes = revisions.project_changes(before, after)
+        status, result = revisions.agent_outcome(reply, bool(changes) or any(s.get("job") for s in reply["steps"]))
+        words = revisions.replacement(item)
+        if status == "done" and words is not None and not revisions.caption_words_only(before, after, words):
+            status = "manual"
+            result = (f"{revisions.MANUAL}：AI 沒有照「改成「{words}」」只改框起來的字"
+                      f"（實際變動：{revisions.changes_line(changes) or '無'}）")
+        if status != "done":
+            if reply["made"]:
+                result += roll_back(pid, reply["made"])
+            return {"status": status, "result": result, "steps": len(reply["steps"])}
+        if changes:
+            result += f"\n實際變動：{revisions.changes_line(changes)}"
+        if item["kind"] != "general":
+            with store.locked(pid):
+                project = store.get(pid)
+                spot = revisions.locate(project, item) or revisions.locate(before, item)
+                if spot:
+                    mark = revisions.marker_op(project, round_, item, spot["t"], result)
+                    store.apply(pid, [mark], origin="user", label="修改意見：加上修改標記")
         return {"status": status, "result": result, "steps": len(reply["steps"])}
 
     def roll_back(pid: str, labels: list[str]) -> str:

@@ -142,7 +142,7 @@ function PromptBody({ opts, close }) {
       <label class="field">
         ${label && html`<span class="field-label">${label}</span>`}
         ${multiline
-          ? html`<textarea ...${props} rows="6"></textarea>`
+          ? html`<textarea ...${props} class="input textarea" rows="6"></textarea>`
           : html`<input ...${props} type="text" onFocus=${(e) => e.currentTarget.select()} />`}
         ${error ? html`<span class="field-error">${error}</span>` : hint && html`<span class="field-hint">${hint}</span>`}
       </label>

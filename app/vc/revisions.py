@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
 from . import edits
+from .captions import char_boxes
 from .review_pack import load_pack, music_clips
 from .sequence import audio_track
 from .util import (
@@ -337,7 +338,7 @@ def delete_round(pdir: Path, rid: str) -> None:
 def set_decision(item: dict, data: dict) -> dict:
     """{decision?, extra?} on a note not applied yet."""
     if item["status"] == "done":
-        raise AppError("這條意見已經套用，要重做請先復原專案再改", 409)
+        raise AppError("這條意見已經套用，要重做請先按「改回待套用」", 409)
     out = dict(item)
     if "decision" in data:
         if data["decision"] not in DECISIONS:
@@ -430,6 +431,96 @@ def describe_marks(marks: list[dict]) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- a box drawn on the caption
+def _covers(rect: dict, box: dict) -> bool:
+    """Whether the client's box takes in this character: most of its width (or most of the box's, for a box
+    narrower than one character) and enough of its height. A box drawn loosely around one character still
+    leaves the next one out."""
+    ox = min(rect["x"] + rect["w"], box["x1"]) - max(rect["x"], box["x0"])
+    oy = min(rect["y"] + rect["h"], box["y1"]) - max(rect["y"], box["y0"])
+    if ox <= 0 or oy <= 0:
+        return False
+    wide = ox >= 0.5 * (box["x1"] - box["x0"]) or ox >= 0.5 * rect["w"]
+    tall = oy >= 0.4 * (box["y1"] - box["y0"]) or oy >= 0.5 * rect["h"]
+    return wide and tall
+
+
+def marked_spans(project: dict, t: float, rect: dict) -> list[dict]:
+    """The caption characters a box on the frame at t takes in, as laid out on the exported picture: one
+    {caption, start, end, text} per run of characters next to each other in a caption's text (start and end
+    index that text; spaces and line breaks between them belong to the run)."""
+    spans = []
+    for laid in char_boxes(project, t):
+        cap = laid["caption"]
+        raw = cap.get("text") or ""
+        hit = sorted((c["i"] for c in laid["chars"] if not c["ch"].isspace() and _covers(rect, c)))
+        runs: list[list[int]] = []
+        for i in hit:
+            if runs and not raw[runs[-1][-1] + 1:i].strip():
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        spans += [{"caption": cap, "start": r[0], "end": r[-1] + 1, "text": raw[r[0]:r[-1] + 1]} for r in runs]
+    return spans
+
+
+# 框起來的字改成「為」: the whole note, nothing else asked, with the new words in quotes.
+_REPLACE = re.compile(
+    r"(?:請)?(?:把|將)?(?:紅?框(?:起來|住|選)?|圈(?:起來|住|選)?|標(?:起來|示))?(?:的|裡的|內的|中的)?"
+    r"(?:這個|這幾個|這些|這)?(?:字|文字|字幕|錯字|部分|地方)?\s*"
+    r"(?:要|應該|請)?(?:改成|改為|換成|更正為|更正成|修正為|修正成|更改為|應為|應該是)\s*"
+    r"[「『“\"]([^「」『』“”\"\n]{1,200})[」』”\"]\s*[。．.!！]?")
+TEXT_LABEL = "修改意見：字幕改字"
+
+
+def replacement(item: dict) -> str | None:
+    """The words a note asks for in place of what its box takes in (框起來的字改成「X」), from our own
+    instruction when we tweaked it; None for any other note."""
+    source = item["extra"] if item["decision"] == "tweak" and item["extra"] else item["text"]
+    m = _REPLACE.fullmatch(source.strip())
+    return m.group(1).strip() if m and m.group(1).strip() else None
+
+
+def text_plan(project: dict, item: dict) -> dict | None:
+    """The caption edit for a note that boxes some caption characters and says what they should read, made
+    without the model: one box, no written marks, the box over one run of characters of one caption at the
+    note's place in the cut now. None when the note is anything else (the assistant takes it then).
+    {ops, t, result, label, title} (no ops when the characters already read so)."""
+    new = replacement(item)
+    rects = [m for m in item["marks"] if m["type"] == "rect"]
+    if new is None or item["kind"] != "note" or item.get("end") or len(rects) != 1 \
+            or any(m["type"] == "text" for m in item["marks"]):
+        return None
+    spot = locate(project, item)
+    spans = marked_spans(project, spot["t"], rects[0]) if spot else []
+    if len(spans) != 1:
+        return None
+    span = spans[0]
+    cap, old = span["caption"], span["caption"].get("text") or ""
+    if span["text"] == new:
+        return {"ops": [], "t": spot["t"], "label": TEXT_LABEL, "title": "",
+                "result": f"框起來的字已經是「{new}」（字幕「{old.strip()}」），沒有再改"}
+    text = old[:span["start"]] + new + old[span["end"]:]
+    return {"ops": [{"op": "caption.update", "id": cap["id"], "patch": {"text": text}}], "t": spot["t"],
+            "label": TEXT_LABEL, "title": f"字幕「{_short(span['text'], 12)}」改成「{_short(new, 12)}」",
+            "result": f"已把字幕「{old.strip()}」中框起來的「{span['text']}」改成「{new}」：{text.strip()}"}
+
+
+def _caption_hints(project: dict, item: dict, t: float) -> list[str]:
+    """The captions on the frame at t and what each box takes in, so the model edits the right characters."""
+    laid = char_boxes(project, t)
+    if not laid:
+        return ["這個時間點畫面上沒有時間軸字幕（畫面裡的字可能是素材本身或上層軌的圖片）。"]
+    lines = ["這個時間點畫面上的時間軸字幕："]
+    lines += [f"- 字幕 id {c['caption']['id']}（{float(c['caption']['start']):.2f} 到 {float(c['caption']['end']):.2f} 秒）："
+              f"「{(c['caption'].get('text') or '').strip()}」" for c in laid]
+    for n, rect in enumerate(m for m in item["marks"] if m["type"] == "rect"):
+        spans = marked_spans(project, t, rect)
+        where = "、".join(f"字幕 id {s['caption']['id']} 的「{s['text']}」（第 {s['start'] + 1} 個字起）" for s in spans)
+        lines.append(f"第 {n + 1} 個紅框蓋到的字幕字：{where}" if spans else f"第 {n + 1} 個紅框沒有蓋到時間軸字幕。")
+    return lines
+
+
 def note_prompt(project: dict, item: dict) -> str:
     """What the assistant is asked to do for one written note."""
     end = item.get("end")  # rounds loaded before notes could cover a stretch have no end
@@ -462,6 +553,9 @@ def note_prompt(project: dict, item: dict) -> str:
     if item["marks"]:
         lines.append(f"客戶在{'這一段第一格' if end else ''}畫面上的標註（座標是畫面寬高的百分比，原點在左上角）：")
         lines += [f"- {m}" for m in describe_marks(item["marks"])]
+    spot = locate(project, item) if item["kind"] != "general" else None
+    if spot:
+        lines += _caption_hints(project, item, spot["t"])
     lines.append(f"客戶原話：「{item['text'] or '（沒有文字，只有標註）'}」")
     if item["decision"] == "tweak" and item["extra"]:
         lines.append(f"我方補充指示（照這段調整做法）：「{item['extra']}」")
@@ -479,3 +573,121 @@ def agent_outcome(reply: dict, changed: bool) -> tuple[str, str]:
     if not changed:
         return "manual", f"AI 沒有做任何修改：{text}"
     return "done", text
+
+
+# ---------------------------------------------------------------- what an edit really changed
+_SAME = {"id", "rev", "created", "updated", "schema"}
+_LISTS = {"shots": "鏡頭", "captions": "字幕", "overlays": "疊加片段", "audio": "音訊片段", "layers": "畫面軌片段",
+          "adjustments": "調整片段", "markers": "標記"}
+_KEYS = {"settings": "專案設定", "style": "整體風格", "captionStyles": "字幕樣式", "cast": "人物", "tracks": "軌道",
+         "captionTracks": "字幕軌", "media": "素材庫", "takes": "鏡頭素材", "notes": "專案備註", "name": "專案名稱"}
+
+
+def _short(text: Any, limit: int = 24) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _by_id(items: Any) -> dict[str, dict]:
+    return {x["id"]: x for x in items or [] if isinstance(x, dict) and x.get("id")}
+
+
+def _caption_changes(before: list, after: list) -> list[str]:
+    old, new = _by_id(before), _by_id(after)
+    out = [f"新增字幕「{_short(c.get('text'))}」" for k, c in new.items() if k not in old]
+    out += [f"刪除字幕「{_short(c.get('text'))}」" for k, c in old.items() if k not in new]
+    for k, c in new.items():
+        was = old.get(k)
+        if was is None or was == c:
+            continue
+        if was.get("text") != c.get("text"):
+            out.append(f"字幕「{_short(was.get('text'))}」改成「{_short(c.get('text'))}」")
+        if (was.get("start"), was.get("end")) != (c.get("start"), c.get("end")):
+            out.append(f"字幕「{_short(c.get('text'))}」時間 {float(was.get('start', 0)):.2f} 到 {float(was.get('end', 0)):.2f}"
+                       f" 秒改成 {float(c.get('start', 0)):.2f} 到 {float(c.get('end', 0)):.2f} 秒")
+        rest = sorted(f for f in set(was) | set(c) if f not in ("text", "start", "end") and was.get(f) != c.get(f))
+        if rest:
+            out.append(f"字幕「{_short(c.get('text'))}」的其他設定（{'、'.join(rest)}）")
+    return out
+
+
+def _shot_changes(before: list, after: list) -> list[str]:
+    old, new = _by_id(before), _by_id(after)
+    out = [f"新增鏡頭「{_short(s.get('name'))}」" for k, s in new.items() if k not in old]
+    out += [f"刪除鏡頭「{_short(s.get('name'))}」" for k, s in old.items() if k not in new]
+    for k, s in new.items():
+        was = old.get(k)
+        if was is not None and was != s:
+            fields = sorted(f for f in set(was) | set(s) if was.get(f) != s.get(f))
+            out.append(f"鏡頭「{_short(s.get('name'))}」（{'、'.join(fields)}）")
+    kept = [k for k in old if k in new]
+    if kept != [k for k in new if k in old]:
+        out.append("鏡頭順序")
+    return out
+
+
+def project_changes(before: dict, after: dict) -> list[str]:
+    """What differs between two states of a project, in a line each a person can read."""
+    out = _shot_changes(before.get("shots") or [], after.get("shots") or [])
+    out += _caption_changes(before.get("captions") or [], after.get("captions") or [])
+    for key, name in _LISTS.items():
+        if key in ("shots", "captions"):
+            continue
+        old, new = _by_id(before.get(key)), _by_id(after.get(key))
+        added, gone = len(new.keys() - old.keys()), len(old.keys() - new.keys())
+        changed = sum(1 for k in new.keys() & old.keys() if new[k] != old[k])
+        parts = [f"新增 {added}" if added else "", f"刪除 {gone}" if gone else "", f"修改 {changed}" if changed else ""]
+        if any(parts):
+            out.append(f"{name}：{'、'.join(p for p in parts if p)}")
+    for key in sorted((set(before) | set(after)) - _SAME - set(_LISTS)):
+        if before.get(key) != after.get(key):
+            out.append(_KEYS.get(key, key))
+    return out
+
+
+def caption_words_only(before: dict, after: dict, words: str) -> bool:
+    """Whether the change between two states is caption wording and nothing else, with the words asked for in
+    a caption that changed: what a 框起來的字改成「X」 note done by the assistant has to come to."""
+    rest = (set(before) | set(after)) - _SAME - {"captions"}
+    if any(before.get(k) != after.get(k) for k in rest):
+        return False
+    old, new = _by_id(before.get("captions")), _by_id(after.get("captions"))
+    if old.keys() != new.keys() or any({**old[k], "text": None} != {**new[k], "text": None} for k in old):
+        return False
+    return any(words in (new[k].get("text") or "") for k in old if old[k].get("text") != new[k].get("text"))
+
+
+def reset_item(item: dict) -> dict:
+    """A note marked applied, back to waiting: the project was undone, or the edit was not what it asked for."""
+    if item["status"] != "done":
+        raise AppError("只有「已套用」的意見需要改回待套用，其他狀態可以直接再套用", 409)
+    return {**{k: v for k, v in item.items() if k not in ("applied", "steps", "job", "shotId")},
+            "status": "pending", "result": ""}
+
+
+def changes_line(changes: list[str], limit: int = 8) -> str:
+    more = f"等 {len(changes)} 項" if len(changes) > limit else ""
+    return "；".join(changes[:limit]) + more
+
+
+# ---------------------------------------------------------------- the marker an applied note leaves
+REVISION_COLOR = "green"
+
+
+def marker_op(project: dict, round_: dict, item: dict, t: float, result: str, title: str = "") -> dict:
+    """A green marker at the note's place saying what was changed there, for a person to check later; the one
+    an earlier apply of the same note left is updated in place. Not a YouTube chapter (see chapters.js)."""
+    key = f"{round_['id']}/{item['id']}"
+    who = round_.get("by") or "客戶"
+    lines = [f"{who}的修改意見：「{item['text'] or '（只有標註）'}」"]
+    if item["decision"] == "tweak" and item["extra"]:
+        lines.append(f"我方補充：「{item['extra']}」")
+    lines.append(f"修改內容：{result}")
+    lines.append(f"套用時間：{time.strftime('%Y-%m-%d %H:%M')}")
+    name = f"已修改：{title or _short(item['text'] or item['extra'] or '畫面標註', 30)}"
+    fields = {"start": round(max(0.0, t), 3), "color": REVISION_COLOR, "name": name[:80],
+              "note": "\n".join(lines)[:2000], "revision": key}
+    old = next((m for m in project.get("markers") or [] if m.get("revision") == key), None)
+    if old:
+        return {"op": "marker.update", "id": old["id"], "patch": fields}
+    return {"op": "marker.add", "item": {"id": new_id("mk"), **fields}}

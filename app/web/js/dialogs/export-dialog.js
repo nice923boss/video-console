@@ -8,7 +8,7 @@ import { submitJob } from "../lib/jobs-actions.js";
 import { buildSequence, sequenceDuration } from "../lib/sequence.js";
 import { fmtDuration, round } from "../lib/format.js";
 import { PRESETS, RESOLUTIONS, presetOutput, resolutionSize, aspectDiffers, estimateExport } from "../lib/export-presets.js";
-import { copyChapters } from "../lib/chapters.js";
+import { copyChapters, chapterMarkers } from "../lib/chapters.js";
 import { ExportCheck } from "./export-check.js";
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Select, Segmented, Toggle, NumberInput, Tabs } from "../components/ui.js";
@@ -139,7 +139,7 @@ function useVideoForm(project, clips, close) {
     <${Button} kind="primary" icon="film" busy=${busy} disabled=${!!blocked} title=${blocked || undefined}
       onClick=${submit}>開始輸出<//>`;
 
-  const markers = (project.markers || []).length;
+  const markers = chapterMarkers(project.markers).length;
   const body = html`
     <${Summary} project=${project} clips=${clips} size=${out.size} />
     ${clips.length > 0 && html`<p class="dim exp-estimate">${estimate

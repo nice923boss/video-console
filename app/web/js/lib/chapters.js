@@ -1,4 +1,5 @@
-// YouTube chapters from the timeline markers, for pasting into the video description.
+// YouTube chapters from the timeline markers, for pasting into the video description. The markers an applied
+// client note leaves (revision set, see vc/revisions.py) say what was changed there and are not chapters.
 // YouTube only shows chapters when the list starts at 0:00, has at least 3 timestamps and every chapter
 // lasts 10 seconds or more (YouTube Help, "Video chapters"); the copy still goes through, with a warning.
 import { buildSequence, sequenceDuration } from "./sequence.js";
@@ -10,9 +11,11 @@ function stamp(sec, long) {
   return long ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${h * 60 + m}:${r}`;
 }
 
+export const chapterMarkers = (markers) => (markers || []).filter((m) => !m.revision);
+
 // { text, warnings } for markers [{ start, name }] over a video of `duration` seconds.
 export function youtubeChapters(markers, duration) {
-  const rows = (markers || [])
+  const rows = chapterMarkers(markers)
     .filter((m) => m.start < duration)
     .map((m) => ({ t: Math.floor(m.start), name: (m.name || "").trim() }))
     .sort((a, b) => a.t - b.t);
@@ -27,8 +30,9 @@ export function youtubeChapters(markers, duration) {
 }
 
 export function copyChapters(project) {
-  if (!(project.markers || []).length) {
-    toast("時間軸還沒有標記，請先在章節開頭加標記", { level: "warn" });
+  if (!chapterMarkers(project.markers).length) {
+    toast((project.markers || []).length ? "時間軸只有修改標記（不算章節），請先在章節開頭加標記"
+      : "時間軸還沒有標記，請先在章節開頭加標記", { level: "warn" });
     return;
   }
   const { text, warnings } = youtubeChapters(project.markers, sequenceDuration(buildSequence(project)));

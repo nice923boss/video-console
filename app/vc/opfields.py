@@ -593,7 +593,10 @@ ADJUST_FIELDS = {
     "keyframes": _keyframes({"grade": clean_grade}),
 }
 MARKER_COLORS = ("blue", "red", "orange", "yellow", "green", "purple")
-MARKER_FIELDS = {"start": _float(0, 36000), "color": _choice(*MARKER_COLORS), "name": _str(80)}
+MARKER_FIELDS = {"start": _float(0, 36000), "color": _choice(*MARKER_COLORS), "name": _str(80),
+                 "note": _str(2000),  # what the marker is about, shown on hover and edited from its menu
+                 # "<round id>/<note id>": left by an applied client note (revisions.py); not a YouTube chapter
+                 "revision": _opt_str(60)}
 
 
 def _clean_patch(patch: Any, fields: dict[str, Callable[[Any], Any]]) -> dict:

@@ -472,6 +472,7 @@
 .tl-range-bar { position: absolute; top: 0; height: 5px; background: var(--accent-line); pointer-events: none; }
 .tl-marker { position: absolute; bottom: 0; z-index: 1; width: 11px; height: 13px; margin-left: -5px; background: var(--mk); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); cursor: pointer; }
 .tl-marker:hover { filter: brightness(1.2); }
+.tl-marker.has-note::after { content: ""; position: absolute; left: 4px; top: 3px; width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, .9); }
 .tl-over { position: absolute; top: 1px; z-index: 1; width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: var(--danger); cursor: pointer; }
 .tl-flash { position: absolute; bottom: 0; z-index: 1; height: 6px; margin-left: -1px; border-radius: 2px; background: color-mix(in srgb, var(--danger) 55%, transparent); box-shadow: 0 0 0 1px var(--danger); cursor: pointer; }
 .tl-flash.is-cur { height: 100%; background: color-mix(in srgb, var(--danger) 35%, transparent); }

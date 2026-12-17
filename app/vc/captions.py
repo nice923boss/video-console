@@ -262,6 +262,66 @@ def _line_left(s: dict, point: tuple[float, float] | None, w: float, play_x: int
     return {"left": x, "right": x - w}.get(s["align"], x - w / 2)
 
 
+def _raw_index(raw: str, text: str) -> list[int]:
+    """For each character of text (raw stripped, \\r\\n made \\n), its index in raw."""
+    out, j = [], len(raw) - len(raw.lstrip())
+    for ch in text:
+        if ch == "\n" and raw.startswith("\r\n", j):
+            j += 1
+        out.append(j)
+        j += 1
+    return out
+
+
+def char_boxes(project: dict, t: float, legacy_size: int = 52) -> list[dict]:
+    """The captions burnt in at time t, laid out as caption_ass lays them out, each with its characters' boxes as
+    fractions of the frame: [{caption, chars: [{i, ch, x0, x1, y0, y1}]}], i the character's index in the
+    caption's text. A line is one font size high; captions sharing a row stack as libass stacks them (the first
+    nearest the frame edge), dragged ones as stack_dragged moves them."""
+    settings = project.get("settings") or {}
+    play_x = max(1, round(PLAY_Y * float(settings.get("width") or 1920) / float(settings.get("height") or 1080)))
+    caps = [c for c in shown_captions(project)
+            if (c.get("text") or "").strip() and not c.get("disabled")
+            and float(c.get("start", 0)) <= t < float(c.get("end", 0))]
+    laid = []
+    for cap in caps:
+        s = resolve_style(project, cap, legacy_size)
+        point = anchor(s, cap)
+        width = measurer(s["font"], s["bold"], float(s["size"]), float(s["spacing"]))
+        text = (cap.get("text") or "").strip().replace("\r\n", "\n")
+        laid.append((cap, s, point, text, wrap_text(text, wrap_width(s, point, play_x), width), width))
+    shifts = stack_dragged([_drag_box(i, cap, s, point, lines, width, play_x)
+                            for i, (cap, s, point, _, lines, width) in enumerate(laid) if point is not None])
+    used = {"bottom": 0.0, "top": 0.0, "middle": 0.0}  # how much of each row the captions before took
+    out = []
+    for i, (cap, s, point, text, lines, width) in enumerate(laid):
+        size = float(s["size"])
+        h = len(lines) * size
+        if point is not None:
+            top = point[1] * PLAY_Y + shifts[i] - h / 2
+        else:
+            row = cap.get("position") if cap.get("position") in used else "bottom"
+            top = {"bottom": PLAY_Y - float(s["marginV"]) - used[row] - h, "top": float(s["marginV"]) + used[row],
+                   "middle": (PLAY_Y - h) / 2 + used[row]}[row]
+            used[row] += h
+        index = _raw_index(cap.get("text") or "", text)
+        chars, pos = [], 0
+        for n, line in enumerate(lines):
+            at = text.find(line, pos) if line else -1
+            if at < 0:
+                continue
+            pos = at + len(line)
+            x = _line_left(s, point, width(line), play_x)
+            y0 = top + n * size
+            for k, ch in enumerate(line):
+                w = width(ch)
+                chars.append({"i": index[at + k], "ch": ch, "x0": x / play_x, "x1": (x + w) / play_x,
+                              "y0": y0 / PLAY_Y, "y1": (y0 + size) / PLAY_Y})
+                x += w
+        out.append({"caption": cap, "chars": chars})
+    return out
+
+
 def _fill_tags(n: int, hex_rgb: str, opacity: float) -> str:
     r"""\1c\1a (primary) or \2c\2a (secondary) override tags for a fill colour."""
     c = _colour(hex_rgb, opacity)
