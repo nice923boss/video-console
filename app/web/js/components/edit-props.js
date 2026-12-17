@@ -5,7 +5,7 @@ import { setState, useStore } from "../lib/store.js";
 import { ops } from "../lib/actions.js";
 import { clock } from "../lib/clock.js";
 import { clamp, fmtSeconds, newId, round, shotLabel } from "../lib/format.js";
-import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, fullFit, buildSequence, clipIndexAt, clipSpeed } from "../lib/sequence.js";
+import { audioLength, audioMedia, audioSpeed, audioTrack, VOICE_TRACK, overlayHeight, fitFrame, fillFrame, fullFit, buildSequence, clipIndexAt, clipSpeed, sequenceDuration } from "../lib/sequence.js";
 import { SHRINK_FIT, canPickScreen, mediaBackdrop, pickScreenColor } from "../lib/backdrop-color.js";
 import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
 import { AUDIO_SPEEDS, MIN_SPEED, MAX_SPEED, audioSpeedPatch } from "../lib/audio-speed.js";
@@ -30,6 +30,7 @@ import { fullGrade, isNeutral } from "../lib/grade.js";
 import { KeyList, ShiftAllToggle, keyedPatch, useClipTime } from "./key-panel.js";
 import { addKeyframe, isStabilized, stabilizeClip, extendCaption } from "./tl-commands.js";
 import { extendTarget } from "../lib/caption-extend.js";
+import { isStillOverlay, overlayExtendMany, overlayExtendTarget } from "../lib/overlay-extend.js";
 import { mergeTextTarget, moveHeadTarget, moveTailTarget, splitTextTarget } from "../lib/caption-split.js";
 import { StabilizeSettings } from "./stab-panel.js";
 import { P5TextField, P5MoveField } from "./p5-panel.js";
@@ -238,6 +239,11 @@ function OverlayPanel({ project, item }) {
   const at = (f, fallback) => Number(valueAt(item, f, local, fallback));
   // Fields with keyframes change their key at the playhead.
   const set = (values, label) => update(keyedPatch(item, clamp(clock.time - start, 0, len), values), label);
+  // An image or still runs on to the next clip on its track, else to the video end (the E key, lib/overlay-extend.js).
+  const still = isStillOverlay(project, item);
+  const videoEnd = useMemo(() => (still ? sequenceDuration(buildSequence(project)) : 0), [project, still]);
+  const extend = still ? overlayExtendTarget(project, item.id, videoEnd) : null;
+  const extendWhere = extend && extend.to === "end" ? "影片結尾" : "下一段";
   const fw = Number(project.settings.width);
   const fh = Number(project.settings.height);
   const remove = () => {
@@ -312,6 +318,10 @@ function OverlayPanel({ project, item }) {
           title="把這個片段的開頭對齊目前播放頭">移到播放頭<//>
         <${Button} size="sm" icon="arrow-down" onClick=${() => dropSelected(project, buildSequence(project), { type: "overlay", id: item.id })}
           title=${`移回畫面軌${keyHint("edit.dropDown")}：下方是蓋得住它的「空白」鏡頭就補回原位，否則插在最近的鏡頭交界`}>移回畫面軌<//>
+        ${still && html`<${Button} size="sm" icon="skip-forward" disabled=${!!extend.error}
+          title=${extend.error || `結尾${extend.shortened ? "縮到" : "延長到"}${extend.to === "next" ? "同一軌下一段的開頭" : "影片結尾，也就是畫面軌最後一個鏡頭的結尾"}${keyHint("edit.extendCaption")}`}
+          onClick=${() => extendCaption(project, buildSequence(project), { type: "overlay", id: item.id })}
+          >${extend.shortened ? "縮到" : "延長到"}${extendWhere}<//>`}
       </div>
     </div>
     <div class="insp-foot">
@@ -817,6 +827,9 @@ function ClipBatchPanel({ project, type, items, anchor }) {
   const name = (x) => (adjust ? x.name || "調整圖層" : x.name || ((project.media || {})[x.mediaId] || {}).name || "片段");
   const keys = batchKeys();
   const videoIds = adjust ? [] : items.filter((x) => (((project.media || {})[x.mediaId] || {}).kind === "video")).map((x) => x.id);
+  const stills = adjust ? 0 : items.filter((x) => isStillOverlay(project, x)).length;
+  const videoEnd = useMemo(() => (stills ? sequenceDuration(buildSequence(project)) : 0), [project, stills > 0]);
+  const extendable = stills ? overlayExtendMany(project, items.map((x) => x.id), videoEnd) : [];
   return html`<div class="insp-shot">
     <${Head} icon=${adjust ? "palette" : "layers"} title=${`已選 ${items.length} ${what}`}
       sub=${`Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的${adjust ? "調整圖層" : "片段"}`} />
@@ -828,7 +841,14 @@ function ClipBatchPanel({ project, type, items, anchor }) {
       <//>`}
       <ul class="batch-list">${[...items].sort((a, b) => Number(a.start || 0) - Number(b.start || 0)).map((x) => html`<li key=${x.id}>
         ${name(x)}<span class="dim">${fmtSeconds(Number(x.start || 0), 2)} 開始${x[off] ? "，已停用" : ""}</span></li>`)}</ul>
-      <${Button} size="sm" onClick=${() => setState({ clipSel: null })}>取消多選<//>
+      <div class="row">
+        ${stills > 0 && html`<${Button} size="sm" icon="skip-forward" disabled=${!extendable.length}
+          title=${extendable.length ? `其中的圖片、靜幀片段各自延長到同一軌下一段的開頭，後面沒有就到影片結尾，影片片段不動${keyHint("edit.extendCaption")}`
+            : "選取的圖片都已經接到下一段或影片結尾"}
+          onClick=${() => extendCaption(project, buildSequence(project), { type: "overlay", id: anchor })}
+          >延長圖片${extendable.length ? `（${extendable.length} 段）` : ""}<//>`}
+        <${Button} size="sm" onClick=${() => setState({ clipSel: null })}>取消多選<//>
+      </div>
     </div>
   </div>`;
 }

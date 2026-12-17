@@ -26,7 +26,8 @@ export function overlayExtendTarget(project, id, end) {
   const target = to === "next" ? next : end;
   if (to === "end" && end <= EPS) return { error: "畫面軌沒有鏡頭，找不到影片結尾" };
   if (target - start < MIN_STILL) return { error: to === "end" ? "這段在影片結尾之後，無法對齊" : "下一段幾乎和這段同時開始" };
-  if (Math.abs(target - stop) <= EPS) return { error: to === "next" ? "這段已經接到下一段" : "這段已經到影片結尾" };
+  // Already there: `to` stays, so the panel button can still name where the end sits.
+  if (Math.abs(target - stop) <= EPS) return { error: to === "next" ? "這段已經接到下一段" : "這段已經到影片結尾", to };
   const length = round(target - start, 3);
   return target < stop ? { length, to, shortened: true } : { length, to };
 }
