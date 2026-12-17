@@ -564,6 +564,8 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 
 Windows 上也可以用系統選檔視窗匯入（AU-09）：`POST /api/projects/{pid}/pick-files` 本文 `{"audio": true}` 只列聲音（視窗標題「加入音訊」）、`{"video": true}` 只列影片（「取代片段」，ED-31）、`{"picture": true}` 只列圖片與影片（「更換畫面」，ED-33），都不給時列影片、圖片、聲音；回 `{"token", "folder", "files": [{"name"}], "skipped": 不符類型的數量}`，取消或沒有符合的檔案時回 `{"files": [], "skipped"}`。再用 `POST /api/projects/{pid}/import-picked?token=<token>&index=<序號>&<同 upload 的參數>` 逐一匯入（複製一份到專案）。token 只保留最近 8 次，過期回 410，檔案被移走回 404，非 Windows 回 501。
 
+從另一個專案複製的片段貼上時，用 `POST /api/projects/{pid}/borrow` 先把這個專案沒有的素材與 take 複製過來：本文 `{"from": 來源專案 id, "media": [素材 id], "takes": [take id], "check"?: true}`（各最多 200 個），這個專案已有的 id 略過。給 `check` 時只回 `{"from": 來源專案名稱, "items": [{"id", "kind": "media"|"take", "name", "fileKind"}], "bytes": 檔案總大小}`，不複製；不給時複製檔案（複製一份，不是連結；同路徑已有內容相同的檔案時沿用，內容不同時檔名加 `-2`、`-3`），回 `{"media": [...], "takes": [...]}`，路徑已換成這個專案裡的位置，來源已不在的附屬檔（縮圖、變速預覽）從紀錄移除，`sync`、`trashed` 不帶過來。專案本身不變：貼上時把這些紀錄用 `media.add`、`take.add` 跟片段放在同一批 ops，一次復原。來源就是這個專案回 400，來源專案不存在、素材或它的主檔案不在回 404，磁碟空間不足（保留 512 MB）回 507。復原後複製進來的檔案留在專案資料夾，由清理移除。
+
 SoundVault 音效庫（本機 `http://127.0.0.1:8766`，頁面不能直接連，由 VC 轉送）：`GET /api/soundvault/assets?q=&kind=music|sfx&sort=&limit=&offset=&tag=&project=` 轉送搜尋，一律附 400 點波形 `peaks`；`GET /api/soundvault/assets/{id}/file?variant=<序號>` 播放音檔（支援 Range）；`GET /api/soundvault/health`。`POST /api/projects/{pid}/soundvault?id=<素材 id>&start=<秒>&audioTrack=<音軌 id>&variant=&gain=&in=&out=&fadeIn=&fadeOut=&keyframes=` 複製音檔進專案並放上時間軸（一律 `track=1`），名稱用中文名（沒有時用英文名），音效沒給 `gain` 時用 0.2，回 `{"job"}`；`in`／`out` 是用到音檔的哪一段（秒，`out` 要大於 `in`），`fadeIn`／`fadeOut` 淡入淡出秒數（0 到 30），`keyframes` 是音量關鍵幀的 JSON（`[{"t": 0, "volume": 0.3}, {"t": 20, "volume": 0.12}]`，`t` 是片段內秒數，要 URL 編碼），放上去就是設好的樣子，不用再送 `audio.update`（`POST /api/projects/{pid}/upload` 放到音軌時也收這幾個參數）。聲音匯入排在自己的佇列（lane `local:audio`，同時 2 個），不會排在 4K 影片匯入後面；同時在 SoundVault 記一筆使用紀錄（專案名稱、時間碼 `HH:MM:SS`、用途「VC 音效」或「VC 配樂」），記錄失敗只寫 log，不影響匯入。SoundVault 沒開回 503（訊息說明如何啟動），素材不存在回 404，檔案不是音檔或版本序號不對回 400。
 
 ### 4.1 p5 動畫的文字
@@ -813,6 +815,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/projects/{pid}/upload` | 上傳檔案（第 4 節） |
 | POST | `/api/projects/{pid}/pick-files` | 系統選檔視窗（第 4 節，只限 Windows） |
 | POST | `/api/projects/{pid}/import-picked` | 匯入選檔視窗選到的檔案（第 4 節） |
+| POST | `/api/projects/{pid}/borrow` | 貼上從另一個專案複製的片段前，把它用到的素材與 take 複製過來（第 4 節） |
 | POST | `/api/projects/{pid}/soundvault` | SoundVault 的聲音放上時間軸並記錄用途（第 4 節） |
 | GET | `/api/soundvault/assets` | 搜尋 SoundVault（第 4 節） |
 | GET | `/api/soundvault/assets/{id}/file` | 播放 SoundVault 音檔（第 4 節） |

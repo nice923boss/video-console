@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from .. import explorer, folderpick, soundvault
+from .. import borrow, explorer, folderpick, soundvault
 from ..export import captions_srt, export_filename, shots_csv
 from ..exportdir import (ensure_root, export_root, file_ref, find_export, forget_export, project_exports,
                          record_export, unique_path)
@@ -185,6 +185,25 @@ def register(router: Router, app: App) -> None:
         soundvault.record_usage(asset_id, project.get("name") or pid, soundvault.timecode(start),
                                 "VC 音效" if item.get("kind") == "sfx" else "VC 配樂")
         return result
+
+    @router.route("POST", "/api/projects/{pid}/borrow")
+    def borrow_items(req: Request) -> dict:
+        """Library items and takes of another project ({from, media, takes}) for a paste here (vc/borrow.py).
+        With check: only what the copy would take ({from, items, bytes}); without: the files are copied and the
+        records come back ({media, takes}) for the paste's media.add / take.add. The project is not changed."""
+        pid = req.params["pid"]
+        body = req.json_object()
+        src = body.get("from")
+        if src == pid:
+            raise AppError("素材本來就在這個專案")
+        if not isinstance(src, str) or not store.exists(src):
+            raise AppError("複製來源的專案已不存在（可能已移到垃圾桶），沒辦法複製素材", 404)
+        source, target = store.get(src), store.get(pid)
+        items = borrow.pick(source, target, borrow.ids_of(body.get("media")), borrow.ids_of(body.get("takes")))
+        src_dir, dst_dir = store.project_dir(src), store.project_dir(pid)
+        if body.get("check"):
+            return {"from": source.get("name") or "", **borrow.check(src_dir, items)}
+        return borrow.copy_items(src_dir, dst_dir, items)
 
     # ------------------------------------------------------------------ exported files
     @router.route("GET", "/api/projects/{pid}/exports")
