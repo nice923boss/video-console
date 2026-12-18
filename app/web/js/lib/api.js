@@ -17,8 +17,10 @@ const WATCHED = "觀看模式中，不會修改專案";
 
 // Watch mode backstop (lib/watch.js): no write to the open project leaves this window, whichever
 // control sent it. Marking it opened, showing its folder and copying it (open / reveal / duplicate) stay allowed, and
-// so do voice-clean and voice-channels, which only render the stems the preview plays a clip's 降噪 / 去回音 from
-// and read its channels' levels.
+// so do the requests that only make what the preview plays from: voice-clean and voice-channels (the stems of a
+// clip's 降噪 / 去回音 and its channels' levels), preview-files (the smaller video copies at 1/2 and 1/4) and
+// audio-files (the plain audio copies the sound plays from). The player sends those by itself, so blocking them
+// only stacked error notices and left the preview on the full-size files.
 function watchBlocks(method, path, body) {
   const { watch, pid } = getState();
   if (!watch || !pid || !UNSAFE.has(method)) return false;
@@ -26,7 +28,7 @@ function watchBlocks(method, path, body) {
     return !!body && (body.pid === pid || (body.jobs || []).some((j) => j.pid === pid));
   }
   const base = `/api/projects/${encodeURIComponent(pid)}`;
-  return (path === base || path.startsWith(`${base}/`)) && !/^\/(open|reveal|duplicate|voice-clean|voice-channels)$/.test(path.slice(base.length));
+  return (path === base || path.startsWith(`${base}/`)) && !/^\/(open|reveal|duplicate|voice-clean|voice-channels|preview-files|audio-files)$/.test(path.slice(base.length));
 }
 
 export async function request(method, path, body, { signal } = {}) {
