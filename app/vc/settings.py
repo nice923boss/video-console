@@ -7,6 +7,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import video2x
 from .opfields import MAX_CAPTION_STYLES, clean_caption_style
@@ -16,6 +17,7 @@ from .util import AppError, deep_merge, read_json, write_json_atomic
 log = logging.getLogger("vc.settings")
 
 LOCAL_COMFY_URL = "http://127.0.0.1:8000"
+LOCAL_SOUNDVAULT_URL = "http://127.0.0.1:8766"
 DEFAULT_NEGATIVE = "blurry, low quality, deformed, distorted, watermark, text, logo, signature, jpeg artifacts"
 MAX_LABEL_COLORS = 12
 MAX_PROJECT_FOLDERS = 200
@@ -107,6 +109,7 @@ DEFAULTS: dict[str, Any] = {
     "history": {"keep": 50, "intervalSec": 120},
     "queue": {"autoRetry": 0},  # automatic retries of a job that failed on a network error, 0 to 5
     "voice": {"url": "http://127.0.0.1:18301", "folder": ""},  # folder: Audio8Voice's, empty for the sibling folder
+    "soundvault": {"url": LOCAL_SOUNDVAULT_URL},  # this computer's SoundVault, or another one's remote gateway
     "stt": {"folder": "", "python": ""},  # Speech-to-subtitle; empty: the sibling folder and its own Python
     "video2x": {"enabled": False, "method": "anime4k"},  # upscale ComfyUI videos to 1080P before they become takes
     "captionStyles": [],  # caption style library shared by every project; projects keep their own copies
@@ -141,6 +144,14 @@ def _project_folders(raw: Any) -> list[dict]:
         if _FOLDER_ID.match(fid) and name and all(x["id"] != fid for x in picked):
             picked.append({"id": fid, "name": name})
     return picked[:MAX_PROJECT_FOLDERS]
+
+
+def soundvault_url(raw: object) -> str:
+    """SoundVault's address as its origin: the one copied from SoundVault's tray may end in / or /guide."""
+    parts = urlsplit(str(raw or "").strip())
+    if parts.scheme not in ("http", "https") or not re.fullmatch(r"[^\s/@]+", parts.netloc or ""):
+        raise AppError("SoundVault 位址格式不正確，例如 http://127.0.0.1:8766 或 https://主機名稱.ts.net:8767")
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _validate(cfg: dict) -> None:
@@ -217,6 +228,7 @@ def _validate(cfg: dict) -> None:
     if not re.match(r"^https?://[^\s/]+", voice_url):
         raise AppError("Audio8Voice 位址格式不正確，例如 http://127.0.0.1:18301")
     voice.update(url=voice_url, folder=str(voice.get("folder") or "").strip().strip('"').strip()[:500])
+    cfg["soundvault"]["url"] = soundvault_url(cfg["soundvault"].get("url"))
     stt = cfg["stt"]
     stt.update(folder=str(stt.get("folder") or "").strip()[:500], python=str(stt.get("python") or "").strip()[:500])
     export = cfg["export"]

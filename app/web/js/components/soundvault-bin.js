@@ -2,6 +2,7 @@
 // sound's waveform, play it, then "+" puts it at the playhead or a drag puts it on the soundtrack row it lands on.
 import { html, useState, useEffect, useRef } from "../lib/h.js";
 import { api } from "../lib/api.js";
+import { useStore } from "../lib/store.js";
 import { clock } from "../lib/clock.js";
 import { fmtDuration } from "../lib/format.js";
 import { usePref } from "../lib/prefs.js";
@@ -48,6 +49,7 @@ export function SoundVaultList() {
   const [state, setState] = useState({ loading: true, items: [], total: 0, error: null });
   const [playing, setPlaying] = useState(null);
   const [retry, setRetry] = useState(0);
+  const vault = useStore((s) => (s.settings.soundvault && s.settings.soundvault.url) || "");
   const seq = useRef(0);
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function SoundVaultList() {
       }
     }, query ? SEARCH_DELAY : 0);
     return () => clearTimeout(timer);
-  }, [kind, query, retry]);
+  }, [kind, query, retry, vault]);
   useEffect(() => stop, []);
 
   const toggle = (item) => {

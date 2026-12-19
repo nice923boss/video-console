@@ -120,6 +120,7 @@
 - 記錄 Envato 的 Claim Clear 標示（上傳 YouTube 免申訴／需申訴）。
 - 使用紀錄：哪個專案、哪個時間點用了哪個素材，可以依專案列出用過的素材。
 - 本機 API 只接受 `127.0.0.1:8766` 的連線。Video Console 從這裡搜尋素材、取得檔案路徑，加入時間軸後把使用紀錄寫回 SoundVault。
+- 可以開放遠端存取（Tailscale，只開放搜尋、下載音檔、記錄用途等功能）：SoundVault 裝在另一台電腦時，Video Console 透過網路搜尋並下載音檔。
 - 需要 Python 3.12 與 ffmpeg（ffprobe），不需要顯示卡。
 
 搭配 Video Console 的設定方式：
@@ -135,6 +136,8 @@
 3. 回到 Video Console，素材清單上方切到「音效庫」就會列出 SoundVault 的素材。
 
 Video Console 不會自動啟動 SoundVault，用音效庫前要先執行它的 `start.bat`（關閉主視窗只會縮到托盤，服務仍在）。
+
+SoundVault 裝在另一台電腦時：在那台的托盤圖示勾「開放遠端存取（Tailscale）」，按「複製遠端網址」；回到 Video Console 的「引擎 › 音效庫」貼上網址，按「測試連線」再「儲存」。兩台電腦都要登入同一個 Tailscale 網路，細節見 SoundVault 的 `docs/REMOTE.md`。
 
 ## 需求
 

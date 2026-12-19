@@ -174,15 +174,17 @@ def register(router: Router, app: App) -> None:
         pid = req.params["pid"]
         project = store.get(pid)
         asset_id = req.query.get("id") or ""
-        item = soundvault.asset(asset_id)
-        src = soundvault.audio_path(item, req.query.get("variant"))
+        base = app.settings.section("soundvault")["url"]
+        item = soundvault.asset(base, asset_id)
+        # A remote library's file is downloaded here first (vc/soundvault.py keeps a copy for the next use)
+        src = soundvault.audio_path(base, item, req.query.get("variant"), app.paths.tmp / "soundvault")
         title = re.sub(r'[\\/:*?"<>|]+', " ", item.get("name_zh") or item.get("name_en") or src.stem).strip()[:120]
         q = {**req.query, "track": "1", "target": "library"}
         if not q.get("gain") and item.get("kind") == "sfx":
             q["gain"] = str(soundvault.SFX_GAIN)
         result = ingest(pid, (title or src.stem) + src.suffix.lower(), q, lambda dst: shutil.copyfile(src, dst))
         start = float(q.get("start") or 0) if re.fullmatch(r"\d+(\.\d+)?", q.get("start") or "") else 0.0
-        soundvault.record_usage(asset_id, project.get("name") or pid, soundvault.timecode(start),
+        soundvault.record_usage(base, asset_id, project.get("name") or pid, soundvault.timecode(start),
                                 "VC 音效" if item.get("kind") == "sfx" else "VC 配樂")
         return result
 

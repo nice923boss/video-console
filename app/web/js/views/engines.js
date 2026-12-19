@@ -1,7 +1,7 @@
 // Engines page: where images and videos come from. Routes pick a backend per shot, the other tabs set
 // up ComfyUI servers, workflow templates, cloud APIs, the text model behind prompt polishing and the
 // caption voice-over engines (the local Audio8Voice service and the VoAI cloud key), and the local
-// Speech-to-subtitle that turns a clip's own sound into captions.
+// Speech-to-subtitle that turns a clip's own sound into captions, and which SoundVault the edit view's sound library is.
 import { html } from "../lib/h.js";
 import { useStore, setState } from "../lib/store.js";
 import { Tabs } from "../components/ui.js";
@@ -13,6 +13,7 @@ import { ProvidersTab } from "./engines-providers.js";
 import { LlmTab } from "./engines-llm.js";
 import { VoiceTab } from "./engines-voice.js";
 import { SttTab } from "./engines-stt.js";
+import { SoundVaultTab } from "./engines-soundvault.js";
 
 const TABS = [
   { id: "routes", label: "路由", icon: "route", title: "每個鏡頭用哪個引擎生圖、生影片", view: RoutesTab },
@@ -22,6 +23,7 @@ const TABS = [
   { id: "llm", label: "文字模型", icon: "bot", title: "潤飾提示詞、劇本拆解與 LTX 提示詞翻譯用的語言模型", view: LlmTab },
   { id: "voice", label: "配音", icon: "mic", title: "AI 配音用的 VoAI 雲端與 Audio8Voice 本機服務", view: VoiceTab },
   { id: "stt", label: "語音轉字幕", icon: "captions", title: "把影片原聲轉成字幕的本機 Speech-to-subtitle", view: SttTab },
+  { id: "soundvault", label: "音效庫", icon: "music", title: "SoundVault 音樂音效庫：這台電腦的，或另一台電腦的遠端位址", view: SoundVaultTab },
 ];
 
 const TONE_TEXT = { ok: "全部在線", warn: "部分離線", danger: "全部離線", neutral: "沒有啟用的伺服器" };
