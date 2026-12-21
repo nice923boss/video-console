@@ -508,7 +508,18 @@ AUDIO_FIELDS = {
     "output": _audio_output,  # 輸出聲道: the side of the mix it plays on (left / right / mono); None: stereo as it is
     "color": _opt_hex,  # 標籤顏色 of the clip on the timeline (settings ui.labelColors); None: the usual blue
 }
-CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _str(500), "position": _str(10),
+MAX_CAPTION_TEXT = 2000  # an end-credits or AI-disclosure title card runs well past a spoken line
+
+
+def _caption_text(v: Any) -> str:
+    """Caption text; past MAX_CAPTION_TEXT it is refused, never cut off where nobody sees it."""
+    text = _str(MAX_CAPTION_TEXT + 1)(v)
+    if len(text) > MAX_CAPTION_TEXT:
+        raise AppError(f"字幕文字最多 {MAX_CAPTION_TEXT} 字，這句超過了")
+    return text
+
+
+CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _caption_text, "position": _str(10),
                   "speaker": _opt_id,
                   "style": _opt_id,  # a project caption style; None: the project default
                   "x": _opt_float(0, 1),  # dragged to this point (fractions of the frame); None: the style decides

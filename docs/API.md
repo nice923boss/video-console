@@ -203,7 +203,7 @@ POST /api/projects/{pid}/ops
 | `batch` | `{"op": "batch", "ops": [...]}`：多個 op 包成一組 |
 | `linked` | `{"op": "linked", "ops": [...]}`：鏡頭變動時字幕、配音、上層畫面跟著移動；加 `"shift": false` 只收起、放回，不平移 |
 
-字幕文字上限 500 字。`caption.add`、`caption.update` 的 `track` 指向不存在的字幕軌時，整批回 400。
+字幕文字上限 2000 字（片尾名單、AI 使用揭露這類長字卡也放得下），超過時整批回 400，不會截斷。`caption.add`、`caption.update` 的 `track` 指向不存在的字幕軌時，整批回 400。
 
 各種 `*.update` 可以多帶 `"unset": ["欄位", ...]` 把欄位整個拿掉（例如 `{"op": "audio.update", "id": "a_...", "patch": {}, "unset": ["keyframes"]}`）；和設成 `null` 不同，拿掉後回到「沒有這個欄位」的預設行為。
 

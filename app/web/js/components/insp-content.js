@@ -182,7 +182,7 @@ function CaptionSection({ project, shot }) {
   return html`<${Section} title="字幕" icon="captions">
     <${Field} hint=${hint}>
       <div class="caption-lines">
-        ${lines.map((cap, i) => html`<${DraftText} key=${i} multiline rows=${2} value=${cap ? cap.text || "" : ""} maxlength="500"
+        ${lines.map((cap, i) => html`<${DraftText} key=${i} multiline rows=${2} value=${cap ? cap.text || "" : ""} maxlength="2000"
           disabled=${!cap && !clip} onCommit=${commit(i)}
           placeholder=${i === 0 ? "這個鏡頭要說的話（選填）" : "下一句（留空不新增）"} />`)}
       </div>

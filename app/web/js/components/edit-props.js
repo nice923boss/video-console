@@ -638,7 +638,7 @@ function CaptionText({ project, cap }) {
       if (res && got.id !== cap.id && kind !== "edit.moveCaptionTail") setState({ editSel: { type: "caption", id: got.id } });
     });
   };
-  return html`<${TextArea} class="insp-cap-text" rows=${3} autosize value=${draft} maxlength="500" onChange=${change}
+  return html`<${TextArea} class="insp-cap-text" rows=${3} autosize value=${draft} maxlength="2000" onChange=${change}
     onBlur=${flush} onKeyDown=${onKeyDown} />`;
 }
 

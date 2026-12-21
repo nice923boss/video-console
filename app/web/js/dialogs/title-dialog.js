@@ -93,7 +93,7 @@ function TitleDialog({ close }) {
           return html`<section key=${`${tpl.id}-${p.key}`} class="cs-section">
             <header class="cs-section-head"><span class="cs-section-title">${p.label}</span></header>
             <div class="cs-fields">
-              <${Field} label="文字" class="cs-span2"><${TextInput} value=${v.text} maxlength=${500} placeholder=${p.text}
+              <${Field} label="文字" class="cs-span2"><${TextInput} value=${v.text} maxlength=${2000} placeholder=${p.text}
                 onChange=${(text) => edit(p.key, { text })} /><//>
               <${Field} label="文字顏色"><${Swatch} value=${v.color} label="文字顏色" onChange=${(color) => edit(p.key, { color })} /><//>
               ${boxed && html`<${Field} label="底色"><${Swatch} value=${v.boxColor} label="底色"
