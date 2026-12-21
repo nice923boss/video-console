@@ -97,6 +97,11 @@ def build_sequence(project: dict, include_all: bool = False) -> list[dict[str, A
         clip["start"] = round(start, 4)
         trans = dict(clip["shot"].get("transition") or {"type": "cut", "duration": 0.5})
         if i == len(clips) - 1 or trans.get("type", "cut") == "cut":
+            if i == len(clips) - 1 and trans.get("type", "cut") != "cut" and clip["length"] > 0:
+                # The last shot's transition has no next shot: it ends the film into black (white for 白色過場),
+                # over its duration, up to the whole shot (export.py, player-engine.js drawEnding).
+                clip["ending"] = {"type": trans["type"],
+                                  "duration": round(max(0.04, min(float(trans.get("duration", 0.5)), clip["length"])), 4)}
             trans = {"type": "cut", "duration": 0.0}
         else:
             limit = min(clip["length"], clips[i + 1]["length"]) * 0.5

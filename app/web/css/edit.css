@@ -99,6 +99,7 @@
 .pl-slot,
 .pl-flash,
 .pl-caps,
+.pl-dim,
 .pl-fade,
 .pl-guides { position: absolute; inset: 0; }
 
@@ -147,6 +148,7 @@
 
 .pl-flash,
 .pl-fade { opacity: 0; pointer-events: none; background: var(--stage-bg); }
+.pl-dim { opacity: 0; pointer-events: none; background: #000; }
 .pl-flash.is-white { background: var(--on-media); }
 .pl-flash.is-black { background: var(--stage-bg); }
 

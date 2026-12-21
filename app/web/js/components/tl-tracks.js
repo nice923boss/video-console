@@ -157,18 +157,20 @@ function moveTarget(project, id, rest, k) {
   return others.findIndex((s) => s.id === rest[rest.length - 1].shot.id) + 1;
 }
 
-function commitTrim(clip, patch) {
+// lead: seconds the clip's head was trimmed by (its left edge), so its picture's opacity keys stay on their frames.
+function commitTrim(clip, patch, lead = 0) {
   const id = clip.shot.id;
+  const keys = lead ? keyPatch(clip.shot, shiftKeys(clip.shot, lead)) : {};
   if ("trimIn" in patch) {
     const v = round(patch.trimIn, 3);
-    if (Math.abs(v - clip.in) > 1e-3) updateShot(id, { trimIn: v }, { label: "修改入點" });
+    if (Math.abs(v - clip.in) > 1e-3) updateShot(id, { trimIn: v, ...keys }, { label: "修改入點" });
   } else if ("trimOut" in patch) {
     const v = round(patch.trimOut, 3);
     const end = Number(clip.take.duration);
     if (Math.abs(v - clip.out) > 1e-3) updateShot(id, { trimOut: v >= end - 1e-3 ? null : v }, { label: "修改出點" });
   } else {
     const v = round(patch.duration, 2);
-    if (Math.abs(v - clip.length) > 1e-3) updateShot(id, { duration: v }, { label: "修改片長" });
+    if (Math.abs(v - clip.length) > 1e-3) updateShot(id, { duration: v, ...keys }, { label: "修改片長" });
   }
 }
 
@@ -275,6 +277,7 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
     const video = clip.source === "video";
     const end = video ? Number(clip.take.duration) : 0;
     let patch = null;
+    let lead = 0;
     dragPointer(e, {
       threshold: 1,
       onMove: (dx, ev) => {
@@ -308,13 +311,14 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
             patch = { duration: d };
             text = `片長 ${d.toFixed(2)} 秒`;
           }
+          lead = s;
           const geo = { start: clip.start + s, length: clip.length - s, in: clip.in + s * clip.speed };
           setDrag({ id, geo, tip: { t: geo.start, text } });
         }
       },
       onEnd: (moved, ev, cancelled) => {
         setDrag(null);
-        if (moved && !cancelled && patch) commitTrim(clip, patch);
+        if (moved && !cancelled && patch) commitTrim(clip, patch, side === "r" ? 0 : lead);
       },
     });
   };

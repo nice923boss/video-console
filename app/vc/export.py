@@ -456,6 +456,41 @@ def active_adjustments(project: dict, total: float) -> list[tuple[float, float, 
     return sorted(out, key=lambda span: span[0])
 
 
+def adjust_fades(project: dict, total: float, fps: float) -> list[tuple[float, float, float, dict]]:
+    """(start, on, off, item) of each adjustment layer that dims the picture under it (opacity below 1, or opacity
+    keyframes), in timeline order; on and off are the frame bounds of its span (frame_bounds)."""
+    if (project.get("tracks") or {}).get("adjustHidden"):
+        return []
+    out = []
+    for item in project.get("adjustments") or []:
+        start = float(item.get("start") or 0.0)
+        end = min(start + float(item.get("length") or 0.0), total)
+        if item.get("hidden") or end - start <= 0.01:
+            continue
+        if has_opacity_keys(item) or float(item.get("opacity", 1.0)) < 1:
+            on, off = frame_bounds(start, end, fps)
+            if off > on:
+                out.append((start, on, off, item))
+    return sorted(out, key=lambda x: x[0])
+
+
+def adjust_fade_filter(item: dict, start: float, on: float, off: float) -> str:
+    """geq scaling everything under an adjustment layer toward black by its opacity (keyframes in seconds into the
+    layer; t and T are timeline seconds here), on the frames of the layer where it is below 1."""
+    if has_opacity_keys(item):
+        # A span from the layer's head or to its tail takes the layer's first or last frame with it.
+        length = off - start
+        spans = [(on if a <= 1e-6 else max(start + a, on), off if b >= length - 1e-6 else min(start + b, off))
+                 for a, b in _fading_spans(item, length)]
+        spans = [(a, b) for a, b in spans if b > a]
+    else:
+        spans = [(on, off)]
+    op = kf_expr(item, "opacity", "T", start, 1.0)
+    enable = "+".join(f"gte(t,{a - 0.0005:.4f})*lt(t,{b - 0.0005:.4f})" for a, b in spans) or "0"
+    body = f"lum='16+(lum(X,Y)-16)*({op})':cb='128+(cb(X,Y)-128)*({op})':cr='128+(cr(X,Y)-128)*({op})'"
+    return f"geq={body}:enable='{enable}'"
+
+
 def shot_grades(clips: list[dict]) -> list[tuple[int, dict]]:
     """(clip index, grade) of each shown video or still clip whose own grade changes the picture (GR-01)."""
     out = []
@@ -544,6 +579,7 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
     covered = [(max(a, window[0]), min(b, window[1])) for a, b in hidden_frames(project, project_dir, total)
                if a < window[1] and window[0] < b] if window else hidden_frames(project, project_dir, total)
 
+    fade_after: dict[int, str] = {}  # clip index: the opacity keyframes' filter on its finished frame
     for i, clip in enumerate(clips):
         if i not in shown:
             continue
@@ -624,9 +660,13 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         # An unkeyed shot with a backdrop that its transform crops, shrinks or moves goes the same way, unkeyed:
         # what the transform leaves uncovered shows the backdrop instead of black (a boxed lecturer cut out of an
         # old recording, set beside new slides on the course backdrop).
+        # Opacity keyframes (淡入、淡出) replace the transform's opacity: they scale the finished frame toward black
+        # below (or a backed shot's alpha), frame by frame.
+        fading = visible and has_opacity_keys(clip["shot"])
+        shot_t = picture_transform(clip["shot"])
         backed = keyed or (visible and bool(clip["shot"].get("backdrop"))
-                           and bool(transform_filter(clip["shot"].get("transform"), w, h)))
-        tf = transform_filter(clip["shot"].get("transform"), w, h, alpha=backed, picture=(fw, fh)) if visible else ""
+                           and (fading or bool(transform_filter(shot_t, w, h))))
+        tf = transform_filter(shot_t, w, h, alpha=backed, picture=(fw, fh)) if visible else ""
         # ED-32: a slowed shot set to 補幀 gets in-between frames by motion interpolation instead of repeated ones,
         # made on the fitted frame (output size, whatever the file's).
         smooth = (f"minterpolate=fps={frame_rate(fps)}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
@@ -655,7 +695,8 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             graph.append(f"{base}[v{i}p{'m' if masks else ''}]")
             graph.extend(_mask_chains(f"v{i}p", masks, w, h, clip["in"], speed, sticker))
             key = f"{chroma_key(chroma)}," if keyed else ""
-            graph.append(f"[v{i}p]{key}format=yuva420p{f',{tf}' if tf else ''}[v{i}k]")
+            alpha = f",{opacity_filter(clip['shot'], length, alpha=True)}" if fading else ""
+            graph.append(f"[v{i}p]{key}format=yuva420p{f',{tf}' if tf else ''}{alpha}[v{i}k]")
             back = all_media.get(clip["shot"].get("backdrop") or "")
             if back and back.get("kind") == "image" and (project_dir / back["file"]).is_file():
                 inputs.append(["-loop", "1", "-framerate", frame_rate(fps), "-t", f"{length:.3f}", "-i", back["file"]])
@@ -687,6 +728,8 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             graph.append(f"[{person}]{fades}settb={1 / Fraction(frame_rate(fps))},setpts=N+{frames[i][0]}[pk{i}]")
             persons.append((f"pk{i}", above))
             continue
+        if fading:
+            fade_after[i] = opacity_filter(clip["shot"], length)
         out = f"v{i}s" if thin else f"v{i}"
         main = f"v{i}t" if tf and masks else out
         graph.append(f"{base}{f',{tf}' if tf and not masks else ''}[{main}{'m' if masks else ''}]")
@@ -696,14 +739,23 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         if thin:
             graph.append(f"[{out}]fps={frame_rate(fps)},{hold}[v{i}]")
 
+    vl = {i: f"v{i}" for i in shown}  # each clip's finished picture
+    for i, flt in fade_after.items():
+        graph.append(f"[{vl[i]}]{flt}[v{i}f]")
+        vl[i] = f"v{i}f"
+    last = len(clips) - 1
+    if clips and last in shown and clips[last].get("ending"):
+        n_last = frames[last][1] - frames[last][0]
+        vl[last] = _plan_ending(clips[last]["ending"], vl[last], last, n_last, rate, w, h, fps, inputs, graph)
+
     run_labels: list[str] = []
     for r, run in enumerate(runs):
-        label = f"v{run[0]}"
+        label = vl[run[0]]
         for i in run[1:]:
             trans = clips[i - 1]["transition"]
             out = f"x{i}"
             graph.append(
-                f"[{label}][v{i}]xfade=transition={XFADE_NAMES[trans['type']]}:duration={(frames[i - 1][1] - frames[i][0]) / rate:.4f}:"
+                f"[{label}][{vl[i]}]xfade=transition={XFADE_NAMES[trans['type']]}:duration={(frames[i - 1][1] - frames[i][0]) / rate:.4f}:"
                 f"offset={(frames[i][0] - frames[run[0]][0]) / rate:.4f}[{out}]"
             )
             label = out
@@ -735,6 +787,11 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             continue
         graph.append(f"[{joined}]{lut_filter(rel)}:enable='gte(t,{on:.3f})*lt(t,{off:.3f})'[adj{i}]")
         joined = f"adj{i}"
+    for i, (start, on, off, item) in enumerate(adjust_fades(project, total, fps)):
+        if window and not (frame_at(on, fps) < window[1] and window[0] < frame_at(off, fps)):
+            continue
+        graph.append(f"[{joined}]{adjust_fade_filter(item, start, on, off)}[adjo{i}]")
+        joined = f"adjo{i}"
 
     post: list[str] = []
     if ass_rel and not graded_caps:
@@ -766,6 +823,70 @@ def plan_export(project: dict, project_dir: Path, clips: list[dict], opts: dict,
         "missing": sum(1 for c in clips if c["source"] == "missing"),
         "empty": sum(1 for c in clips if c["source"] == "empty"),
     }
+
+
+def has_opacity_keys(shot: dict) -> bool:
+    """Whether the shot's picture fades by keyframes (shot.keyframes with opacity)."""
+    return any("opacity" in k for k in shot.get("keyframes") or [])
+
+
+def picture_transform(shot: dict) -> dict | None:
+    """The shot's transform as its filters apply it: opacity keyframes take the place of its fixed opacity."""
+    t = shot.get("transform")
+    return {**t, "opacity": 1.0} if t and has_opacity_keys(shot) else t
+
+
+def _fading_spans(shot: dict, length: float) -> list[tuple[float, float]]:
+    """Seconds into the clip where its keyed opacity is below 1, as merged (from, to) spans."""
+    pts = [(float(k["t"]), float(k["opacity"])) for k in shot.get("keyframes") or [] if "opacity" in k]
+    spans: list[tuple[float, float]] = []
+    if pts[0][1] < 1:
+        spans.append((0.0, pts[0][0]))
+    spans += [(t0, t1) for (t0, v0), (t1, v1) in zip(pts, pts[1:]) if min(v0, v1) < 1]
+    if pts[-1][1] < 1:
+        spans.append((pts[-1][0], max(length, pts[-1][0])))
+    merged: list[tuple[float, float]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1] + 1e-6:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def opacity_filter(shot: dict, length: float, alpha: bool = False) -> str:
+    """geq scaling a clip's frame toward black by its opacity keyframes (T is seconds into the clip), as the
+    preview's picture over its black slot; with alpha (a backed shot, yuva420p) it scales the alpha instead. It
+    runs only on the frames where the opacity is below 1."""
+    spans = _fading_spans(shot, length)
+    if not spans:
+        return "null"
+    op = kf_expr(shot, "opacity", "T", 0.0, 1.0)
+    enable = "+".join(f"between(t,{a - 0.0005:.4f},{b + 0.0005:.4f})" for a, b in spans)
+    if alpha:
+        body = f"lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='alpha(X,Y)*({op})'"
+    else:
+        body = f"lum='16+(lum(X,Y)-16)*({op})':cb='128+(cb(X,Y)-128)*({op})':cr='128+(cr(X,Y)-128)*({op})'"
+    return f"geq={body}:enable='{enable}'"
+
+
+def _plan_ending(ending: dict, label: str, i: int, n: int, rate: float, w: int, h: int, fps: float,
+                 inputs: list[list[str]], graph: list[str]) -> str:
+    """The last clip's transition, with no clip after it: its last frames go into black (white for 白色過場)
+    over the transition's duration, the clip keeping its n frames. 交叉淡化 and 黑色過場 fade to black, 白色過場
+    to white; 向左擦除 and 向左滑動 bring in black with xfade. Returns the new label of the clip's picture."""
+    m = max(1, min(n, round(float(ending["duration"]) * rate)))
+    st, d = (n - m) / rate, m / rate
+    kind = ending["type"]
+    if kind in ("crossfade", "fade_black", "fade_white"):
+        color = "white" if kind == "fade_white" else "black"
+        graph.append(f"[{label}]fade=t=out:st={st:.4f}:d={d:.4f}:color={color}[v{i}end]")
+        return f"v{i}end"
+    inputs.append(["-f", "lavfi", "-t", f"{d + 1:.3f}", "-i", f"color=c=black:s={w}x{h}:r={frame_rate(fps)}"])
+    graph.append(f"[{len(inputs) - 1}:v]setsar=1,fps={frame_rate(fps)},{TO_709},trim=end_frame={m}[v{i}eb]")
+    graph.append(f"[{label}][v{i}eb]xfade=transition={XFADE_NAMES[kind]}:duration={d:.4f}:offset={st:.4f},"
+                 f"trim=end_frame={n}[v{i}end]")
+    return f"v{i}end"
 
 
 def clip_runs(clips: list[dict]) -> list[list[int]]:
@@ -830,6 +951,8 @@ def _plan_audio(project: dict, project_dir: Path, clips: list[dict], opts: dict,
             fade_in = clips[i - 1]["transition"]["duration"] if i > 0 else 0.0
             fade_in = max(0.03, min(fade_in, length / 2))
             fade_out = max(0.03, min(clip["transition"]["duration"], length / 2))
+            if clip.get("ending"):  # the last shot's transition fades its sound out with its picture
+                fade_out = max(0.03, min(clip["ending"]["duration"], length))
             ms = int(round(clip["start"] * 1000))
             gain = float(clip["shot"].get("volume", 1.0))
             gain_filter = f"volume={gain:.4f}," if gain != 1.0 else ""

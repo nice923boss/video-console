@@ -76,6 +76,10 @@ export function buildSequence(project, includeAll = false) {
     clip.start = round4(start);
     let trans = { ...(clip.shot.transition || { type: "cut", duration: 0.5 }) };
     if (i === clips.length - 1 || (trans.type || "cut") === "cut") {
+      // Mirror of sequence.py: the last shot's transition ends the film into black (white for 白色過場).
+      if (i === clips.length - 1 && (trans.type || "cut") !== "cut" && clip.length > 0) {
+        clip.ending = { type: trans.type, duration: round4(Math.max(0.04, Math.min(Number(trans.duration ?? 0.5), clip.length))) };
+      }
       trans = { type: "cut", duration: 0 };
     } else {
       const limit = Math.min(clip.length, clips[i + 1].length) * 0.5;

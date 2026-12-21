@@ -62,7 +62,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `cast` | 人物陣列 `{id, name, voice, speed, volume, engine, style, model, temperature, pause, comma, pitch, treble, loudness, look, lookRef}`。`temperature`（語氣變化 0.1~1.5）、`pause`（句間停頓 0~3 秒）、`comma`（逗號停頓 0~1.5 秒）、`pitch`（音高 −6~6 半音）、`treble`（高頻 −12~12 dB）、`loudness`（響度 −40~−5 LUFS）是 Audio8Voice 的朗讀參數，`null` 時用 Audio8Voice 預設；`pause` 有值時逐句念再接上指定長度的停頓，`comma` 有值時句子裡每個逗號、頓號、冒號處的停頓拉長到至少這麼久（只拉長、不縮短，也是逐句念），`pitch` 是保留共振峰的移調（長度不變，Audio8Voice 的 ffmpeg 要有 rubberband 濾鏡），`treble` 是 4 kHz 以上的高架濾波增益，`loudness` 有值時把整段配音調到這個響度。`look`（最多 1000 字）是外觀描述：生圖、生影片時，鏡頭描述寫到這個名字（`name` 出現在描述中），就在描述後面加一行「名字：外觀」；鏡頭自己的生圖提示詞照原樣送出。`lookRef` 是外觀參考圖的版本或素材 id，只在介面上供一鍵套用成鏡頭參考圖，被刪除時清成 `null`（可復原） |
 | `audio` | 音樂、音效、配音。`track` 是所在音軌的代號：同代號的片段排在同一條音軌，沒有 `track` 的片段自成一條；`track` 為 `voice` 或帶 `captionId` 的片段在配音軌。`track` 為 `mc_camsound` 的是多機位切換的機位聲音（時間軸顯示「機位聲音」，3.7.3 節）。介面拖曳與上傳會避開同軌重疊，`audio.update` 直接改 `track` 不檢查。`fixed: true` 時連動不移動它；`speed`（0.25~4）只出現在變速鏡頭分離出的原聲，時間軸長度是 `(out - in) / speed`。`denoise` 是降噪 `{on, strength, low, mid, high, sample}`：數值 0~1（預設 0.6、1、1、1），`sample` 是原始檔裡只有雜音的一段 `{from, to}`（秒，至少 0.25 秒，超過 10 秒只取前 10 秒），`null` 時還沒取樣、不降噪。`dereverb` 是去回音 `{on, strength, release, dryness, bass, body, tone}`：`body`、`tone` 是 -1~1，其餘 0~1（預設強度 0.6、release 0.3、dryness 0.5，其餘 0）。`channel` 是只播原始檔的哪一個聲道 `{stream, index}`（第幾條音訊串流、其中第幾個聲道，0~63），或 `{stream, mono: true}` 把該串流的所有聲道平均成單聲道（左右一樣大），`null` 時播第一條音訊串流混成的立體聲。`output` 是輸出聲道（放到混音的哪一邊）：`left`、`right` 把片段混成單聲道（(L+R)/2）後只放左或右聲道，另一邊沒有這段聲音；`mono` 混成單聲道後左右放一樣的聲音；`null`（或傳 `"stereo"`）照原本的左右聲道。它跟 `channel` 不同：`channel` 選原始檔播哪個聲道，`output` 決定播到輸出的哪一邊，兩者可以同時用。KTV 影片可把原唱片段設 `left`、伴奏片段設 `right`，音效與旁白設 `mono`。`on: false` 保留設定但不處理；有取樣的降噪、去回音或指定聲道時，預覽與輸出播 `media/clean/` 裡處理好的檔（`voice-clean`）。`comp` 是壓縮器 `{on, circuit, threshold, ratio, knee, attack, release, autoRelease, makeup, autoGain, rms, link, lookahead, limiter, limiterThreshold, distortion, mix, inGain, outGain}`：缺的欄位用預設值（開啟、circuit 0、threshold −20、ratio 2、knee 0.5、attack 15、release 100、其餘關閉或 0、mix 1），數值夾在範圍內（threshold −60~0 dB、ratio 1~30、knee 0~1、attack 0~200 ms、release 5~5000 ms、makeup、inGain、outGain −30~30 dB、limiterThreshold −20~0 dB、mix 0~1），`circuit` 0~6（Platinum Digital、Studio VCA、Studio FET、Classic VCA、Vintage VCA、Vintage FET、Vintage Opto），`autoGain` 0 關、1 為 0 dB、2 為 −12 dB，`link` 是 `max` 或 `sum`，`distortion` 是 `off`、`soft`、`hard`、`clip`，其他值改回預設，型別不對或有未知欄位時回 400；`rms` 只在 circuit 0 生效。`on: true` 時輸出先把片段範圍（照 `speed`，有處理檔時用處理檔）經壓縮器算成 `media/dyn/<id>-<hash>.wav`（32 位元浮點，設定、來源檔與演算法版本沒變就沿用），再套音量、淡入淡出與避讓；預覽用同一套演算法即時處理 |
 | `overlays`、`layers` | 上層畫面與軌道。軌道的 `cam`（最多 20 字）標明這條是哪台攝影機的機位軌，多機位切換畫面時放在這條（3.7.3 節）。上層畫面的 `x`、`y`（-4~4）是左上角佔畫面寬、高的比例，`w`（0.05~4）是寬度佔畫面寬的比例，高度照素材比例；超出畫面的部分被裁掉（填滿就是 `w` 大於 1）。`chroma` 是去背設定 `{on, color, similarity, blend}`：`color` 是 `#rrggbb`，`similarity` 0.01~1、`blend` 0~1（預設 `#00ff00`、0.15、0.1），`on: false` 時保留設定但不去背。影片的 `speed`（0.25~4，沒有時是 1）是每秒時間軸播幾秒素材：`length` 仍是時間軸秒數，用到素材的 `in` 到 `in + length * speed`，聲音用 atempo 同速播放；改速度要保留同一段畫面時，`length` 同時改成 `length * 舊速度 / 新速度`。圖片的 `speed` 不生效。`crop` 是裁剪 `{l, r, t, b}`：從片段自己的畫面左、右、上、下切掉的比例（0~0.98，`l + r` 與 `t + b` 最多 0.98，超過時縮小 `r`、`b`），切掉的部分透明、透出下層；`x`、`y`、`w` 仍是裁剪前整張的位置與大小，所以留下的部分停在原位；四邊都是 0 時存成 `null`，不能加關鍵幀。`rotation`（-3600~3600，預設 0）是逆時針旋轉的角度，方向同鏡頭的 `transform.rotation`，繞裁剪後那塊的中心轉，可加關鍵幀。旋轉或裁剪過、有旋轉關鍵幀的片段不算蓋滿畫面；定格帶著 `t` 當下的 `rotation` 與 `crop`，分割後兩段都保留。`full`（布林，預設 false）是滿版開關：為 true 時預覽與輸出都把整張素材置中放滿畫框（同 `fit_frame`），忽略 `x`、`y`、`w`、`crop`、`rotation` 與這些欄位的關鍵幀，但欄位照存，改回 false 就恢復；`opacity`、`volume`、`chroma` 照常生效。`fullFit`（0.5~1，預設 1）是滿版縮小比例：小於 1 時整張素材縮成這個比例，貼齊畫面上緣、左右置中，下方留給字幕；`fullBg`（`#rrggbb` 或 `null`）是縮小後周圍空位的底色，`null` 時透出下層畫面；有 `fullBg` 的縮小片段算蓋滿畫面。`grade`（格式同鏡頭的 `grade`，含 `grade.wb`；沒有或中性時不調色）是這個片段自己的調色：預覽與輸出都只套在它自己的影片或圖片上，在縮放、裁剪、去背之前（輸出時轉成一個 3D LUT，接在色彩空間轉換之後），不影響其他軌道、字卡與 Logo，示波器量得到；`overlay.update` 可以只給 `grade` 修改，分割後兩段都保留，移回畫面軌時變成鏡頭的 `grade`，鏡頭拉上上層時也帶著自己的 `grade` |
-| `adjustments` | 調整圖層陣列 `{id, name, start, length, hidden, grade}`，時間是序列上的秒數；格式見下方 |
+| `adjustments` | 調整圖層陣列 `{id, name, start, length, hidden, grade, opacity, keyframes}`，時間是序列上的秒數；`opacity`（0~1，預設 1）是底下畫面留下多少，0 全黑，用來淡入淡出；格式見下方 |
 | `tracks` | 軌道開關，例如 `adjustHidden: true` 隱藏整條調整圖層軌（預覽與輸出都不套用）；`musicOrder` 是音樂軌由上到下的代號（片段的 `track`，沒有 `track` 的用片段 id），沒列到的排在後面，只影響顯示 |
 | `markers` | 時間軸標記陣列 `{id, start, color, name, note?, revision?}`，`start` 是序列秒數；color 可用 `blue`、`red`、`orange`、`yellow`、`green`、`purple`；`note` 是標記內容（最多 2000 字，滑過標記時顯示）；`revision` 是修改意見留下的標記 `"<rid>/<cid>"`（最多 60 字），這種標記不算 YouTube 章節 |
 | `review` | 整體的客戶意見，格式同鏡頭的 `review`；客戶寫的整體意見與已刪除鏡頭的意見放在這裡，用 `project.update` 的 `patch.review` 整組取代 |
@@ -95,6 +95,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | `grade` | 只套在這個鏡頭畫面的調色，格式同下方調整圖層的 `grade`，調整圖層再疊在上面；只對影片、圖片鏡頭有效 |
 | `masks` | 遮罩框，最多 8 個：`{x, y, w, h, mode, strength}`。`x`、`y`、`w`、`h` 是佔畫面寬、高的比例（`w`、`h` 0.02~1，框被夾在畫面內），`mode` 是 `blur`、`mosaic`、`image`、`text` 或 `erase`。`blur`、`mosaic` 的 `strength` 0.1~1 控制模糊程度或格子大小；`image`、`text` 的 `strength` 是不透明度。`image` 另有 `media`（媒體庫圖片 id，等比例縮進框裡置中，找不到時不顯示）；`text` 另有 `text`（最多 200 字，可換行）、`font`（字型名稱，空字串用微軟正黑體）、`color`（`#rrggbb`，預設白色），字自動縮放到框裡放得下的最大。圖片與文字先畫成框大小的透明 PNG（`media/cache/sticker-*.png`），預覽與輸出疊同一張。`erase` 是擦除框（只用在影片鏡頭，`strength` 不影響）：不即時畫，由剪輯指令 `erase`（3.7 節）把框裡的東西逐格擦掉、補上周圍畫面，做成擦除版本；鏡頭播放的擦除版本是用目前這些擦除框、目前的輸出尺寸與縮放方式做的（已擦除）時，預覽與輸出略過這些框，否則預覽畫虛線框標「待擦除」，輸出不處理。選填 `track`：追蹤路徑 `[[素材秒數, dx, dy], ...]`（3.8.1 節），時間由小到大、最多 4000 點，`dx`、`dy` 是相對框本身 `x`、`y` 的位移（畫面比例 -1~1），點與點之間直線移動、頭尾之外停在端點；空陣列或省略就是固定框。不蓋上層畫面與字幕 |
 | `transform` | 鏡頭畫面的不透明度、位置、縮放、旋轉、裁剪與變形（ED-30）：`{opacity, x, y, rotation, scale, scaleX, scaleY, anchorX, anchorY, crop: {l, r, t, b}, distort: {tl, tr, br, bl}}`，缺的欄位用預設值。`opacity` 0~1；`x`、`y`、`anchorX`、`anchorY` 是佔畫面寬、高的比例（-4~4，原點在畫面中央，Y 往上為正）；`rotation` 度（-3600~3600，逆時針為正）；`scale`、`scaleX`、`scaleY` 0.01~10，實際寬、高比例是 `scale × scaleX`、`scale × scaleY`；`crop` 各邊 0~0.98（左加右、上加下合計不超過 0.98），修掉的邊變黑色；`distort` 每個角 `[x, y]`（-4~4，佔畫面比例，Y 往上）。套用順序：遮罩、修剪、變形、繞錨點縮放與旋轉、移動。不改變畫面時存成 `null`。只對影片、圖片鏡頭有效 |
+| `keyframes` | 鏡頭畫面不透明度的關鍵幀 `[{t, opacity}]`（`t` 是鏡頭片段內的時間軸秒數），有時取代 `transform.opacity`，做淡入、淡出；格式與行為見下方關鍵幀說明，`null` 或空陣列時沒有 |
 | `chroma`、`backdrop` | 主軌鏡頭的綠幕去背，格式同上層畫面的 `chroma`（`{on, color, similarity, blend}`）。開啟時在放進畫框、遮罩之後去背（`contain` 的邊條補成去背顏色），再套 `transform`（透明處維持透明，`opacity` 改透明度），最後疊在 `backdrop` 上。`backdrop` 是媒體庫圖片的 id，以 `cover` 方式填滿畫面且不跟著 `transform` 移動；`null` 或找不到時是黑底。沒開去背時，`backdrop` 只在 `transform` 有作用（裁剪、縮小、移動、旋轉、變形、透明度）時生效：鏡頭畫面照 `transform` 放好，空出來的地方露出 `backdrop`，不是黑色（例如舊影片只裁出講師方框，旁邊換成新投影片）；沒有 `transform` 時畫面蓋滿，看不到 `backdrop`。只對影片、圖片鏡頭有效 |
 
 停用片段在各軌用的欄位：鏡頭、字幕、上方畫面是 `disabled`，音訊是 `muted`，調整圖層是 `hidden`。
@@ -151,11 +152,14 @@ python app/main.py --stop              # 關閉正在執行的 VC
 |---|---|
 | 音訊 `audio` | `volume`（0~4，1 是原音量） |
 | 上方畫面 `overlays` | `x`、`y`、`w`、`opacity`、`rotation`、`volume`（圖片沒有 `volume`；`crop` 不能加） |
-| 調整圖層 `adjustments` | `grade`（整組調色，格式同上表） |
+| 調整圖層 `adjustments` | `grade`（整組調色，格式同上表）、`opacity`（0~1，淡入淡出：主畫面與上方畫面軌一起往黑色漸變，字幕只在 `settings.gradeCaptions` 開啟時跟著變） |
+| 鏡頭 `shots` | `opacity`（畫面不透明度 0~1，`t` 是鏡頭片段內的時間軸秒數；淡入、淡出用） |
 
-鏡頭與字幕不能加關鍵幀：要動的畫面放上方軌；鏡頭可以有自己的 `grade`，但要漸變的調色用調整圖層。
+鏡頭的 `keyframes` 只記畫面的 `opacity`：有關鍵幀時取代 `transform.opacity`（位置、縮放等其他 transform 欄位照舊），預覽與輸出都在黑底上漸變（有去背時改透明度、透出 `backdrop`）；輸出只在有變化的區段套濾鏡。分割鏡頭時兩段各自保留原位的關鍵幀（切點補一個當下的值），修剪開頭時關鍵幀留在原本的畫面上。鏡頭原聲的音量關鍵幀另存在該版本的 `gainKeys`（見 3.7 `keyframe`）。字幕不能加關鍵幀；鏡頭可以有自己的 `grade`，但要漸變的調色用調整圖層。
 
 鏡頭在序列上的位置：依 `shots` 順序把 `inSequence` 的鏡頭接起來，每段長度是 `trimOut - trimIn`（影片）或 `duration`（圖片），有轉場時與下一段重疊轉場長度。
+
+最後一個鏡頭的 `transition` 不是 `cut` 時當成整部片的收尾（序列片段多一個 `ending: {type, duration}`，長度不超過鏡頭本身）：在鏡頭最後幾秒 `crossfade`、`fade_black` 淡出成黑色，`fade_white` 轉成白色，`wipe_left` 由右往左擦成黑色，`slide_left` 往左滑出、露出黑色；鏡頭原聲同時淡出。只作用在主軌畫面，上方軌、字幕與音訊軌不受影響。
 
 ## 3. 修改專案：ops
 
@@ -185,7 +189,7 @@ POST /api/projects/{pid}/ops
 | `caption.delete` | `{"id": "c_..."}` |
 | `audio.*`、`overlay.*`、`cast.*` | 同 caption 的 add／update／delete 格式 |
 | `adjust.add` | `{"item": {"id": "adj_...", "start": 0, "length": 6, "grade": {"temp": 6500}}}` |
-| `adjust.update` | `{"id": "adj_...", "patch": {"start": 1.5, "grade": {...}}}`；`grade` 整組取代，沒給的欄位回到中性值 |
+| `adjust.update` | `{"id": "adj_...", "patch": {"start": 1.5, "grade": {...}}}`；`grade` 整組取代，沒給的欄位回到中性值。淡入淡出：`{"patch": {"keyframes": [{"t": 0, "opacity": 0}, {"t": 1, "opacity": 1}]}}`；移除淡入淡出送 `opacity: 1` 並拿掉 `keyframes` 裡的 `opacity` |
 | `adjust.delete` | `{"id": "adj_..."}` |
 | `marker.add`、`marker.update`、`marker.delete` | 標記，格式同 caption |
 | `item.derive` | `{"id": "m_...", "patch": {"wave": "media/thumbs/m_..._wave100.json", "alphaCodec": "vp9"}}`：重新讀檔得到的版本或素材資料（波形檔、縮圖 `thumb`、膠卷縮圖 `strip`、透明 webm 的編碼 `vp8`／`vp9`、預覽檔 `preview2`／`preview4`），開啟專案時的補齊流程使用，一般修改不需要 |
@@ -302,14 +306,14 @@ POST /api/projects/{pid}/edit
 | `volume` | `type`、`id`、`db`，可選 `in`、`out`、`t` | 音量加減 `db`（例如 1 或 -1）；給 `in`、`out`（序列秒數）時只調區域內，兩端自動加關鍵幀，前後各 0.1 秒漸變。另回 `level`（調整後的音量：有區域時是區域起點的值；片段有音量關鍵幀時是 `t` 處的值，沒給 `t` 用片段起點）與 `partial`（是否只調了區域內） | |
 | `mute` | `type`、`id`（或 `ids`，同一種片段的 id 清單）、`in`、`out` | 把 `in` 到 `out`（序列秒數）靜音：加四個音量關鍵幀，`in`、`out` 兩點是 0，往外 0.03 秒各一點保持原本音量（淡出淡入避免爆音）；區域內原有的音量關鍵幀拿掉，其他欄位保留。`shot` 寫進該版本的 `gainKeys`（影片檔秒數），`audio`、`overlay` 寫進片段的 `keyframes`。給 `ids` 時跳過區域沒蓋到或沒有聲音的片段，全部都不行才回錯誤。另回 `count`（靜音了幾個片段） | |
 | `cutRange` | `mode`、`in`、`out`；`mode` 為 `clips` 時另給 `type`、`ids` | 剪掉 `in` 到 `out`（序列秒數），一次復原。`clips`：`ids` 的片段在兩端分割，區域內那段刪除、留空白；`type` 為 `shot` 時改把區域內那段的 `volume` 設成 0（畫面不留空）。`picture`：所有軌道在兩端各做一次 `splitAll`，再刪掉區域內的鏡頭（`link` 開著時其他軌跟著刪除並往前補）。被兩端切開的同一句字幕，剩下的段落首尾相接時合併回一句（`kt` 跨過刪除段的標記移到切點）。一段片段有一半以上在區域內就算在區域內。另回 `count`（刪除或靜音了幾段） | |
-| `keyframe` | `type`、`id`、`t`，可選 `values` | 在 `t` 記下片段目前的值當關鍵幀；`values` 例如 `{"opacity": 0}` 覆蓋要記的值。`type` 為 `shot` 時記鏡頭原聲的音量倍數，寫進該版本的 `gainKeys`（影片檔秒數，乘在鏡頭 `volume` 與壓低爆音的 `volumeKeys` 上） | |
+| `keyframe` | `type`、`id`、`t`，可選 `values` | 在 `t` 記下片段目前的值當關鍵幀；`values` 例如 `{"opacity": 0}` 覆蓋要記的值。`type` 為 `shot` 時：`values` 有 `opacity` 就記畫面不透明度，寫進鏡頭的 `keyframes`（片段內秒數，不能同時記其他欄位）；否則記鏡頭原聲的音量倍數，寫進該版本的 `gainKeys`（影片檔秒數，乘在鏡頭 `volume` 與壓低爆音的 `volumeKeys` 上） | |
 
 限制（違反時回 400 與中文說明）：
 
 - `volume` 用在 `audio`、上方影片（`overlay`）與鏡頭（`shot`，改鏡頭的 `volume`）。鏡頭原聲只能整段調，`in`、`out` 只蓋到一部分時要先 `detach`；已分離的鏡頭請調分離出的音訊片段；圖片沒有聲音。
 - `mute` 用在 `shot`（原聲，要有聲音且未分離）、`audio` 與上方影片（`overlay`）；區域要蓋到片段至少 0.01 秒；圖片、字幕、調整圖層沒有聲音。
 - `cutRange` 的 `in` 要比 `out` 早至少 0.01 秒；`clips` 的 `ids` 不可空，區域沒蓋到任何選取片段時回錯誤；`picture` 區域裡沒有鏡頭時回錯誤。
-- `keyframe` 只能用在 `audio`、`overlay`、`adjust` 與 `shot`，`values` 只能用 2 節關鍵幀表裡的欄位；`shot` 只能記 `volume`，鏡頭要有原聲且未分離，`t` 要落在鏡頭片段內。
+- `keyframe` 只能用在 `audio`、`overlay`、`adjust` 與 `shot`，`values` 只能用 2 節關鍵幀表裡的欄位；`shot` 只能記 `opacity`（畫面）或 `volume`（原聲，鏡頭要有原聲且未分離），`t` 要落在鏡頭片段內。`adjust` 只記 `values` 給的欄位（例如 `{"opacity": 0}` 只加淡入淡出的關鍵幀，不切開調色）；沒給 `values` 時記 `grade`，已有 `opacity` 關鍵幀時連 `opacity` 一起記。
 - 變速中的鏡頭 `detach` 後，音訊片段帶 `speed`（來源秒數／時間軸秒數），長度與畫面一致；分離期間鏡頭速度鎖定。
 - 已分離原聲的鏡頭可 `freeze`：跨過定格點的原聲在該處切開，後段與之後同素材的原聲一律後移定格長度（不看連動開關）。
 - 已分離原聲的鏡頭可 `reverse`：只換畫面，原聲照常順向播放；`restore` 以素材檔比對，倒放版本視同原始素材。

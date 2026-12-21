@@ -49,7 +49,8 @@ export function ShiftAllToggle() {
     onChange=${(v) => setState({ keyShiftAll: v })} />`;
 }
 
-export function KeyList({ item, start, length, local, update, onAdd }) {
+// emptyHint replaces the K-key hint where K adds something else (a shot's picture: K keys its sound).
+export function KeyList({ item, start, length, local, update, onAdd, emptyHint = null }) {
   const open = useStore((s) => s.keyPanel);
   const ref = useRef(null);
   useEffect(() => {
@@ -82,7 +83,7 @@ export function KeyList({ item, start, length, local, update, onAdd }) {
             <span class="grow dim">${fieldsOf(k).map((f) => FIELD_NAMES[f] || f).join("、")}</span>
             <${IconButton} icon="trash" size=${13} title="刪除這個關鍵幀" onClick=${() => remove(k)} />
           </div>`)}`
-        : html`<span class="field-hint">還沒有關鍵幀。${keyLabel("edit.keyframeAdd") ? `按 ${keyLabel("edit.keyframeAdd")} 在播放頭加入。` : ""}</span>`}
+        : html`<span class="field-hint">還沒有關鍵幀。${emptyHint ?? (keyLabel("edit.keyframeAdd") ? `按 ${keyLabel("edit.keyframeAdd")} 在播放頭加入。` : "")}</span>`}
       <div class="row">
         <${Button} size="sm" icon="plus" onClick=${onAdd}>在播放頭加入<//>
         ${keys.length > 0 && html`<${Button} size="sm" kind="ghost" icon="trash" onClick=${clearAll}

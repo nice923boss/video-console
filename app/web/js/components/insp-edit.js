@@ -296,7 +296,12 @@ function TransitionSection({ shot, clip, isLast, transitions }) {
   const clamped = applied && !cut && applied.type !== "cut" && Math.abs(applied.duration - t.duration) > 0.01;
   let note = null;
   if (!cut && shot.inSequence === false) note = "這個鏡頭不在輸出序列裡，轉場不會套用。";
-  else if (!cut && isLast) note = "這是序列中的最後一個鏡頭，後面沒有鏡頭可以接，轉場不會套用。";
+  else if (!cut && isLast) {
+    const end = clip && clip.ending;
+    note = `這是序列中的最後一個鏡頭：轉場改成片尾收尾，最後 ${round(end ? end.duration : t.duration, 2)} 秒${
+      t.type === "fade_white" ? "轉成白色" : t.type === "wipe_left" ? "由右往左擦成黑色" : t.type === "slide_left" ? "往左滑出、露出黑色" : "淡出成黑色"
+    }，原聲同時淡出（上層軌與字幕不受影響）。`;
+  }
   else if (clamped) note = `前後鏡頭的長度不夠，實際轉場會縮短為 ${round(applied.duration, 2)} 秒。`;
 
   return html`<${Section} title="接到下一鏡" icon="split">
@@ -310,7 +315,7 @@ function TransitionSection({ shot, clip, isLast, transitions }) {
           onCommit=${(duration) => set({ duration }, "修改轉場長度")} />
       <//>
     </div>
-    ${note && html`<${Hint} icon="alert" tone="warn-text">${note}<//>`}
+    ${note && (isLast && shot.inSequence !== false ? html`<${Hint}>${note}<//>` : html`<${Hint} icon="alert" tone="warn-text">${note}<//>`)}
     ${!note && !cut && html`<${Hint}>轉場會和下一個鏡頭重疊，序列總長度會因此縮短。<//>`}
   <//>`;
 }
@@ -416,10 +421,10 @@ const CATS = [
 const NO_PICTURE = "這個鏡頭還沒有圖片或影片，生成或加入版本後才能調整畫面。";
 
 const BODY = {
-  picture: ({ shot, project, vid, img, busy }) => (vid || img ? html`
+  picture: ({ shot, project, clip, vid, img, busy }) => (vid || img ? html`
     <${SourceInfo} vid=${vid} img=${img} />
     <${PictureSection} shot=${shot} />
-    <${TransformSections} shot=${shot} project=${project} />
+    <${TransformSections} shot=${shot} project=${project} clip=${clip} />
     ${vid && html`<${StabilizeSection} shot=${shot} vid=${vid} busy=${busy} />`}`
     : html`<${Hint}>${NO_PICTURE}<//>`),
   color: ({ shot, project, clip, vid, img }) => (vid || img ? html`

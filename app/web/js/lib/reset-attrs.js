@@ -52,7 +52,9 @@ function shotRows(shot, clip) {
   const transition = shot.transition && shot.transition.type !== "cut" ? shot.transition : null;
   const sound = !shot.audioDetached && (!clip || hasOwnSound(clip));
   return [
-    t.opacity < 1 && { key: "opacity", label: "不透明度", detail: pct(t.opacity), transform: { opacity: 1 } },
+    (t.opacity < 1 || keyCount(shot, ["opacity"]) > 0) && { key: "opacity", label: "不透明度",
+      detail: keyCount(shot, ["opacity"]) ? keyed(keyCount(shot, ["opacity"])) : pct(t.opacity),
+      transform: { opacity: 1 }, dropKeys: ["opacity"] },
     MOVE_KEYS.some((k) => t[k] !== NEUTRAL[k]) && { key: "move", label: "變換", detail: "位置、旋轉、縮放、錨點",
       transform: Object.fromEntries(MOVE_KEYS.map((k) => [k, NEUTRAL[k]])) },
     SIDES.some((k) => t.crop[k]) && { key: "crop", label: "裁剪", detail: "", transform: { crop: { l: 0, r: 0, t: 0, b: 0 } } },
@@ -100,8 +102,14 @@ function overlayRows(project, item) {
 
 function adjustRows(item) {
   const keys = keyCount(item, ["grade"]);
-  return !isNeutral(item.grade) || keys > 0
-    ? [{ key: "grade", label: "調色", detail: keys ? keyed(keys) : "", patch: { grade: null }, dropKeys: ["grade"] }] : [];
+  const fades = keyCount(item, ["opacity"]);
+  const opacity = Number(item.opacity ?? 1);
+  return [
+    (!isNeutral(item.grade) || keys > 0)
+      && { key: "grade", label: "調色", detail: keys ? keyed(keys) : "", patch: { grade: null }, dropKeys: ["grade"] },
+    (opacity < 1 || fades > 0) && { key: "opacity", label: "淡入淡出", detail: fades ? keyed(fades) : pct(opacity),
+      patch: { opacity: 1 }, dropKeys: ["opacity"] },
+  ].filter(Boolean);
 }
 
 const captionRows = (item) => (item.x != null || item.y != null

@@ -236,6 +236,8 @@ def split_ops(g: dict, t: float, local: float, project: dict) -> list[dict]:
             head["fadeOut"] = 0
         if item.get("fadeIn"):
             tail["fadeIn"] = 0
+        if item.get("keyframes"):  # its picture's opacity keys: each half keeps what showed there
+            head["keyframes"], tail["keyframes"] = split_keys(item, local)
         return [{"op": "shot.update", "id": item["id"], "patch": {**head, "transition": {**trans, "type": "cut"}}},
                 *copies, {"op": "shot.add", "shot": {**item, **tail, **active, "id": sid}, "index": clip["index"] + 1}]
     head_keys, tail_keys = split_keys(item, local)
@@ -303,6 +305,8 @@ def trim(project: dict, t: float, side: str, kind: str = "shot", item_id: str | 
             patch = {"trimIn": at} if left else {"trimOut": at}
         else:
             patch = {"duration": round(clip["length"] - local if left else local, 2)}
+        if left:  # its picture's opacity keys stay on the same frames
+            patch.update(key_patch(item, shift_keys(item, local)))
     elif kind == "overlay":
         t_in = item.get("in") if g["still"] else r3(float(item.get("in") or 0) + local * overlay_speed(project, item))
         patch = ({"start": t, "in": t_in, "length": r3(g["length"] - local), **key_patch(item, shift_keys(item, local))}
@@ -692,7 +696,7 @@ def volume(project: dict, kind: str, item_id: str, db: float, t_in: float | None
 
 KEY_FIELDS = {"audio": {"volume": 1.0},
               "overlay": {"x": 0.0, "y": 0.0, "w": 0.35, "opacity": 1.0, "rotation": 0.0, "volume": 1.0},
-              "adjust": {"grade": None}}
+              "adjust": {"grade": None, "opacity": 1.0}}
 
 
 def _shot_key(project: dict, shot_id: str, t: float, values: dict | None) -> dict:
@@ -715,9 +719,27 @@ def _shot_key(project: dict, shot_id: str, t: float, values: dict | None) -> dic
             "label": "加入關鍵幀"}
 
 
+def _shot_picture_key(project: dict, shot_id: str, t: float, values: dict) -> dict:
+    """A key on a shot's picture opacity (淡入、淡出): shot.keyframes, t seconds into the clip. The first key starts
+    from the transform's opacity."""
+    if set(values) - {"opacity"}:
+        raise AppError("鏡頭畫面的關鍵幀只能記：opacity（音量關鍵幀請另外加）")
+    g = _target(project, _clips(project), "shot", shot_id, t)
+    shot = g["clip"]["shot"]
+    if not g["start"] - 1e-3 <= t <= g["start"] + g["length"] + 1e-3:
+        raise AppError("時間點不在這個片段上")
+    local = min(max(t - g["start"], 0.0), g["length"])
+    opacity = max(0.0, min(1.0, float(values["opacity"])))
+    return {"ops": [{"op": "shot.update", "id": shot["id"],
+                     "patch": {"keyframes": with_key(shot, local, {"opacity": round(opacity, 4)})}}],
+            "label": "加入關鍵幀"}
+
+
 def keyframe(project: dict, kind: str, item_id: str, t: float, values: dict | None = None) -> dict:
     """A key at t holding what the clip shows and plays there; values (field: value) replace those."""
     if kind == "shot":
+        if values and "opacity" in values:
+            return _shot_picture_key(project, item_id, t, values)
         return _shot_key(project, item_id, t, values)
     if kind not in KEY_FIELDS:
         raise AppError("只有鏡頭原聲、overlay、audio 與 adjust 片段能加關鍵幀；字幕不能加")
@@ -733,7 +755,12 @@ def keyframe(project: dict, kind: str, item_id: str, t: float, values: dict | No
     if extra:
         raise AppError(f"這種片段的關鍵幀只能記：{'、'.join(fields)}")
     if kind == "adjust":
-        current = {"grade": clean_grade(value_at(item, "grade", local))}
+        # Only the fields asked for, or (K, 在播放頭加入) the grade plus the fade once it has keys: an opacity key
+        # where only the grade was meant would start a fade nobody asked for.
+        faded = any("opacity" in k for k in item.get("keyframes") or [])
+        asked = set(values or {}) or {"grade", *(["opacity"] if faded else [])}
+        current = {**({"grade": clean_grade(value_at(item, "grade", local))} if "grade" in asked else {}),
+                   **({"opacity": round(float(value_at(item, "opacity", local, 1.0)), 4)} if "opacity" in asked else {})}
     else:
         current = {f: round(float(value_at(item, f, local, d)), 4) for f, d in fields.items()}
     return {"ops": [{"op": f"{kind}.update", "id": item["id"],

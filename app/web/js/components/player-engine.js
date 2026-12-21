@@ -160,6 +160,10 @@ export function createEngine(host, hooks = {}) {
   let transformDraft = null; // {id, transform} while a shot's transform control is being dragged (ED-30)
   let overlayDraft = null; // {id, patch} over an upper clip while its transform control is being dragged
   let compare = false; // grades filter only the right half of the picture (GR-06)
+  // An adjustment layer's opacity (開頭淡入／結尾淡出 of every track under it) as black over the graded picture,
+  // the geq export.py runs after the layers' LUTs; captions stay on top unless they are graded too.
+  const dim = el("div", "pl-dim", host);
+  let dimOpacity = 1;
   const caps = el("div", "pl-caps", host);
   const zones = Object.fromEntries(ZONES.map((z) => [z, el("div", `pl-cap-zone pos-${z}`, caps)]));
   const fade = el("div", "pl-fade", host);
@@ -279,8 +283,22 @@ export function createEngine(host, hooks = {}) {
     }
   }
 
+  // The last clip's transition with no clip after it (clip.ending, lib/sequence.js): its last seconds go into black
+  // (white for 白色過場) as export.py's _plan_ending does, p from 0 to 1 over them.
+  function drawEnding(slot, type, p) {
+    flash.className = `pl-flash is-${type === "fade_white" ? "white" : "black"}`;
+    if (type === "wipe_left" || type === "slide_left") {
+      flash.style.opacity = "1";
+      flash.style.clipPath = `inset(0 0 0 ${((1 - p) * 100).toFixed(3)}%)`;
+      if (type === "slide_left") slot.root.style.transform = `translateX(${(-p * 100).toFixed(3)}%)`;
+    } else {
+      flash.style.opacity = String(p);
+    }
+  }
+
   function drawPicture(t, playing, g) {
     flash.style.opacity = "0";
+    flash.style.clipPath = "";
     if (looping && playing && lastPic > total - 0.5 && t < 0.5) flip ^= clips.length % 2;
     lastPic = t;
     const ci = clipIndexAt(clips, t);
@@ -311,12 +329,16 @@ export function createEngine(host, hooks = {}) {
         park(other, next);
       }
     }
+    const end = cur.ending;
+    if (end && t > cur.start + cur.length - end.duration) {
+      drawEnding(curSlot, end.type, clamp01((t - (cur.start + cur.length - end.duration)) / end.duration));
+    }
     syncVideo(curSlot, t, playing, clipGain(ci, t) * g);
     slateFade(curSlot, ci, t);
     if (overlap) slateFade(other, ci - 1, t);
     slots.forEach(shadeSlot);
     slots.forEach(maskSlot);
-    slots.forEach(placeSlot);
+    slots.forEach((slot) => placeSlot(slot, t));
     liftSlots(t, ci);
   }
 
@@ -404,11 +426,17 @@ export function createEngine(host, hooks = {}) {
 
   // A shot's opacity, move, scale, rotate, trim and distort (ED-30) on the slot showing it: one matrix3d on the
   // picture and on its mask boxes, as export.py places the masked frame, the trim as a clip-path, and the slot
-  // black behind it, as the export's main track is, so transitions blend the same flattened frames.
-  function placeSlot(slot) {
+  // black behind it, as the export's main track is, so transitions blend the same flattened frames. Opacity keys
+  // (shot.keyframes, 淡入、淡出) set its opacity at the time shown, now seconds of the timeline; a dragged control's
+  // draft shows its value instead.
+  function placeSlot(slot, now) {
     const shot = slot.clip && slot.clip.shot;
     const shown = shot && (slot.mode === "video" || slot.mode === "image");
-    const t = !shown ? null : transformDraft && transformDraft.id === shot.id ? transformDraft.transform : shot.transform;
+    const draft = shown && transformDraft && transformDraft.id === shot.id;
+    let t = !shown ? null : draft ? transformDraft.transform : shot.transform;
+    if (shown && !draft && now != null && (shot.keyframes || []).some((k) => "opacity" in k)) {
+      t = { ...(t || {}), opacity: Number(valueAt(shot, "opacity", now - slot.clip.start, 1)) };
+    }
     const { width, height } = project.settings;
     const css = t ? placeCss(t, Number(width), Number(height), slot.root.clientWidth, slot.root.clientHeight) : null;
     // A keyed shot shows its backdrop picture (covering the frame, as export.py fits it) where the key opens it; an
@@ -699,6 +727,7 @@ export function createEngine(host, hooks = {}) {
   // Every adjustment layer over t, earliest start first (the order export.py chains its LUTs in).
   function drawGrade(t) {
     const refs = [];
+    let op = 1;
     if (!(project.tracks || {}).adjustHidden) {
       const active = (project.adjustments || [])
         .filter((a) => !a.hidden && t >= Number(a.start || 0) && t < Number(a.start || 0) + Number(a.length || 0))
@@ -710,8 +739,15 @@ export function createEngine(host, hooks = {}) {
           ? gradeDraft.grade
           : steppedAt(a, "grade", t - start, Math.min(Number(a.length || 0), total - start), fps);
         if (!isNeutral(grade)) refs.push(`url(#${filterFor(a.id, grade)})`);
+        op *= clamp01(Number(valueAt(a, "opacity", t - start, 1)));
       }
     }
+    if (op !== dimOpacity) {
+      dimOpacity = op;
+      dim.style.opacity = op < 1 ? String(1 - op) : "";
+    }
+    const capsOp = project.settings.gradeCaptions && op < 1 ? String(op) : "";
+    if (caps.style.opacity !== capsOp) caps.style.opacity = capsOp;
     const css = refs.join(" ");
     const capsCss = project.settings.gradeCaptions ? css : "";
     if (css !== filterCss) {

@@ -44,10 +44,12 @@ export const clipSounds = (clip) => clip && clip.source === "video" && clip.take
   && !clip.shot.audioDetached && Number(clip.shot.volume ?? 1) > 0;
 
 // [in, out] seconds of the short fades export.py puts at each cut of a clip's own sound.
+// The last shot's transition (clip.ending) fades its sound out with its picture, as long as it lasts.
 export function clipFades(clips, i) {
   const len = clips[i].length;
+  const end = clips[i].ending;
   return [Math.max(0.03, Math.min(i > 0 ? clips[i - 1].transition.duration : 0, len / 2)),
-    Math.max(0.03, Math.min(clips[i].transition.duration, len / 2))];
+    end ? Math.max(0.03, Math.min(end.duration, len)) : Math.max(0.03, Math.min(clips[i].transition.duration, len / 2))];
 }
 
 // The shot's volume and its own fade in / out (seconds of the timeline, as export.py) times the version's volume

@@ -57,6 +57,22 @@ export function withKey(item, t, values) {
   return [...keys, { ...old, ...values, t: at }].sort((a, b) => a.t - b.t);
 }
 
+// A fade's two keys from the clip's own opacity to 0 (or back), `secs` long at its head or tail (a shot's picture,
+// or an adjustment layer over every track). Opacity keys already inside that span give way; their other fields (an
+// adjustment layer's grade) stay.
+export function fadeKeys(item, length, secs, side, plainOpacity = 1) {
+  const d = Math.max(0.04, Math.min(Number(secs) || 0, length));
+  const [a, b] = side === "in" ? [0, d] : [length - d, length];
+  const top = Number(valueAt(item, "opacity", side === "in" ? b : a, plainOpacity));
+  const inside = (k) => k.t >= a - 1e-3 && k.t <= b + 1e-3;
+  const rest = (item.keyframes || [])
+    .map((k) => (inside(k) && "opacity" in k ? Object.fromEntries(Object.entries(k).filter(([f]) => f !== "opacity")) : k))
+    .filter((k) => Object.keys(k).some((f) => f !== "t"));
+  const [va, vb] = side === "in" ? [0, top] : [top, 0];
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return withKey({ keyframes: withKey({ keyframes: rest }, r3(a), { opacity: va }) }, r3(b), { opacity: vb });
+}
+
 // Keyframes with every key of each field in `deltas` (numbers only) moved by that amount, held to the
 // [lo, hi] `limits` give the field.
 export function offsetKeys(item, deltas, limits = {}) {

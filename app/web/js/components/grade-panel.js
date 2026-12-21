@@ -14,7 +14,7 @@ import { clamp, fmtSeconds, round } from "../lib/format.js";
 import { NEUTRAL_WB, WHEELS, defaultGrade, fullGrade, isWheelNeutral, neutralWheel, puckOf, withPuck, wbNeutral } from "../lib/grade.js";
 import { api } from "../lib/api.js";
 import { toast, toastError } from "./toast.js";
-import { hasKeys, valueAt } from "../lib/keyframes.js";
+import { fadeKeys, hasKeys, valueAt } from "../lib/keyframes.js";
 import { watchRefuses } from "../lib/watch.js";
 import { adjustName } from "./tl-adjust.js";
 import { KeyList, keyedPatch, useClipTime } from "./key-panel.js";
@@ -368,6 +368,38 @@ export function GradeEditor({ id, saved, onSave, probe = null }) {
     <//>`;
 }
 
+// 淡入、淡出 of everything under the layer (the main picture and every upper track, captions only when they are
+// graded too): its opacity, black at 0, and two quick fades over its head or tail. Only opacity keys are written, so
+// a grade without keys stays one LUT.
+function AdjustFade({ project, item, len, local, update }) {
+  const [secs, setSecs] = useState(1);
+  const keyed = hasKeys(item, "opacity");
+  const value = Number(valueAt(item, "opacity", local, 1));
+  const fade = (side) => update({ keyframes: fadeKeys(item, len, secs, side, Number(item.opacity ?? 1)) },
+    side === "in" ? "調整圖層開頭淡入" : "調整圖層結尾淡出");
+  const set = (v) => update(keyedPatch(item, local, { opacity: round(v, 3) }), "調整圖層不透明度");
+  const reset = () => update({ opacity: 1, keyframes: (item.keyframes || [])
+    .map((k) => Object.fromEntries(Object.entries(k).filter(([f]) => f !== "opacity")))
+    .filter((k) => Object.keys(k).length > 1) }, "移除調整圖層淡入淡出");
+  const used = keyed || value < 1;
+  return html`<${Field} label="淡入淡出"
+      hint=${`這段時間內的主畫面與上方畫面軌一起淡入、淡出（黑畫面）${project.settings.gradeCaptions
+        ? "，字幕也一起（已開「字幕也套用調色」）" : "；字幕維持原樣，要一起淡出就開「字幕也套用調色」"}`}
+      after=${used && html`<${IconButton} icon="undo" size=${13} title="移除淡入淡出，畫面恢復全亮" onClick=${reset} />`}>
+      <div class="row">
+        <${Button} size="sm" kind="ghost" icon="eye" onClick=${() => fade("in")}
+          title="調整圖層開頭從全黑淡入，底下所有軌道一起">開頭淡入<//>
+        <${Button} size="sm" kind="ghost" icon="eye-off" onClick=${() => fade("out")}
+          title="調整圖層結尾淡出到全黑，底下所有軌道一起">結尾淡出<//>
+        <${NumberInput} class="tf-num" value=${secs} min=${0.1} max=${30} step=${0.1} digits=${1} suffix="秒" onCommit=${setSecs} />
+      </div>
+    <//>
+    <${Field} label="不透明度" hint=${keyed ? "有關鍵幀：拖曳改寫播放頭位置的關鍵幀（沒有就新增一個）" : "0% 全黑；整段固定"}>
+      <${Slider} value=${value} min=${0} max=${1} step=${0.01} format=${(v) => `${Math.round(v * 100)}%`}
+        onCommit=${set} />
+    <//>`;
+}
+
 export function GradePanel({ project, item }) {
   const start = Number(item.start || 0);
   const len = Number(item.length || MIN_LEN);
@@ -420,10 +452,12 @@ export function GradePanel({ project, item }) {
         <span class="note-text">調色有關鍵幀：這裡顯示並改寫播放頭位置的調色。預覽與輸出在關鍵幀之間分段漸變。</span></div>`}
       <${GradeEditor} id=${item.id} saved=${saved} onSave=${save}
         probe=${() => ({ at: clamp(clock.time, start, start + len - 0.01), basis: "graded" })} />
-      <${Toggle} checked=${!!item.hidden} label="停用調整圖層" hint="保留在時間軸上，但預覽與匯出都不套用調色"
+      <${AdjustFade} project=${project} item=${item} len=${len} local=${local} update=${update} />
+      <${Toggle} checked=${!!item.hidden} label="停用調整圖層" hint="保留在時間軸上，但預覽與匯出都不套用調色與淡入淡出"
         onChange=${(hidden) => update({ hidden }, hidden ? "停用調整圖層" : "啟用調整圖層")} />
       <${KeyList} item=${item} start=${start} length=${len} local=${local} update=${update}
-        onAdd=${() => addKeyframe(project, null, { type: "adjust", id: item.id })} />
+        onAdd=${() => addKeyframe(project, null, { type: "adjust", id: item.id })}
+        emptyHint="按「開頭淡入」「結尾淡出」加入淡入淡出；調色的關鍵幀按「在播放頭加入」。" />
       <div class="row">
         <${Button} size="sm" icon="skip-back" onClick=${() => seekShown(start)}>跳到開頭<//>
         <${Button} size="sm" icon="arrow-right" onClick=${() => update({ start: round(clock.time, 3) }, "移動調整圖層")}
