@@ -731,10 +731,11 @@ export function AudioClip({ project, item, ctx, selected }) {
   const width = Math.max(4, len * pps);
   const name = item.name || (media && media.name) || "音訊";
   const cls = ["tl-audio", selected && "is-selected", item.muted && "is-muted", !media && "is-missing", live && "is-dragging",
-    live && live.blocked && "is-blocked", cutId === item.id && "is-cut"].filter(Boolean).join(" ");
+    live && live.blocked && "is-blocked", cutId === item.id && "is-cut", item.color && "has-color"].filter(Boolean).join(" ");
   const fi = Math.min(Number(shown.fadeIn || 0), len / 2) * pps;
   const fo = Math.min(Number(shown.fadeOut || 0), len / 2) * pps;
-  const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "");
+  const style = `left:${cur.start * pps}px;width:${width}px` + (live && live.dy ? `;transform:translateY(${live.dy}px)` : "")
+    + (item.color ? `;--clip-color:${item.color}` : "");
   const ghost = drag && drag.copy ? drag : null;
   return html`<div class=${cls} style=${style} data-sel=${`audio:${item.id}`}
     title=${`${name}\n${fmtSeconds(cur.start, 2)} 開始，長 ${fmtSeconds(len, 2)}\n${clipActions(ctx,

@@ -139,6 +139,19 @@ function colorItems(shot) {
   ];
 }
 
+// Audio clips take the same colours; a multi-selection is coloured together, in one undo step.
+function audioColorItems(group) {
+  const same = group.every((a) => (a.color ?? null) === (group[0].color ?? null));
+  const now = same ? group[0].color ?? null : undefined;
+  return [
+    { divider: true },
+    { header: "標籤顏色" },
+    ...labelColors(getState().settings).map((c) => ({ label: c.label, swatch: c.value, checked: now === c.value,
+      onClick: () => now !== c.value && ops(group.map((a) => ({ op: "audio.update", id: a.id, patch: { color: c.value } })),
+        { label: group.length > 1 ? `${group.length} 段音訊修改標籤顏色` : "修改標籤顏色" }) })),
+  ];
+}
+
 function clipItems(data, sel, cur) {
   const { project } = data();
   const run = (fn) => () => fn(data().project, data().clips, sel);
@@ -185,6 +198,7 @@ function clipItems(data, sel, cur) {
     { label: `漣漪刪除${count}`, icon: "trash", danger: true, hint: keyLabel("edit.rippleDelete"),
       onClick: () => rippleDelete(data().project, sel), disabled: sel.type !== "shot" && !rippleOps(project, sel) },
     ...(sel.type === "shot" ? colorItems(cur.item) : []),
+    ...(sel.type === "audio" ? audioColorItems(group) : []),
   ];
 }
 

@@ -726,6 +726,13 @@
 }
 
 .tl-audio:hover { box-shadow: inset 0 0 0 1px var(--info); }
+/* A colour tag (audio.color) tints the clip and its waveform, so rows of one kind (真人、AI 配音) read at a glance. */
+.tl-audio.has-color {
+  background: linear-gradient(var(--clip-color) 0 3px, color-mix(in srgb, var(--clip-color) 26%, transparent) 3px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clip-color) 70%, transparent);
+}
+.tl-audio.has-color:hover { box-shadow: inset 0 0 0 1px var(--clip-color); }
+.tl-audio.has-color .tl-wave { color: var(--clip-color); }
 .tl-audio.is-selected { box-shadow: inset 0 0 0 2px var(--accent-line); }
 .tl-audio.is-muted { opacity: .5; }
 .tl-audio.is-missing { background: var(--danger-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 50%, transparent); }

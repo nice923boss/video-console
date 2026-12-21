@@ -13,7 +13,7 @@ import { setWatch, watchRefuses } from "../lib/watch.js";
 import { uploadFiles, importFiles } from "../lib/jobs-actions.js";
 import { copyItem, cutItem, pasteItem, copyAttrs, pasteAttrs } from "./tl-clipboard.js";
 import { fmtTime, newId, round, clamp, kindOfName, ACCEPT_AUDIO } from "../lib/format.js";
-import { sequenceDuration, audioLength, audioMedia, audioTrack, VOICE_TRACK, SOURCE_TRACK, CAM_TRACK, musicTracks, mergeTracks } from "../lib/sequence.js";
+import { sequenceDuration, audioLength, audioMedia, audioTrack, VOICE_TRACK, SOURCE_TRACK, musicTracks, mergeTracks } from "../lib/sequence.js";
 import { generateMissing, generateVoices } from "../lib/voice.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
 import { decodeText, TEXT_ENCODINGS, encodingLabel, linesLabel } from "../lib/textfile.js";
@@ -23,6 +23,7 @@ import { openBilingualImport } from "../dialogs/bilingual-import.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { captionRows } from "./tl-captions.js";
 import { packVoiceRows } from "../lib/track-select.js";
+import { rowName, renameRowOp, MAX_ROW_NAME } from "../lib/audio-names.js";
 import { pickTrack, stepTrack } from "./tl-track-pick.js";
 import { copyChapters } from "../lib/chapters.js";
 import { upload } from "../lib/api.js";
@@ -739,16 +740,27 @@ export function Timeline({ project, clips, hotkeys = true }) {
   const audio = project.audio || [];
   const voiceRows = packVoiceRows(project, audio.filter((a) => audioTrack(a) === VOICE_TRACK));
   const music = musicTracks(audio, tracks.musicOrder);
-  // The other cameras' sound (multicam-panel.js 聲音) keeps a row named for it; the rest are numbered in order.
-  const plain = music.filter((m) => m.key !== CAM_TRACK).map((m) => m.key);
-  const trackName = (key) => (key === CAM_TRACK ? "機位聲音" : `音訊 ${plain.indexOf(key) + 1}`);
+  // A typed name (tracks.audioNames, lib/audio-names.js), else the other cameras' sound (multicam-panel.js 聲音)
+  // keeps a row named for it and the rest are numbered in order.
+  const trackName = (key) => rowName(project, key);
+  const voiceName = rowName(project, VOICE_TRACK);
+  // Double-click on an audio row's name, or its right-click 重新命名, names the row; an empty name brings the default back.
+  const renameRow = async (key) => {
+    const now = rowName(project, key);
+    const name = await promptDialog({ title: "重新命名音軌", label: "名稱", value: now, validate: () => "",
+      hint: `最多 ${MAX_ROW_NAME} 字；清空就恢復預設名稱` });
+    if (name == null) return;
+    const op = renameRowOp(project, key, name);
+    if (op) ops([op], { label: name ? `音軌命名「${name.slice(0, MAX_ROW_NAME)}」` : "音軌恢復預設名稱" });
+  };
   // While an upper clip hovers over the picture lane, the shots from the insert point on move back to show the room.
   const laneClips = pipGap ? clips.map((c) => (c.start >= pipGap.at - 1e-6 ? { ...c, start: c.start + pipGap.length } : c)) : clips;
   const total = sequenceDuration(clips);
   const nearAudio = (a) => audioOn(a.id) || inView(win, Number(a.start || 0), audioLength(a, audioMedia(project, a)));
   const lane = (cls, body) => html`<div class=${`tl-lane ${cls}`} style=${`width:${contentW}px`} onPointerDown=${onLaneDown}>${body}</div>`;
-  const label = (icon, text, extra = null) => html`<div class="tl-label">${typeof icon === "string"
-    ? html`<${Icon} name=${icon} size=${14} />` : icon}<span title=${typeof text === "string" ? text : undefined}>${text}</span>${extra}</div>`;
+  const label = (icon, text, extra = null, rename = null) => html`<div class="tl-label">${typeof icon === "string"
+    ? html`<${Icon} name=${icon} size=${14} />` : icon}<span title=${typeof text === "string" ? `${text}${rename && !watch ? "（雙擊重新命名）" : ""}` : undefined}
+      onDblClick=${rename && !watch ? rename : undefined}>${text}</span>${extra}</div>`;
   // Shy rows (lib/shy.js) fold away while the switch is on; marked rows still in sight carry is-shy.
   const row = (key, height, body, { drop: target = null, hidden = false, muted = false } = {}) => isFolded(shy, key) ? null : html`<div key=${key}
     class=${["tl-row", hidden && "is-hidden", muted && "is-muted", target && drop && drop.row === target && "is-drop-target",
@@ -781,8 +793,13 @@ export function Timeline({ project, clips, hotkeys = true }) {
         disabled=${i === 0} onClick=${() => moveLayer(layer, i - 1, "下移一層")}>
         <${Icon} name="chevron-down" size=${12} /></button></div>`;
   };
-  // The row-name right-click (tl-shy.js) of an upper picture track also offers the stacking moves.
+  // The row-name right-click (tl-shy.js) of an upper picture track also offers the stacking moves; an audio row's
+  // offers its name.
+  const audioRowKey = (key) => (key === "voice" ? VOICE_TRACK : key === "source-audio" ? SOURCE_TRACK
+    : music.some((m) => m.key === key) ? key : null);
   const layerMenu = (key) => {
+    const audioKey = audioRowKey(key);
+    if (audioKey) return watch ? null : [{ label: "重新命名音軌…", icon: "pencil", onClick: () => renameRow(audioKey) }];
     const layer = layers.find((l) => l.id === key);
     if (!layer || layers.length < 2) return null;
     const i = layers.indexOf(layer);
@@ -837,8 +854,8 @@ export function Timeline({ project, clips, hotkeys = true }) {
     ...(adjustments.length ? [{ key: "adjust", name: "調整圖層" }] : []),
     ...[...layers].reverse().map((layer) => ({ key: layer.id, name: layerName(layers, layer) })),
     { key: "video", name: "畫面" },
-    ...(hasSourceAudio(clips) ? [{ key: "source-audio", name: "原聲" }] : []),
-    ...(voiceRows.length ? [{ key: "voice", name: "配音" }] : []),
+    ...(hasSourceAudio(clips) ? [{ key: "source-audio", name: rowName(project, SOURCE_TRACK) }] : []),
+    ...(voiceRows.length ? [{ key: "voice", name: voiceName }] : []),
     ...music.map(({ key }) => ({ key, name: trackName(key) })),
   ], layerMenu);
   const { shy } = shyCtl;
@@ -933,15 +950,15 @@ export function Timeline({ project, clips, hotkeys = true }) {
             ${drop && drop.row === "video" && drop.at != null && html`<i class="tl-insert" style=${`left:${drop.at * pps}px`}></i>`}`)}`,
           { drop: "video", hidden: !!tracks.videoHidden, muted: !!tracks.videoMuted })}
         ${hasSourceAudio(clips) && row("source-audio", AUDIO_H, html`
-          ${label(roleBtn(SOURCE_TRACK, "volume"), "原聲", html`${soloBtn(SOURCE_TRACK, "影片原聲")}${muteBtn(!!tracks.videoMuted,
+          ${label(roleBtn(SOURCE_TRACK, "volume"), rowName(project, SOURCE_TRACK), html`${soloBtn(SOURCE_TRACK, "影片原聲")}${muteBtn(!!tracks.videoMuted,
             () => setTrack("videoMuted", tracks.videoMuted ? "取消靜音" : "畫面軌靜音"), "影片原聲")}
-            <${TrackMeter} track=${SOURCE_TRACK} />`)}
+            <${TrackMeter} track=${SOURCE_TRACK} />`, () => renameRow(SOURCE_TRACK))}
           ${lane("tl-lane-audio", html`<${SourceAudioTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} picked=${picked} />`)}`,
           { muted: !!tracks.videoMuted })}
         ${voiceRows.map((items, i) => row(`voice-${i}`, AUDIO_H, html`
-          ${label(roleBtn(VOICE_TRACK, "mic"), voiceRows.length > 1 ? `配音 ${i + 1}` : "配音", html`${soloBtn(VOICE_TRACK, "所有配音")}${muteBtn(!!tracks.voiceMuted,
+          ${label(roleBtn(VOICE_TRACK, "mic"), voiceRows.length > 1 ? `${voiceName} ${i + 1}` : voiceName, html`${soloBtn(VOICE_TRACK, "所有配音")}${muteBtn(!!tracks.voiceMuted,
             () => setTrack("voiceMuted", tracks.voiceMuted ? "取消配音靜音" : "配音全部靜音"), "所有配音")}
-            ${i === 0 && html`<${TrackMeter} track=${VOICE_TRACK} />`}`)}
+            ${i === 0 && html`<${TrackMeter} track=${VOICE_TRACK} />`}`, () => renameRow(VOICE_TRACK))}
           ${lane("tl-lane-audio", items.filter(nearAudio).map((item) => html`<${AudioClip} key=${item.id} project=${project} item=${item} ctx=${ctx}
             selected=${audioOn(item.id)} />`))}`,
           { drop: `audio:${VOICE_TRACK}`, muted: !!tracks.voiceMuted }))}
@@ -953,7 +970,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
               active=${muted} title=${muted ? "取消靜音" : "這條音軌靜音"}
               onClick=${() => ops(items.filter((a) => !!a.muted === muted).map((a) => ({ op: "audio.update", id: a.id, patch: { muted: !muted } })),
                 { label: muted ? "取消靜音" : "音軌靜音" })} />
-              <${TrackMeter} track=${key} />`)}
+              <${TrackMeter} track=${key} />`, () => renameRow(key))}
             ${lane("tl-lane-audio", items.filter(nearAudio).map((item) => html`<${AudioClip} key=${item.id} project=${project} item=${item} ctx=${ctx}
               selected=${audioOn(item.id)} />`))}`,
             { drop: `audio:${key}` });

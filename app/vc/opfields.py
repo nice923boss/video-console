@@ -148,6 +148,24 @@ def _opt_row_keys(v: Any) -> list[str] | None:
     return None if v is None else _row_keys(v)
 
 
+MAX_ROW_NAME = 40
+
+
+def _audio_names(v: Any) -> dict[str, str]:
+    """Names typed for audio rows, by row key (see _row_keys); a row left out shows its numbered default name."""
+    if v is None:  # undo of the first rename
+        return {}
+    if not isinstance(v, dict):
+        raise AppError("音軌名稱格式不正確")
+    names: dict[str, str] = {}
+    for key, name in list(v.items())[:500]:
+        row = key if key in ("voice", "source") else _opt_id(key)
+        text = " ".join(_str(MAX_ROW_NAME * 2)(name).split())[:MAX_ROW_NAME]
+        if row and text:
+            names[row] = text
+    return names
+
+
 MAX_REFS = 10  # reference pictures one job may read (FLUX3-Klein): the shot's ref plus nine extras
 
 
@@ -488,6 +506,7 @@ AUDIO_FIELDS = {
     "comp": clean_comp,  # 壓縮器 after the Logic Compressor (compressor.py)
     "channel": clean_channel,  # the one channel of its file the clip plays, or them all mixed to mono; None: all of them
     "output": _audio_output,  # 輸出聲道: the side of the mix it plays on (left / right / mono); None: stereo as it is
+    "color": _opt_hex,  # 標籤顏色 of the clip on the timeline (settings ui.labelColors); None: the usual blue
 }
 CAPTION_FIELDS = {"start": _float(0, 36000), "end": _float(0, 36000), "text": _str(500), "position": _str(10),
                   "speaker": _opt_id,
@@ -576,7 +595,8 @@ TRACK_FIELDS = {"videoHidden": _bool, "videoMuted": _bool, "captionsHidden": _bo
                 "musicMuted": _bool, "adjustHidden": _bool, "musicOrder": _track_order,
                 "speechRows": _opt_row_keys,  # rows whose every clip is voice; None: the 配音 rows (duck.py)
                 "bgmRows": _row_keys,  # music tracks that dip under voice
-                "personAbove": _opt_id}  # upper track keyed presenters show above (personlayer.py); None: under all
+                "personAbove": _opt_id,  # upper track keyed presenters show above (personlayer.py); None: under all
+                "audioNames": _audio_names}  # names typed for audio rows by row key; a row left out keeps 音訊 n / 配音
 LAYER_FIELDS = {"name": _str(40), "hidden": _bool, "muted": _bool,
                 "cam": _str(20)}  # the camera whose angle this track shows when the picture switches (multicam.py)
 CAPTION_TRACK_FIELDS = {"name": _str(40), "hidden": _bool}

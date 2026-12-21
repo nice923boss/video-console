@@ -10,6 +10,7 @@ import { SHRINK_FIT, canPickScreen, mediaBackdrop, pickScreenColor } from "../li
 import { overlaySpeedPatch, speedOptions } from "../lib/overlay-speed.js";
 import { AUDIO_SPEEDS, MIN_SPEED, MAX_SPEED, audioSpeedPatch } from "../lib/audio-speed.js";
 import { rowRole, roleOp, duckDb, ROLE_LABELS, DUCK_LEVELS } from "../lib/duck.js";
+import { typedRowName, defaultRowName, renameRowOp, MAX_ROW_NAME } from "../lib/audio-names.js";
 import { hasKeys, valueAt } from "../lib/keyframes.js";
 import { withDips } from "../lib/declip.js";
 import { VOICE_STATES, voiceState, voiceClip, voiceEnd, voiceSpan, voiceSpanJob, castMember, generateVoices } from "../lib/voice.js";
@@ -22,6 +23,7 @@ import {
 import { Button, IconButton, Field, DraftText, NumberInput, Slider, Segmented, Toggle, Select, Badge, Section, TextArea, useDraft } from "./ui.js";
 import { Icon } from "./icons.js";
 import { Inspector } from "./inspector.js";
+import { ColorSwatches } from "./insp-content.js";
 import { OverlayTransform } from "./overlay-transform.js";
 import { VoicePanel } from "./voice-panel.js";
 import { VoiceRepair } from "./voice-repair.js";
@@ -149,6 +151,16 @@ function AudioPanel({ project, item }) {
       <${Field} label="名稱">
         <${DraftText} value=${item.name || ""} placeholder=${name} maxlength="120"
           onCommit=${(v) => updateAudio(item.id, { name: v.trim() }, "音軌名稱")} />
+      <//>
+      <${Field} label="標籤顏色" hint="時間軸上的這段音訊會整段染色，方便分辨真人錄音、AI 配音等；在片段上按右鍵也能設定">
+        <${ColorSwatches} value=${item.color ?? null} onChange=${(color) => updateAudio(item.id, { color }, "修改標籤顏色")} />
+      <//>
+      <${Field} label="所在音軌名稱" hint="整條音軌共用，顯示在時間軸左側；清空恢復預設名稱，也可以雙擊時間軸上的軌道名稱修改">
+        <${DraftText} value=${typedRowName(project, row)} placeholder=${defaultRowName(project, row)} maxlength=${MAX_ROW_NAME}
+          onCommit=${(v) => {
+            const op = renameRowOp(project, row, v);
+            if (op) ops([op], { label: v.trim() ? `音軌命名「${v.trim()}」` : "音軌恢復預設名稱" });
+          }} />
       <//>
       <${Field} label="在序列中的開始時間" hint="也可以直接在時間軸上拖曳音軌">
         <${Seconds} value=${start} onCommit=${(v) => updateAudio(item.id, { start: v }, "移動音軌")} />
@@ -711,6 +723,11 @@ function AudioBatchPanel({ project, items, anchor }) {
   return html`<div class="insp-shot">
     <${Head} icon="music" title=${`已選 ${items.length} 段音訊`} sub="在時間軸空白處拖曳框選，Ctrl+點擊逐一加選或取消，Shift+點擊選取同一軌中間的片段" />
     <div class="insp-scroll">
+      <${Field} label="標籤顏色" hint="選取的每一段都設成這個顏色，時間軸上整段染色">
+        <${ColorSwatches} value=${items.every((a) => (a.color ?? null) === (items[0].color ?? null)) ? items[0].color ?? null : undefined}
+          onChange=${(color) => ops(items.map((a) => ({ op: "audio.update", id: a.id, patch: { color } })),
+            { label: `${items.length} 段音訊修改標籤顏色` })} />
+      <//>
       <${Field} label=${differ ? "音量（各段不同）" : "音量"} hint="放開滑鼠後，選取的每一段都設成這個音量；100% 是原始音量，最高 400%；預覽播放最高只到 100%">
         <${Slider} value=${vol(lead)} min=${0} max=${4} step=${0.01} format=${pct}
           onCommit=${(v) => setVolume(round(v, 2), `音量改成 ${pct(v)}`)} />
