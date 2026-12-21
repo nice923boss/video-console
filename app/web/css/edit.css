@@ -184,7 +184,17 @@
 }
 
 /* Each line of a boxed caption gets its own padded box, as libass draws it. */
-.pl-cap-text { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.pl-cap-text,
+.pl-cap-box { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* A boxed caption's boxes sit on a copy of its text under the text itself (one grid cell, the copy first), as
+   libass draws every box on a layer below all the text: a box padded past the line gap leaves the line above it
+   readable. The copy shows only its boxes. */
+.pl-cap.has-box { display: grid; }
+.pl-cap.has-box > .pl-cap-layer { grid-area: 1 / 1; min-width: 0; }
+.pl-cap-box,
+.pl-cap-box * { color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; }
+.pl-cap-box * { background: none !important; }
 
 .pl-cap:hover,
 .pl-cap.is-dragging { outline: 1px dashed color-mix(in srgb, var(--on-media) 60%, transparent); outline-offset: 4px; }

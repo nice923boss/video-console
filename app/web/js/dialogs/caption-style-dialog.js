@@ -8,7 +8,7 @@ import { ops, saveSettings } from "../lib/actions.js";
 import { api } from "../lib/api.js";
 import { newId, round } from "../lib/format.js";
 import {
-  DEFAULT_STYLE, MAX_STYLES, legacySize, styleById, defaultStyleId, resolveStyle, textCss, blockCss, zonePad,
+  DEFAULT_STYLE, MAX_STYLES, legacySize, styleById, defaultStyleId, resolveStyle, textCss, boxCss, blockCss, zonePad,
   anchorOf, editStyleOps, addStyleOps, setDefaultOps, useForAllOps,
 } from "../lib/caption-style.js";
 import { PRESET_STYLES } from "../lib/caption-presets.js";
@@ -104,10 +104,15 @@ function StyleItem({ s, active, isDefault, count, onSelect }) {
   </button></li>`;
 }
 
+// The caption's text, over a box-only copy of it when the style has a box (as the edit preview draws it).
+const capBody = (s, text) => (s.box
+  ? html`<div class="pl-cap-layer"><span class="pl-cap-box" aria-hidden="true" style=${boxCss(s)}>${text}</span></div>
+      <div class="pl-cap-layer"><span class="pl-cap-text" style=${textCss(s)}>${text}</span></div>`
+  : html`<span class="pl-cap-text" style=${textCss(s)}>${text}</span>`);
+
 function Sample({ s, text, row, ratio }) {
   const point = anchorOf(s, null);
-  const cap = html`<div class="pl-cap" style=${blockCss(s, point)}>
-    <span class="pl-cap-text" style=${textCss(s)}>${text}</span></div>`;
+  const cap = html`<div class=${s.box ? "pl-cap has-box" : "pl-cap"} style=${blockCss(s, point)}>${capBody(s, text)}</div>`;
   // Fixed height, so the sample stays in view (sticky) while the sections below it scroll.
   return html`<div class="cs-stage"><div class="cs-sample" style=${`aspect-ratio:${ratio}`} title="預覽；實際效果以匯出畫面為準">
     ${point ? cap : html`<div class=${`pl-cap-zone pos-${row}`} style=${zonePad(row, [s])}>${cap}</div>`}

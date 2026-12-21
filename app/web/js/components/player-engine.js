@@ -7,7 +7,7 @@
 import { fileUrl } from "../lib/format.js";
 import { clipIndexAt, clipSpeed, SOURCE_TRACK, sequenceDuration, overlayHeight, overlayShape, framed, fullFit } from "../lib/sequence.js";
 import { valueAt, steppedAt } from "../lib/keyframes.js";
-import { resolveStyle, anchorOf, textCss, blockCss, zonePad, stackDragged, shownCaptions } from "../lib/caption-style.js";
+import { resolveStyle, anchorOf, textCss, boxCss, blockCss, zonePad, stackDragged, shownCaptions } from "../lib/caption-style.js";
 import { litCount, fillCaption, ktvMarks, fillKtv, paintKtv } from "../lib/karaoke.js";
 import { motionKind, fillTyped, paintMotion } from "../lib/caption-motion.js";
 import { releaseFocus } from "../lib/keys.js";
@@ -508,6 +508,19 @@ export function createEngine(host, hooks = {}) {
     return shiftCache.shifts;
   }
 
+  // A boxed caption's boxes go on a copy of its filled text in the same grid cell, before (under) the text, so
+  // no line's box covers the line above it (boxCss in lib/caption-style.js).
+  function underlayBox(node, text, s) {
+    const back = text.cloneNode(true);
+    back.className = "pl-cap-box";
+    back.style.cssText = boxCss(s);
+    back.setAttribute("aria-hidden", "true");
+    const layer = document.createElement("div");
+    layer.className = "pl-cap-layer";
+    layer.append(back);
+    node.prepend(layer);
+  }
+
   // Each caption in its style: in its top/middle/bottom row, or pinned where it was dragged (lib/caption-style.js),
   // moved off any dragged caption shown before it.
   function drawCaptions(t) {
@@ -530,15 +543,16 @@ export function createEngine(host, hooks = {}) {
       ZONES.forEach((z) => zones[z].replaceChildren());
       caps.querySelectorAll(":scope > .pl-cap").forEach((n) => n.remove());
       for (const look of looks) {
-        const node = el("div", "pl-cap", look.point ? caps : zones[look.row]);
+        const node = el("div", look.s.box ? "pl-cap has-box" : "pl-cap", look.point ? caps : zones[look.row]);
         node.style.cssText = blockCss(look.s, look.point);
-        const text = el("span", "pl-cap-text", node);
+        const text = el("span", "pl-cap-text", look.s.box ? el("div", "pl-cap-layer", node) : node);
         text.style.cssText = textCss(look.s);
         const kind = motionKind(look.s);
         let cells = null;
         if (look.kt) ktvCells.push({ start: look.c.start, cells: fillKtv(text, look.c.text.trim(), look.kt, look.s) });
         else if (kind === "type") cells = fillTyped(text, look.c.text.trim());
         else fillCaption(text, look.c.text.trim(), look.lit, look.s); // lit: CP-13 karaoke
+        if (look.s.box) underlayBox(node, text, look.s);
         if (kind !== "none") moving.push({ node, cells, s: look.s, c: look.c });
         node.addEventListener("pointerdown", (e) => startDrag(e, node, look));
       }

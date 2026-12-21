@@ -5,7 +5,7 @@ import { getState, setState } from "../lib/store.js";
 import { ops } from "../lib/actions.js";
 import { clock } from "../lib/clock.js";
 import { fmtTime } from "../lib/format.js";
-import { textCss, blockCss } from "../lib/caption-style.js";
+import { textCss, boxCss, blockCss } from "../lib/caption-style.js";
 import { TEMPLATES, lookOf, startValues, titleOps } from "../lib/title-templates.js";
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, TextInput, NumberInput } from "../components/ui.js";
@@ -17,6 +17,12 @@ const cx = (...parts) => parts.filter(Boolean).join(" ");
 const Swatch = ({ value, label, onChange }) => html`<label class="route-color cs-color" style=${`--route:${value}`} title=${label}>
   <input type="color" value=${value} onInput=${(e) => onChange(e.currentTarget.value)} /></label>`;
 
+// The caption's text, over a box-only copy of it when the look has a box (as the edit preview draws it).
+const capBody = (s, text) => (s.box
+  ? html`<div class="pl-cap-layer"><span class="pl-cap-box" aria-hidden="true" style=${boxCss(s)}>${text}</span></div>
+      <div class="pl-cap-layer"><span class="pl-cap-text" style=${textCss(s)}>${text}</span></div>`
+  : html`<span class="pl-cap-text" style=${textCss(s)}>${text}</span>`);
+
 function Sample({ tpl, values, ratio }) {
   return html`<div class="cs-stage"><div class="cs-sample" style=${`aspect-ratio:${ratio}`} title="預覽；實際效果以匯出畫面為準">
     ${tpl.parts.map((p) => {
@@ -24,8 +30,8 @@ function Sample({ tpl, values, ratio }) {
       const text = v.text.trim();
       if (!text) return null;
       const look = lookOf(tpl, p, v);
-      return html`<div key=${p.key} class="pl-cap" style=${blockCss(look, { x: look.x, y: look.y })}>
-        <span class="pl-cap-text" style=${textCss(look)}>${text}</span></div>`;
+      return html`<div key=${p.key} class=${look.box ? "pl-cap has-box" : "pl-cap"}
+        style=${blockCss(look, { x: look.x, y: look.y })}>${capBody(look, text)}</div>`;
     })}
   </div></div>`;
 }

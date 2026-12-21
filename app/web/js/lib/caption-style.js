@@ -89,8 +89,8 @@ function emScale(family) {
   return emScales.get(family);
 }
 
-// The inline text span: font, fill, outline, shadow and the box behind each line.
-export function textCss(s) {
+// Font and line spacing, shared by the text span and its box copy so both wrap the same.
+function metricParts(s) {
   const font = String(s.font || DEFAULT_STYLE.font).replace(/["\\;{}<>]/g, "");
   const family = `"${font}","${DEFAULT_STYLE.font}",sans-serif`;
   const parts = [
@@ -101,17 +101,27 @@ export function textCss(s) {
     `font-weight:${s.bold ? 700 : 400}`,
     `font-style:${s.italic ? "italic" : "normal"}`,
     `letter-spacing:${u(s.spacing)}`,
-    `color:${rgba(s.color, s.opacity)}`,
   ];
+  // The box grows around the text without moving it, like libass's opaque box.
+  if (s.box) parts.push(`padding:${u(s.boxPadding)}`, `margin:0 -${u(s.boxPadding)}`);
+  return parts;
+}
+
+// The box behind each line of a boxed caption, drawn as its own copy of the text (class pl-cap-box, its glyphs
+// hidden by edit.css) under the text span: libass draws every box on a layer below all the text, so a box padded
+// past the gap between lines never covers the line above it.
+export function boxCss(s) {
+  return [...metricParts(s), `background:${rgba(s.boxColor, s.boxOpacity)}`].join(";");
+}
+
+// The inline text span: font, fill, outline and shadow (a boxed caption's box comes from boxCss, under it).
+export function textCss(s) {
+  const parts = [...metricParts(s), `color:${rgba(s.color, s.opacity)}`];
   // ASS draws the outline outside the glyph; a centred stroke twice as wide, painted under the fill, matches it.
   if (s.outline && s.outlineWidth > 0) {
     parts.push(`-webkit-text-stroke:${u(s.outlineWidth * 2)} ${s.outlineColor}`, "paint-order:stroke fill");
   }
   if (s.shadow) parts.push(`text-shadow:${shadowCss(s)}`);
-  if (s.box) {
-    // The box grows around the text without moving it, like libass's opaque box.
-    parts.push(`background:${rgba(s.boxColor, s.boxOpacity)}`, `padding:${u(s.boxPadding)}`, `margin:0 -${u(s.boxPadding)}`);
-  }
   return parts.join(";");
 }
 
