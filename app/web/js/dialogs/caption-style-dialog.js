@@ -21,6 +21,9 @@ const NONE = [];
 const SAMPLE_TEXT = "字幕樣式預覽 Caption 123";
 const PRESETS = PRESET_STYLES.map((p) => ({ ...DEFAULT_STYLE, ...p }));
 const ALIGNS = [{ value: "left", label: "靠左" }, { value: "center", label: "置中" }, { value: "right", label: "靠右" }];
+// CP-21: how captions of the style come in and go out (lib/caption-motion.js, vc/captions.py)
+const MOTION_OPTIONS = [{ value: "none", label: "無（直接出現）" }, { value: "fade", label: "淡入淡出" },
+  { value: "rise", label: "上浮淡入" }, { value: "type", label: "逐字浮現" }];
 const cx = (...parts) => parts.filter(Boolean).join(" ");
 
 // ---------------------------------------------------------------- installed fonts (read once per session)
@@ -176,6 +179,16 @@ function Editor({ s, off, edit, fonts, text, row, ratio }) {
           title="改回跟外框同色" disabled=${off} onClick=${() => edit({ highlightOutline: null }, "字幕樣式顏色")} />`}>
         <${ColorInput} value=${s.highlightOutline || s.outlineColor} disabled=${off} title="刷過的字的外框顏色；沒設定時跟外框同色"
           onCommit=${(v) => edit({ highlightOutline: v }, "字幕樣式顏色", "highlightOutline")} /><//>
+    <//>
+    <${Section} title="動態">
+      <${Field} label="進出場" class="cs-span2" hint=${s.motion === "type" && s.highlight ? "開了逐字高亮時改用淡入淡出" : ""}>
+        <${Select} value=${s.motion || "none"} options=${MOTION_OPTIONS} disabled=${off}
+          title="字幕出現與消失的方式；預覽與輸出相同。上浮淡入會把字幕固定在原本的位置，不和同列其他字幕自動錯開"
+          onChange=${(motion) => edit({ motion }, "字幕動態")} /><//>
+      ${num("motionIn", "進場", { min: 0, max: 3, step: 0.05, digits: 2, suffix: "秒", label: "字幕進場時間",
+        hint: s.motion === "type" ? "整句逐字浮現完的時間" : "", disabled: (s.motion || "none") === "none" })}
+      ${num("motionOut", "退場", { min: 0, max: 3, step: 0.05, digits: 2, suffix: "秒", label: "字幕退場時間",
+        disabled: (s.motion || "none") === "none" })}
     <//>
     <${Section} title="位置">
       <${Field} label="對齊" class="cs-span2">

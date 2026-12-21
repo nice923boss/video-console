@@ -530,6 +530,10 @@ CAPTION_STYLE_FIELDS = {
     "highlight": _bool,  # CP-13: each character turns highlightColor as the caption's voice-over says it
     "highlightColor": _hex,
     "highlightOutline": _opt_hex,  # outline of the sung part of a KTV caption; None: the outline colour
+    # CP-21: how the caption comes in and goes out (vc/captions.py MOTIONS), and how long each takes in seconds
+    "motion": _choice("none", "fade", "rise", "type"),
+    "motionIn": _float(0, 3),
+    "motionOut": _float(0, 3),
 }
 # The look captions had before styles existed.
 DEFAULT_CAPTION_STYLE = {
@@ -538,7 +542,7 @@ DEFAULT_CAPTION_STYLE = {
     "shadow": True, "shadowColor": "#000000", "shadowOpacity": 0.4, "shadowDistance": 1.0, "shadowBlur": 0.0,
     "box": False, "boxColor": "#000000", "boxOpacity": 0.6, "boxPadding": 12.0, "align": "center",
     "marginV": 65.0, "marginH": 80.0, "x": None, "y": None, "highlight": False, "highlightColor": "#ffd400",
-    "highlightOutline": None,
+    "highlightOutline": None, "motion": "none", "motionIn": 0.4, "motionOut": 0.3,
 }
 MAX_CAPTION_STYLES = 50
 # The style a new project starts with as its default; mirrors the first PRESET_STYLES entry in

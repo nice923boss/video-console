@@ -12,6 +12,9 @@ export const PRESET_STYLES = [
   { name: "新聞字卡", size: 56, outline: false, shadow: false, box: true, boxColor: "#0b3a75", boxOpacity: 0.9, boxPadding: 16 },
   // KTV lyrics (vc/ktv.py), matched to the owner's reference video: white glyphs 98px high with a black outline,
   // the sung part blue with a white outline; the upper line starts at the left, the lower one ends at the right.
+  // MV lyrics (CP-21): small light text at the lower left that rises in and fades out, readable by its glow.
+  { name: "MV 歌詞（左下動態）", size: 44, bold: false, spacing: 3, outline: false, shadowOpacity: 0.75,
+    shadowDistance: 0, shadowBlur: 4, align: "left", x: 0.06, y: 0.9, motion: "rise", motionIn: 0.6, motionOut: 0.5 },
   { name: "KTV 上行（置左）", size: 148, outlineWidth: 6, shadow: false, highlight: true, highlightColor: "#0509a3",
     highlightOutline: "#ffffff", align: "left", x: 0.077, y: 0.776 },
   { name: "KTV 下行（置右）", size: 148, outlineWidth: 6, shadow: false, highlight: true, highlightColor: "#0509a3",

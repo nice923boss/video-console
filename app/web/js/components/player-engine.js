@@ -9,6 +9,7 @@ import { clipIndexAt, clipSpeed, SOURCE_TRACK, sequenceDuration, overlayHeight, 
 import { valueAt, steppedAt } from "../lib/keyframes.js";
 import { resolveStyle, anchorOf, textCss, blockCss, zonePad, stackDragged, shownCaptions } from "../lib/caption-style.js";
 import { litCount, fillCaption, ktvMarks, fillKtv, paintKtv } from "../lib/karaoke.js";
+import { motionKind, fillTyped, paintMotion } from "../lib/caption-motion.js";
 import { releaseFocus } from "../lib/keys.js";
 import { filterMarkup, isNeutral } from "../lib/grade.js";
 import { chromaMarkup } from "../lib/chroma.js";
@@ -178,6 +179,7 @@ export function createEngine(host, hooks = {}) {
   let scale = 1; // preview resolution: 1, 2 (half) or 4 (quarter)
   let capKey = "";
   let ktvCells = []; // [{start, cells}]: the KTV captions drawn now, repainted every frame (lib/karaoke.js)
+  let moving = []; // [{node, cells, s, c}]: captions with a motion (CP-21), repainted every frame (lib/caption-motion.js)
   let legacy = 52;
   let shiftCache = { project: null, height: 0, shifts: new Map() }; // dragShifts() for this project and size
   let drag = null;
@@ -492,10 +494,11 @@ export function createEngine(host, hooks = {}) {
       return { c, s, point, row: ZONES.includes(c.position) ? c.position : "bottom", kt,
         lit: s.highlight && !kt ? litCount(project, c, t) : null };
     });
-    const key = JSON.stringify(looks.map((k) => [k.c.id, k.row, k.c.text, k.s, k.point, k.lit, k.kt, k.c.start]));
+    const key = JSON.stringify(looks.map((k) => [k.c.id, k.row, k.c.text, k.s, k.point, k.lit, k.kt, k.c.start, k.c.end]));
     if (key !== capKey) {
       capKey = key;
       ktvCells = [];
+      moving = [];
       ZONES.forEach((z) => zones[z].replaceChildren());
       caps.querySelectorAll(":scope > .pl-cap").forEach((n) => n.remove());
       for (const look of looks) {
@@ -503,8 +506,12 @@ export function createEngine(host, hooks = {}) {
         node.style.cssText = blockCss(look.s, look.point);
         const text = el("span", "pl-cap-text", node);
         text.style.cssText = textCss(look.s);
+        const kind = motionKind(look.s);
+        let cells = null;
         if (look.kt) ktvCells.push({ start: look.c.start, cells: fillKtv(text, look.c.text.trim(), look.kt, look.s) });
+        else if (kind === "type") cells = fillTyped(text, look.c.text.trim());
         else fillCaption(text, look.c.text.trim(), look.lit, look.s); // lit: CP-13 karaoke
+        if (kind !== "none") moving.push({ node, cells, s: look.s, c: look.c });
         node.addEventListener("pointerdown", (e) => startDrag(e, node, look));
       }
       ZONES.forEach((z) => {
@@ -512,6 +519,7 @@ export function createEngine(host, hooks = {}) {
       });
     }
     for (const k of ktvCells) paintKtv(k.cells, t - k.start);
+    for (const m of moving) paintMotion(m.node, m.cells, m.s, m.c, t - m.c.start);
   }
 
   // Dragging a caption: it leaves its row, follows the pointer and is dropped at a new anchor. A press

@@ -118,6 +118,71 @@ def _shadow_tags(s: dict) -> str:
     return f"\\1a&HFF&{blur}"
 
 
+
+# ---------------------------------------------------------------- motion (CP-21)
+# How a caption comes in and goes out: "none", "fade" (fades in and out), "rise" (fades in while rising half a font
+# size into place, fades out) or "type" (each character fades in one after another, the line fades out).
+# web/js/lib/caption-motion.js draws the same in the preview.
+MOTIONS = ("none", "fade", "rise", "type")
+TYPE_STEP = 0.3  # seconds one character takes to fade in with "type"
+
+
+def motion_kind(s: dict) -> str:
+    kind = s.get("motion") or "none"
+    if kind not in MOTIONS:
+        return "none"
+    # Per-character fades would fight the highlight's per-character colours, so a highlighted caption fades.
+    return "fade" if kind == "type" and s.get("highlight") else kind
+
+
+def motion_spans(s: dict, duration: float) -> tuple[float, float]:
+    """Seconds the caption takes to come in and to go out, scaled down together to fit a short caption."""
+    if motion_kind(s) == "none":
+        return 0.0, 0.0
+    a, b = max(0.0, float(s.get("motionIn") or 0)), max(0.0, float(s.get("motionOut") or 0))
+    if a + b > duration > 0:
+        k = duration / (a + b)
+        a, b = a * k, b * k
+    return a, b
+
+
+def type_starts(n: int, span: float) -> tuple[list[float], float]:
+    """When each of n characters starts fading in with "type" (seconds after the caption starts), and for how long."""
+    d = min(TYPE_STEP, span)
+    return [(span - d) * i / (n - 1) if n > 1 else 0.0 for i in range(n)], d
+
+
+def rise_distance(s: dict) -> int:
+    return round(float(s["size"]) * 0.5)
+
+
+def _ms(t: float) -> int:
+    return max(0, round(t * 1000))
+
+
+def _row_point(s: dict, row: str, play_x: int) -> tuple[int, int]:
+    r"""The point libass anchors a caption in its row (\an1-9 between the margins), in script pixels."""
+    margin = float(s["marginH"])
+    x = {"left": margin, "right": play_x - margin}.get(s["align"], play_x / 2)
+    y = {"top": float(s["marginV"]), "middle": PLAY_Y / 2}.get(row, PLAY_Y - float(s["marginV"]))
+    return round(x), round(y)
+
+
+def _typed_text(lines: list[str], starts: list[float], d: float, before: str, after: str) -> str:
+    r"""The wrapped lines with every visible character hidden by `before` until its \t turns it into `after`."""
+    out = []
+    i = 0
+    for ch in "\n".join(lines):
+        if ch == "\n":
+            out.append("\\N")
+        elif ch.isspace():
+            out.append(ch)
+        else:
+            t0 = _ms(starts[i])
+            out.append(f"{{{before}\\t({t0},{t0 + _ms(d)},{after})}}{ass_text(ch)}")
+            i += 1
+    return "".join(out)
+
 # Chrome keeps these off the start of a line (closing punctuation) and the end of one (opening brackets).
 _NO_START = set("，。、．,.!?！？;；:：」』）)》〉】]}…%％〜～・")
 _NO_END = set("「『（(《〈【[{")
@@ -225,29 +290,52 @@ def caption_ass(project: dict, captions: list[dict], play_x: int, legacy_size: i
             keys[s["id"]] = f"C{len(keys) + 1}"
             styles += _style_lines(keys[s["id"]], s)
         key = keys[s["id"]]
+        row = cap.get("position") or "bottom"
         if point is None:
-            an = _AN.get(cap.get("position") or "bottom", _AN["bottom"])[s["align"]]
+            an = _AN.get(row, _AN["bottom"])[s["align"]]
             place = f"\\an{an}"
+            xy = None
         else:
             an = _AN["middle"][s["align"]]
-            place = f"\\an{an}\\pos({round(point[0] * play_x)},{round(point[1] * PLAY_Y + shifts[i])})"
+            xy = (round(point[0] * play_x), round(point[1] * PLAY_Y + shifts[i]))
+            place = f"\\an{an}\\pos({xy[0]},{xy[1]})"
+        kind = motion_kind(s)
+        come, go = motion_spans(s, float(cap["end"]) - float(cap["start"]))
+        if kind == "rise" and come > 0:
+            # \move needs a point, so a caption in its row is pinned where libass would put it (CP-21).
+            x, y = xy or _row_point(s, row if row in _AN else "bottom", play_x)
+            place = f"\\an{an}\\move({x},{y + rise_distance(s)},{x},{y},0,{_ms(come)})"
+        fade = f"\\fad({_ms(come)},{_ms(go)})" if kind != "none" and (come or go) else ""
+        # "type" fades the box in as a whole; the shadow and the text appear character by character.
+        line_fade = f"\\fad(0,{_ms(go)})" if kind == "type" and go else ("" if kind == "type" else fade)
         times = f"{ass_time(float(cap['start']))},{ass_time(float(cap['end']))}"
         text = ass_text("\n".join(lines))
+        typed = kind == "type" and come > 0
+        if typed:
+            starts, step = type_starts(sum(1 for ch in "".join(lines) if not ch.isspace()), come)
         if s["box"]:
-            events.append(f"Dialogue: 1,{times},{key}B,,0,0,0,,{{{place}}}{text}")
+            events.append(f"Dialogue: 1,{times},{key}B,,0,0,0,,{{{place}{fade}}}{text}")
         if s["shadow"]:
-            events.append(f"Dialogue: 2,{times},{key}S,,0,0,0,,{{{place}{_shadow_tags(s)}}}{text}")
+            shadow_text = text
+            if typed:
+                sa = _colour(s["shadowColor"], s["shadowOpacity"])[2:4]
+                n = 4 if s["shadowDistance"] > 0 else 3  # the cast shadow, or the glow drawn as the outline
+                shadow_text = _typed_text(lines, starts, step, f"\\{n}a&HFF&", f"\\{n}a&H{sa}&")
+            events.append(f"Dialogue: 2,{times},{key}S,,0,0,0,,{{{place}{line_fade}{_shadow_tags(s)}}}{shadow_text}")
         kt = ktv.marks(cap) if s.get("highlight") else None
         if s.get("highlight") and kt is None:  # CP-13: lit as the voice-over says each character
             lit = _fill_tags(1, s["highlightColor"], s["opacity"]) + _fill_tags(2, s["color"], s["opacity"])
             text = karaoke.karaoke_text(project, cap, lines, lit) or text
-        events.append(f"Dialogue: 3,{times},{key}T,,0,0,0,,{{{place}}}{text}")
+        if typed:
+            fa = _colour(s["color"], s["opacity"])[2:4]
+            text = _typed_text(lines, starts, step, "\\1a&HFF&\\3a&HFF&", f"\\1a&H{fa}&\\3a&H00&")
+        events.append(f"Dialogue: 3,{times},{key}T,,0,0,0,,{{{place}{line_fade}}}{text}")
         if kt is not None:
             width = laid[i][4]
             lefts = [_line_left(s, point, width(line), play_x) for line in lines]
             pad = (float(s["outlineWidth"]) if s["outline"] else 0.0) + 2
             alpha = _colour(s["color"], s["opacity"])[2:4]  # the see-through lines end, the line shows
-            events += ktv.overlay_events(cap, kt, lines, lefts, width, pad, place, times, f"{key}K",
+            events += ktv.overlay_events(cap, kt, lines, lefts, width, pad, place + fade, times, f"{key}K",
                                          f"\\1a&H{alpha}&\\3a&H00&")
     return styles, events
 
