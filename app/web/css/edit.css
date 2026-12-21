@@ -1171,6 +1171,13 @@
 .tool-head > svg.icon { color: var(--accent-text); }
 .tool-head > b { font-size: calc(13px * var(--text-scale)); }
 .tool-head > span { grid-column: 2; color: var(--muted); font-size: calc(12px * var(--text-scale)); line-height: 1.45; }
+/* Camera-move numbers (custom frames, handheld): the boxes share one line so x, y, zoom read as one framing. */
+.kb-frames { display: flex; flex-direction: column; gap: 8px; }
+.kb-frames .row { flex-wrap: nowrap; gap: 6px; }
+.kb-frames .row > * { flex: 1 1 0; min-width: 0; }
+.kb-frames .num-input { padding-left: 8px; }
+.kb-frames .num:has(.num-suffix) .num-input { padding-right: 20px; }
+.kb-frames .num-suffix { right: 7px; }
 
 .gen-dock {
   position: sticky;

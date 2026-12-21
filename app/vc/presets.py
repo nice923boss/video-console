@@ -73,7 +73,7 @@ CAMERA_MOVES: list[dict[str, str]] = [
     {"id": "follow", "label": "跟拍", "text": "鏡頭跟隨主體移動", "en": "tracking shot following the subject",
      "kenburns": "pan_right"},
     {"id": "handheld", "label": "手持", "text": "手持鏡頭，輕微晃動", "en": "handheld camera, subtle shake",
-     "kenburns": "zoom_in"},
+     "kenburns": "handheld"},
     {"id": "crane_up", "label": "升起", "text": "鏡頭緩慢升起", "en": "crane shot rising up", "kenburns": "pan_up"},
     {"id": "aerial", "label": "空拍", "text": "空拍俯瞰，緩慢前進", "en": "aerial drone shot, slowly flying forward",
      "kenburns": "zoom_in"},

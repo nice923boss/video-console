@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shutil
+import zlib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -14,7 +15,8 @@ from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
 from .jobs import JobControl
-from .media import ALPHA_DECODERS, KENBURNS, KENBURNS_FRAME_DEFAULTS, KENBURNS_LABELS, Media, clean_stab
+from .media import (ALPHA_DECODERS, HANDHELD_FRAME_DEFAULT, HANDHELD_NUMBERS, KENBURNS, KENBURNS_FRAME_DEFAULTS,
+                    KENBURNS_LABELS, Media, clean_stab)
 from .opfields import AUDIO_FIELDS, new_overlay, valid_id
 from .package import build_package
 from .review_pack import folder_name, music_clips, write_pack
@@ -33,18 +35,33 @@ UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
 
 
-def kenburns_frame(value: Any, default: dict) -> dict:
-    """A custom Ken Burns framing {"x", "y", "zoom"}: x, y the view's centre as a share of the picture (0..1), zoom
+def kenburns_frame(value: Any, default: dict, what: str = "自訂運鏡的起點、終點") -> dict:
+    """A Ken Burns framing {"x", "y", "zoom"}: x, y the view's centre as a share of the picture (0..1), zoom
     1..8 (1 is the whole picture). Missing keys take default's; anything that is not an object is a 400."""
     if value is None:
         return dict(default)
     if not isinstance(value, dict):
-        raise AppError("自訂運鏡的起點、終點要是 {x, y, zoom}")
+        raise AppError(f"{what}要是 {{x, y, zoom}}")
     return {
         "x": round(clamp(number(value.get("x"), default["x"]), 0.0, 1.0), 4),
         "y": round(clamp(number(value.get("y"), default["y"]), 0.0, 1.0), 4),
         "zoom": round(clamp(number(value.get("zoom"), default["zoom"]), 1.0, 8.0), 4),
     }
+
+
+HANDHELD_KEYS = ("frame", *HANDHELD_NUMBERS)
+
+
+def handheld_payload(payload: dict, shot_id: str) -> dict:
+    """A handheld move's framing (the shot size it holds) and shake numbers, clamped into HANDHELD_NUMBERS' ranges.
+    The seed left out is drawn from the shot id, so shots made in one go do not sway alike."""
+    out: dict[str, Any] = {"frame": kenburns_frame(payload.get("frame"), HANDHELD_FRAME_DEFAULT, "模擬手持的景別")}
+    for key, (default, low, high) in HANDHELD_NUMBERS.items():
+        if key == "seed":
+            default = zlib.crc32(shot_id.encode("utf-8")) % (int(high) + 1)
+        value = clamp(number(payload.get(key), default), low, high)
+        out[key] = int(round(value)) if key == "seed" else round(value, 4)
+    return out
 
 
 def number(value: Any, default: float) -> float:
@@ -105,12 +122,14 @@ class LocalJobs:
         if item.get("kind") != "image":
             raise AppError("運鏡動畫需要圖片")
         preset = str(payload.get("preset") or "zoom_in")
-        if preset not in KENBURNS and preset != "custom":
+        if preset not in KENBURNS and preset not in ("custom", "handheld"):
             raise AppError(f"不支援的運鏡方式：{preset}")
-        frames = {}
+        frames: dict[str, Any] = {}
         if preset == "custom":
             frames = {"from": kenburns_frame(payload.get("from"), KENBURNS_FRAME_DEFAULTS[0]),
                       "to": kenburns_frame(payload.get("to"), KENBURNS_FRAME_DEFAULTS[1])}
+        elif preset == "handheld":
+            frames = handheld_payload(payload, shot["id"])
         settings = project["settings"]
         return {
             "title": f"運鏡動畫：{shot_label(index, shot)}",
@@ -139,14 +158,16 @@ class LocalJobs:
         media.require()
         out = work / "kenburns.mp4"
         frames = (p["from"], p["to"]) if p["preset"] == "custom" else None
+        hand = {k: p[k] for k in HANDHELD_KEYS} if p["preset"] == "handheld" else None
         media.kenburns(src, out, p["width"], p["height"], p["fps"], p["duration"], p["preset"],
                        cancelled=ctl.cancelled,
-                       on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "產生運鏡動畫"), frames=frames)
+                       on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "產生運鏡動畫"), frames=frames,
+                       handheld=hand)
         ctl.check()
         tid = new_id("t")
         staged = stage_file(media, pdir, out, TAKE_DIR, tid, cancelled=ctl.cancelled, on_progress=ctl.progress)
         label = KENBURNS_LABELS.get(p["preset"], p["preset"])
-        moved = {"from": p["from"], "to": p["to"]} if frames else {}
+        moved = {"from": p["from"], "to": p["to"]} if frames else hand or {}
         take = new_take(
             ctl.shot_id, staged, take_id=tid, job_id=ctl.id, parent=item["id"], label=label,
             source={"backend": "local", "tool": "kenburns", "preset": p["preset"], "presetName": label, **moved},

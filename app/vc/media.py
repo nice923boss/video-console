@@ -9,6 +9,7 @@ import collections
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import struct
@@ -87,6 +88,7 @@ KENBURNS_LABELS = {
     "zoom_in_left": "推近並偏左",
     "zoom_in_right": "推近並偏右",
     "static": "靜止",
+    "handheld": "模擬手持",
     "custom": "自訂起訖框",
 }
 # Where a custom move starts and ends when the job leaves a side out: the whole picture, then a gentle push in.
@@ -105,6 +107,88 @@ def kenburns_custom(start: dict, end: dict) -> tuple[str, str, str]:
         return f"max(0,min({size}-{size}/zoom,({c0:.5f}+({c1 - c0:.5f})*{{e}})*{size}-{size}/zoom/2))"
 
     return z, axis("x", "iw"), axis("y", "ih")
+
+
+# Handheld: the still is held at one framing (a shot size) while the view drifts and turns a little, as a camera in
+# someone's hands does. Numbers are (default, low, high).
+HANDHELD_NUMBERS: dict[str, tuple[float, float, float]] = {
+    "amount": (1.0, 0.0, 5.0),    # how far the view sways, in percent of the frame's width (1 is 19 px at 1080p)
+    "speed": (1.0, 0.1, 4.0),     # 1 is a calm hand: the slowest sway takes about five seconds there and back
+    "rotation": (0.3, 0.0, 3.0),  # the most the view turns either way, in degrees
+    "seed": (1, 0, 9999),         # which sway: two shots with different seeds never move alike
+}
+HANDHELD_FRAME_DEFAULT = {"x": 0.5, "y": 0.5, "zoom": 1.0}
+HANDHELD_Y_SHARE = 0.6  # the up-and-down sway is this share of the side-to-side one, as a held camera's is
+# Each wobble is a sum of sines at unrelated frequencies (Hz at speed 1) and weights that add up to 1, so it stays
+# within -1..1 and never visibly repeats.
+HANDHELD_WAVES = {"x": ((0.21, 0.6), (0.47, 0.28), (1.13, 0.12)),
+                  "y": ((0.17, 0.6), (0.53, 0.28), (1.31, 0.12)),
+                  "r": ((0.13, 0.7), (0.37, 0.3))}
+
+
+def handheld_wobble(axis: str, seed: int, speed: float) -> str:
+    """An expression of {t} (seconds) in -1..1: the axis's sines with phases and a few percent of frequency drawn
+    from seed."""
+    rng = random.Random(f"{seed}:{axis}")
+    parts = []
+    for freq, weight in HANDHELD_WAVES[axis]:
+        f = freq * speed * rng.uniform(0.92, 1.08)
+        parts.append(f"{weight:.4f}*sin({2 * math.pi * f:.6f}*{{t}}+{rng.uniform(0, 2 * math.pi):.5f})")
+    return "+".join(parts)
+
+
+def handheld_plan(frame: dict, shake: dict, width: int, height: int) -> dict:
+    """Where a handheld view sits. `zoom` is the framing's, raised when needed so the turned, swaying view never
+    reaches past the picture's edge (no black corners); the centre is pulled in from an edge for the same reason.
+    `x`, `y` are the centre and `sx`, `sy` the most it sways, as shares of the picture; `r` the most it turns
+    (radians)."""
+    a = shake["amount"] / 100
+    r = math.radians(shake["rotation"])
+    ky = HANDHELD_Y_SHARE * width / height  # vertical sway as a share of the view's height, per unit of a
+    # the turned view's reach either way, as a share of the picture at zoom 1
+    ex = math.cos(r) + height / width * math.sin(r)
+    ey = math.cos(r) + width / height * math.sin(r)
+    need = max(ex + 2 * a, ey + 2 * a * ky)
+    zoom = max(frame["zoom"], need + 0.002 if need > 1 else 1.0)
+    sx, sy = a / zoom, a * ky / zoom
+
+    def centre(c: float, reach: float, sway: float) -> float:
+        return min(max(c, reach / (2 * zoom) + sway), 1 - reach / (2 * zoom) - sway)
+
+    return {"zoom": zoom, "x": centre(frame["x"], ex, sx), "y": centre(frame["y"], ey, sy), "sx": sx, "sy": sy,
+            "r": r}
+
+
+def handheld_shake(values: dict | None) -> dict:
+    """The handheld numbers with defaults for what values leaves out (the job validates the ranges)."""
+    values = values or {}
+    return {k: values[k] if values.get(k) is not None else default
+            for k, (default, _low, _high) in HANDHELD_NUMBERS.items()}
+
+
+def handheld_corners(handheld: dict, width: int, height: int, fps: int) -> list[str]:
+    """perspective x0, y0 .. x3, y3 (sense=source) for a handheld move: the corners of the turned, swaying view on
+    the picture (W x H, the filter's input), top left, top right, bottom left, bottom right. perspective samples
+    between pixels, so a sway slower than a pixel a frame still moves smoothly (zoompan only steps whole pixels).
+    handheld is {"frame": {x, y, zoom}, "amount", "speed", "rotation", "seed"}; the view keeps one size."""
+    frame = handheld.get("frame") or HANDHELD_FRAME_DEFAULT
+    shake = handheld_shake(handheld)
+    hp = handheld_plan(frame, shake, width, height)
+    seed, speed = int(shake["seed"]), shake["speed"]
+    t = f"(in/{fps})"
+    cx = f"(({hp['x']:.6f}+{hp['sx']:.7f}*({handheld_wobble('x', seed, speed)}))*W)".replace("{t}", t)
+    cy = f"(({hp['y']:.6f}+{hp['sy']:.7f}*({handheld_wobble('y', seed, speed)}))*H)".replace("{t}", t)
+    hw, hh = f"(W/{2 * hp['zoom']:.6f})", f"(H/{2 * hp['zoom']:.6f})"
+    if hp["r"] > 0:
+        a = f"({hp['r']:.7f}*({handheld_wobble('r', seed, speed)}))".replace("{t}", t)
+        cos, sin = f"cos{a}", f"sin{a}"
+    else:
+        cos, sin = "1", "0"
+    out = []
+    for u, v in (("-", "-"), ("+", "-"), ("-", "+"), ("+", "+")):
+        out.append(f"{cx}{u}{hw}*{cos}-({v}{hh})*{sin}")
+        out.append(f"{cy}{u}{hw}*{sin}{v}{hh}*{cos}")
+    return out
 
 
 # Stabilize (libvidstab) settings a stabilized copy is rendered with; they are stored on the copy as
@@ -737,23 +821,40 @@ class Media:
         cancelled: Callable[[], bool] | None = None,
         on_progress: Callable[[float], None] | None = None,
         frames: tuple[dict, dict] | None = None,
+        handheld: dict | None = None,
     ) -> None:
         """Animate a still with a slow zoom/pan (local camera move, no AI model needed). preset "custom" moves from
-        frames[0] to frames[1] (kenburns_custom framings; KENBURNS_FRAME_DEFAULTS when None)."""
-        if preset == "custom":
-            z, x, y = kenburns_custom(*(frames or KENBURNS_FRAME_DEFAULTS))
-        else:
-            z, x, y = KENBURNS.get(preset, KENBURNS["zoom_in"])
+        frames[0] to frames[1] (kenburns_custom framings; KENBURNS_FRAME_DEFAULTS when None); "handheld" holds
+        handheld["frame"] and sways by handheld's HANDHELD_NUMBERS (handheld_corners)."""
         count = max(2, round(duration * fps))
-        n1 = count - 1
-        ease = f"(on/{n1})*(on/{n1})*(3-2*(on/{n1}))"
-        z, x, y = (part.replace("{e}", ease) for part in (z, x, y))
-        sw, sh = width * 3, height * 3
-        vf = (
-            f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},"
-            f"zoompan=z='{z}':x='{x}':y='{y}':d={count}:s={width}x{height}:fps={fps},{TO_709}"
-        )
-        args = ["-i", str(src), "-vf", vf, "-frames:v", str(count), "-an",
+        if preset == "handheld":
+            # the picture at twice the output, repeated, then the view cut out of it between pixels and brought down
+            sw, sh = width * 2, height * 2
+            corners = handheld_corners(handheld or {}, sw, sh, fps)
+            names = ("x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3")
+            persp = ":".join(f"{k}='{v}'" for k, v in zip(names, corners))
+            vf = (
+                f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},"
+                f"loop=loop={count - 1}:size=1,setpts=N/({fps}*TB),"
+                f"perspective={persp}:interpolation=cubic:eval=frame,"
+                f"scale={width}:{height}:flags=lanczos,{TO_709}"
+            )
+            inputs = ["-framerate", str(fps), "-i", str(src)]
+        else:
+            if preset == "custom":
+                z, x, y = kenburns_custom(*(frames or KENBURNS_FRAME_DEFAULTS))
+            else:
+                z, x, y = KENBURNS.get(preset, KENBURNS["zoom_in"])
+            n1 = count - 1
+            ease = f"(on/{n1})*(on/{n1})*(3-2*(on/{n1}))"
+            z, x, y = (part.replace("{e}", ease) for part in (z, x, y))
+            sw, sh = width * 3, height * 3
+            vf = (
+                f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},"
+                f"zoompan=z='{z}':x='{x}':y='{y}':d={count}:s={width}x{height}:fps={fps},{TO_709}"
+            )
+            inputs = ["-i", str(src)]
+        args = [*inputs, "-vf", vf, "-frames:v", str(count), "-r", str(fps), "-an",
                 *self.encoder_args("libx264", "high"), *TAGS_709, "-movflags", "+faststart", str(dst)]
         self.run_progress(args, count / fps, on_progress, cancelled, timeout=1800)
 

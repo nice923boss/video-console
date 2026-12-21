@@ -387,7 +387,7 @@ const KB_ENDS = [["from", "起點"], ["to", "終點"]];
 function KenBurnsFrames({ frames, onChange }) {
   const set = (end, key, v) => onChange({ ...frames, [end]: { ...frames[end], [key]: v } });
   return html`<div class="kb-frames">
-    ${KB_ENDS.map(([end, label]) => html`<${Field} key=${end} label=${label} inline
+    ${KB_ENDS.map(([end, label]) => html`<${Field} key=${end} label=${label}
         hint=${end === "to" ? "三格依序是畫面中心的水平、垂直位置（0 到 1，0.5 是正中央）與縮放（1 是整張圖）" : null}>
       <div class="row">
         <${NumberInput} value=${frames[end].x} min=${0} max=${1} step=${0.05} digits=${3} title="中心點水平位置（0 左、1 右）"
@@ -401,6 +401,39 @@ function KenBurnsFrames({ frames, onChange }) {
   </div>`;
 }
 
+// A handheld move holds one framing (the shot size) and sways; the backend's HANDHELD_FRAME_DEFAULT and
+// HANDHELD_NUMBERS (amount is a percent of the frame's width, rotation degrees; a blank seed follows the shot).
+const KB_HANDHELD = { frame: { x: 0.5, y: 0.5, zoom: 1.15 }, amount: 1, speed: 1, rotation: 0.3, seed: null };
+
+function HandheldFields({ hand, onChange }) {
+  const set = (key, v) => onChange({ ...hand, [key]: v });
+  const setFrame = (key, v) => set("frame", { ...hand.frame, [key]: v });
+  return html`<div class="kb-frames">
+    <${Field} label="景別" hint="畫面中心的水平、垂直位置（0 到 1，0.5 是正中央）與縮放（1 是整張圖）；晃動需要的邊界會自動放大補上">
+      <div class="row">
+        <${NumberInput} value=${hand.frame.x} min=${0} max=${1} step=${0.05} digits=${3} title="中心點水平位置（0 左、1 右）"
+          onCommit=${(v) => setFrame("x", v)} />
+        <${NumberInput} value=${hand.frame.y} min=${0} max=${1} step=${0.05} digits=${3} title="中心點垂直位置（0 上、1 下）"
+          onCommit=${(v) => setFrame("y", v)} />
+        <${NumberInput} value=${hand.frame.zoom} min=${1} max=${8} step=${0.1} digits=${2} suffix="×" title="縮放（1 是整張圖）"
+          onCommit=${(v) => setFrame("zoom", v)} />
+      </div>
+    <//>
+    <${Field} label="晃動" hint="幅度是畫面寬度的百分比（1 約 19 像素）、速度 1 是穩定的手（最慢的一次來回約 5 秒）、旋轉是最多偏幾度；種子空白時依鏡頭決定，不同鏡頭晃法不同">
+      <div class="row">
+        <${NumberInput} value=${hand.amount} min=${0} max=${5} step=${0.1} digits=${2} suffix="%" title="晃動幅度（畫面寬度的百分比，0 不晃）"
+          onCommit=${(v) => set("amount", v)} />
+        <${NumberInput} value=${hand.speed} min=${0.1} max=${4} step=${0.1} digits=${2} suffix="×" title="晃動速度（1 是穩定的手）"
+          onCommit=${(v) => set("speed", v)} />
+        <${NumberInput} value=${hand.rotation} min=${0} max=${3} step=${0.1} digits=${2} suffix="°" title="最多旋轉幾度（0 不轉）"
+          onCommit=${(v) => set("rotation", v)} />
+        <${NumberInput} value=${hand.seed} min=${0} max=${9999} step=${1} digits=${0} nullable placeholder="自動" title="種子（空白時依鏡頭決定）"
+          onCommit=${(v) => set("seed", v)} />
+      </div>
+    <//>
+  </div>`;
+}
+
 // The short side a video needs to be below for Video2X to have anything to do (video2x.SHORT_SIDE).
 const FULL_HD = 1080;
 
@@ -410,6 +443,7 @@ function ToolsSection({ project, shot, index, img, vid }) {
   const defaultUp = useStore((s) => (s.settings && s.settings.comfy && s.settings.comfy.upscaleWorkflow) || "upscale-ultrasharp");
   const [kb, setKb] = useState(() => kenburnsFor(shot, presets));
   const [kbFrames, setKbFrames] = useState(KB_FRAMES);
+  const [kbHand, setKbHand] = useState(KB_HANDHELD);
   const [upWid, setUpWid] = useState(defaultUp);
   const [upParams, setUpParams] = useState({});
   const isLast = index + 1 >= project.shots.length;
@@ -427,9 +461,10 @@ function ToolsSection({ project, shot, index, img, vid }) {
         <${Select} class="grow" value=${kb} options=${(presets.kenburns || NONE).map((k) => ({ value: k.id, label: k.label }))} onChange=${setKb} />
         <${Button} icon="play" disabled=${!img} title=${noImage || "用 ffmpeg 製作運鏡影片"}
           onClick=${() => generate("kenburns", [shot.id], { payload: { preset: kb, duration: shot.duration,
-            ...(kb === "custom" ? kbFrames : {}) } })}>製作<//>
+            ...(kb === "custom" ? kbFrames : kb === "handheld" ? kbHand : {}) } })}>製作<//>
       </div>
       ${kb === "custom" && html`<${KenBurnsFrames} frames=${kbFrames} onChange=${setKbFrames} />`}
+      ${kb === "handheld" && html`<${HandheldFields} hand=${kbHand} onChange=${setKbHand} />`}
     </div>
     <div class="tool">
       <div class="tool-head"><${Icon} name="zoom-in" size=${15} /><b>放大</b><span>用 ComfyUI 把鏡頭圖片放大，結果存成新版本</span></div>
