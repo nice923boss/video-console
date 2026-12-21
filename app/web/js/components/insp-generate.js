@@ -379,6 +379,28 @@ const UPSCALE_OPTIONS = [
   { value: "realesrgan", label: "細節 Real-ESRGAN", title: "5 秒片段約 5 到 6 分鐘，保留較多細節" },
 ];
 
+// A custom camera move starts and ends on a framing: the view's centre as a share of the picture and how far in
+// (1 is the whole picture); the backend's KENBURNS_FRAME_DEFAULTS.
+const KB_FRAMES = { from: { x: 0.5, y: 0.5, zoom: 1 }, to: { x: 0.5, y: 0.5, zoom: 1.18 } };
+const KB_ENDS = [["from", "起點"], ["to", "終點"]];
+
+function KenBurnsFrames({ frames, onChange }) {
+  const set = (end, key, v) => onChange({ ...frames, [end]: { ...frames[end], [key]: v } });
+  return html`<div class="kb-frames">
+    ${KB_ENDS.map(([end, label]) => html`<${Field} key=${end} label=${label} inline
+        hint=${end === "to" ? "三格依序是畫面中心的水平、垂直位置（0 到 1，0.5 是正中央）與縮放（1 是整張圖）" : null}>
+      <div class="row">
+        <${NumberInput} value=${frames[end].x} min=${0} max=${1} step=${0.05} digits=${3} title="中心點水平位置（0 左、1 右）"
+          onCommit=${(v) => set(end, "x", v)} />
+        <${NumberInput} value=${frames[end].y} min=${0} max=${1} step=${0.05} digits=${3} title="中心點垂直位置（0 上、1 下）"
+          onCommit=${(v) => set(end, "y", v)} />
+        <${NumberInput} value=${frames[end].zoom} min=${1} max=${8} step=${0.1} digits=${2} suffix="×" title="縮放（1 是整張圖）"
+          onCommit=${(v) => set(end, "zoom", v)} />
+      </div>
+    <//>`)}
+  </div>`;
+}
+
 // The short side a video needs to be below for Video2X to have anything to do (video2x.SHORT_SIDE).
 const FULL_HD = 1080;
 
@@ -387,6 +409,7 @@ function ToolsSection({ project, shot, index, img, vid }) {
   const workflows = useStore((s) => s.workflows || NONE);
   const defaultUp = useStore((s) => (s.settings && s.settings.comfy && s.settings.comfy.upscaleWorkflow) || "upscale-ultrasharp");
   const [kb, setKb] = useState(() => kenburnsFor(shot, presets));
+  const [kbFrames, setKbFrames] = useState(KB_FRAMES);
   const [upWid, setUpWid] = useState(defaultUp);
   const [upParams, setUpParams] = useState({});
   const isLast = index + 1 >= project.shots.length;
@@ -403,8 +426,10 @@ function ToolsSection({ project, shot, index, img, vid }) {
       <div class="row">
         <${Select} class="grow" value=${kb} options=${(presets.kenburns || NONE).map((k) => ({ value: k.id, label: k.label }))} onChange=${setKb} />
         <${Button} icon="play" disabled=${!img} title=${noImage || "用 ffmpeg 製作運鏡影片"}
-          onClick=${() => generate("kenburns", [shot.id], { payload: { preset: kb, duration: shot.duration } })}>製作<//>
+          onClick=${() => generate("kenburns", [shot.id], { payload: { preset: kb, duration: shot.duration,
+            ...(kb === "custom" ? kbFrames : {}) } })}>製作<//>
       </div>
+      ${kb === "custom" && html`<${KenBurnsFrames} frames=${kbFrames} onChange=${setKbFrames} />`}
     </div>
     <div class="tool">
       <div class="tool-head"><${Icon} name="zoom-in" size=${15} /><b>放大</b><span>用 ComfyUI 把鏡頭圖片放大，結果存成新版本</span></div>

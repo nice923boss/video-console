@@ -87,7 +87,24 @@ KENBURNS_LABELS = {
     "zoom_in_left": "推近並偏左",
     "zoom_in_right": "推近並偏右",
     "static": "靜止",
+    "custom": "自訂起訖框",
 }
+# Where a custom move starts and ends when the job leaves a side out: the whole picture, then a gentle push in.
+KENBURNS_FRAME_DEFAULTS = ({"x": 0.5, "y": 0.5, "zoom": 1.0}, {"x": 0.5, "y": 0.5, "zoom": 1.18})
+
+
+def kenburns_custom(start: dict, end: dict) -> tuple[str, str, str]:
+    """zoompan zoom, x, y for a move from one framing to another. A framing is {"x", "y", "zoom"}: the centre of the
+    view as a share of the picture's width and height, and how far in (1 is the whole picture). The view is kept
+    inside the picture, so a centre near an edge stops where the edge does."""
+    z0, z1 = start["zoom"], end["zoom"]
+    z = f"{z0:.5f}+({z1 - z0:.5f})*{{e}}"
+
+    def axis(a: str, size: str) -> str:
+        c0, c1 = start[a], end[a]
+        return f"max(0,min({size}-{size}/zoom,({c0:.5f}+({c1 - c0:.5f})*{{e}})*{size}-{size}/zoom/2))"
+
+    return z, axis("x", "iw"), axis("y", "ih")
 
 
 # Stabilize (libvidstab) settings a stabilized copy is rendered with; they are stored on the copy as
@@ -719,21 +736,26 @@ class Media:
         preset: str,
         cancelled: Callable[[], bool] | None = None,
         on_progress: Callable[[float], None] | None = None,
+        frames: tuple[dict, dict] | None = None,
     ) -> None:
-        """Animate a still with a slow zoom/pan (local camera move, no AI model needed)."""
-        z, x, y = KENBURNS.get(preset, KENBURNS["zoom_in"])
-        frames = max(2, round(duration * fps))
-        n1 = frames - 1
+        """Animate a still with a slow zoom/pan (local camera move, no AI model needed). preset "custom" moves from
+        frames[0] to frames[1] (kenburns_custom framings; KENBURNS_FRAME_DEFAULTS when None)."""
+        if preset == "custom":
+            z, x, y = kenburns_custom(*(frames or KENBURNS_FRAME_DEFAULTS))
+        else:
+            z, x, y = KENBURNS.get(preset, KENBURNS["zoom_in"])
+        count = max(2, round(duration * fps))
+        n1 = count - 1
         ease = f"(on/{n1})*(on/{n1})*(3-2*(on/{n1}))"
         z, x, y = (part.replace("{e}", ease) for part in (z, x, y))
         sw, sh = width * 3, height * 3
         vf = (
             f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},"
-            f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},{TO_709}"
+            f"zoompan=z='{z}':x='{x}':y='{y}':d={count}:s={width}x{height}:fps={fps},{TO_709}"
         )
-        args = ["-i", str(src), "-vf", vf, "-frames:v", str(frames), "-an",
+        args = ["-i", str(src), "-vf", vf, "-frames:v", str(count), "-an",
                 *self.encoder_args("libx264", "high"), *TAGS_709, "-movflags", "+faststart", str(dst)]
-        self.run_progress(args, frames / fps, on_progress, cancelled, timeout=1800)
+        self.run_progress(args, count / fps, on_progress, cancelled, timeout=1800)
 
     def reverse(
         self,

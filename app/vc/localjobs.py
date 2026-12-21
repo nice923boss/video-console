@@ -14,7 +14,7 @@ from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, export_root, record_export, unique_path
 from .jobs import JobControl
-from .media import ALPHA_DECODERS, KENBURNS, KENBURNS_LABELS, Media, clean_stab
+from .media import ALPHA_DECODERS, KENBURNS, KENBURNS_FRAME_DEFAULTS, KENBURNS_LABELS, Media, clean_stab
 from .opfields import AUDIO_FIELDS, new_overlay, valid_id
 from .package import build_package
 from .review_pack import folder_name, music_clips, write_pack
@@ -31,6 +31,20 @@ LOCAL_KINDS = ("kenburns", "lastframe", "reverse", "stabilize", "erase", "ingest
                "mcsync", "camcolor")
 UPLOAD_RE = re.compile(r"^media/cache/upload-[a-z0-9_]+\.[a-z0-9]{1,5}$")
 ENCODERS = ("auto", "libx264", "h264_nvenc", "h264_amf", "h264_qsv")
+
+
+def kenburns_frame(value: Any, default: dict) -> dict:
+    """A custom Ken Burns framing {"x", "y", "zoom"}: x, y the view's centre as a share of the picture (0..1), zoom
+    1..8 (1 is the whole picture). Missing keys take default's; anything that is not an object is a 400."""
+    if value is None:
+        return dict(default)
+    if not isinstance(value, dict):
+        raise AppError("自訂運鏡的起點、終點要是 {x, y, zoom}")
+    return {
+        "x": round(clamp(number(value.get("x"), default["x"]), 0.0, 1.0), 4),
+        "y": round(clamp(number(value.get("y"), default["y"]), 0.0, 1.0), 4),
+        "zoom": round(clamp(number(value.get("zoom"), default["zoom"]), 1.0, 8.0), 4),
+    }
 
 
 def number(value: Any, default: float) -> float:
@@ -91,8 +105,12 @@ class LocalJobs:
         if item.get("kind") != "image":
             raise AppError("運鏡動畫需要圖片")
         preset = str(payload.get("preset") or "zoom_in")
-        if preset not in KENBURNS:
+        if preset not in KENBURNS and preset != "custom":
             raise AppError(f"不支援的運鏡方式：{preset}")
+        frames = {}
+        if preset == "custom":
+            frames = {"from": kenburns_frame(payload.get("from"), KENBURNS_FRAME_DEFAULTS[0]),
+                      "to": kenburns_frame(payload.get("to"), KENBURNS_FRAME_DEFAULTS[1])}
         settings = project["settings"]
         return {
             "title": f"運鏡動畫：{shot_label(index, shot)}",
@@ -101,6 +119,7 @@ class LocalJobs:
             "payload": {
                 "source": item["id"],
                 "preset": preset,
+                **frames,
                 "duration": round(clamp(number(payload.get("duration"), shot.get("duration") or 5.0), 0.5, 60.0), 2),
                 "width": even_size(payload.get("width"), settings["width"]),
                 "height": even_size(payload.get("height"), settings["height"]),
@@ -119,18 +138,20 @@ class LocalJobs:
         media = self._media()
         media.require()
         out = work / "kenburns.mp4"
+        frames = (p["from"], p["to"]) if p["preset"] == "custom" else None
         media.kenburns(src, out, p["width"], p["height"], p["fps"], p["duration"], p["preset"],
                        cancelled=ctl.cancelled,
-                       on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "產生運鏡動畫"))
+                       on_progress=lambda f: ctl.progress(0.02 + f * 0.9, "產生運鏡動畫"), frames=frames)
         ctl.check()
         tid = new_id("t")
         staged = stage_file(media, pdir, out, TAKE_DIR, tid, cancelled=ctl.cancelled, on_progress=ctl.progress)
         label = KENBURNS_LABELS.get(p["preset"], p["preset"])
+        moved = {"from": p["from"], "to": p["to"]} if frames else {}
         take = new_take(
             ctl.shot_id, staged, take_id=tid, job_id=ctl.id, parent=item["id"], label=label,
-            source={"backend": "local", "tool": "kenburns", "preset": p["preset"], "presetName": label},
+            source={"backend": "local", "tool": "kenburns", "preset": p["preset"], "presetName": label, **moved},
             prompt=item.get("prompt") or "", negative=item.get("negative") or "", seed=item.get("seed"),
-            params={"duration": p["duration"], "preset": p["preset"]},
+            params={"duration": p["duration"], "preset": p["preset"], **moved},
         )
         commit_takes(self._store, ctl.pid, [take], "activeVideo", link=linked(ctl))
         return {"takeIds": [tid], "message": "運鏡動畫完成"}
