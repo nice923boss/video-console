@@ -9,6 +9,7 @@ import { generate } from "../lib/jobs-actions.js";
 import { keyHint } from "../lib/keymap.js";
 import { randomSeed, round } from "../lib/format.js";
 import { imageTake, videoTake, castInText, castLooks } from "../lib/sequence.js";
+import { kenburnsFields } from "../lib/kenburns-take.js";
 import { Icon } from "./icons.js";
 import { Field, Select, Toggle, Segmented, Slider, NumberInput, Section, Chip, Button, IconButton, Badge, Empty, TextArea,
   useDraft } from "./ui.js";
@@ -441,9 +442,11 @@ function ToolsSection({ project, shot, index, img, vid }) {
   const presets = useStore((s) => s.presets);
   const workflows = useStore((s) => s.workflows || NONE);
   const defaultUp = useStore((s) => (s.settings && s.settings.comfy && s.settings.comfy.upscaleWorkflow) || "upscale-ultrasharp");
-  const [kb, setKb] = useState(() => kenburnsFor(shot, presets));
-  const [kbFrames, setKbFrames] = useState(KB_FRAMES);
-  const [kbHand, setKbHand] = useState(KB_HANDHELD);
+  // the fields start from the numbers the shot's current move video was made with, so reframing is a small change
+  const [made] = useState(() => kenburnsFields(vid, { frames: KB_FRAMES, hand: KB_HANDHELD }));
+  const [kb, setKb] = useState(() => made.preset || kenburnsFor(shot, presets));
+  const [kbFrames, setKbFrames] = useState(made.frames);
+  const [kbHand, setKbHand] = useState(made.hand);
   const [upWid, setUpWid] = useState(defaultUp);
   const [upParams, setUpParams] = useState({});
   const isLast = index + 1 >= project.shots.length;
@@ -463,6 +466,7 @@ function ToolsSection({ project, shot, index, img, vid }) {
           onClick=${() => generate("kenburns", [shot.id], { payload: { preset: kb, duration: shot.duration,
             ...(kb === "custom" ? kbFrames : kb === "handheld" ? kbHand : {}) } })}>製作<//>
       </div>
+      ${made.preset && (kb === "custom" || kb === "handheld") && html`<p class="kb-made">欄位已帶入目前影片的運鏡數字，改景別或起訖框後按「製作」重做</p>`}
       ${kb === "custom" && html`<${KenBurnsFrames} frames=${kbFrames} onChange=${setKbFrames} />`}
       ${kb === "handheld" && html`<${HandheldFields} hand=${kbHand} onChange=${setKbHand} />`}
     </div>
@@ -581,6 +585,6 @@ export function GenerateTab({ project, shot, index, busy }) {
       ${video.backend === "comfy" && video.tpl && html`<${ComfyVideoDuration} shot=${shot} tpl=${video.tpl} fps=${project.settings.fps} />`}
     <//>
     <${SeedSection} shot=${shot} />
-    <${ToolsSection} project=${project} shot=${shot} index=${index} img=${img} vid=${vid} />
+    <${ToolsSection} key=${vid ? vid.id : "none"} project=${project} shot=${shot} index=${index} img=${img} vid=${vid} />
     <${GenDock} shot=${shot} busy=${busy || NONE} image=${image} video=${video} useImage=${useImage} />`;
 }

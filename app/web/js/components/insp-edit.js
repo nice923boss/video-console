@@ -21,6 +21,7 @@ import { valueAt } from "../lib/keyframes.js";
 import { GradeEditor } from "./grade-panel.js";
 import { MaskEditor } from "./mask-panel.js";
 import { TransformSections } from "./transform-panel.js";
+import { kenburnsMove, moveSummary, opensEdges } from "../lib/kenburns-take.js";
 import { ChromaField } from "./edit-props.js";
 import { StabilizeSettings } from "./stab-panel.js";
 import { ReviewSection } from "./review-list.js";
@@ -331,6 +332,41 @@ function SourceInfo({ vid, img }) {
   </div>`;
 }
 
+// A camera-move video (運鏡動畫) is the picture already cropped to the frame: moving, shrinking or turning it here
+// uncovers black edges, since nothing lies outside it. Reframing is done in the move itself, so this says so and
+// opens the generate tab's 運鏡動畫 fields, which start from this video's numbers.
+const MOVE_LABEL = { handheld: "模擬手持", custom: "自訂起訖框" };
+
+export function openMoveTools() {
+  try {
+    localStorage.setItem("vc.section.insp-tools", "1");
+  } catch {
+    // Storage can be blocked; the section then opens as it last was.
+  }
+  setState({ inspectorTab: "generate" });
+  setTimeout(() => {
+    const el = document.querySelector('[data-section="insp-tools"]');
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, 80);
+}
+
+function MoveNote({ project, shot, vid }) {
+  const draft = useStore((s) => s.transformDraft);
+  const move = kenburnsMove(vid);
+  if (!move) return null;
+  const t = draft && draft.id === shot.id ? draft.transform : shot.transform;
+  const ps = project.settings || {};
+  const open = opensEdges(t, Number(ps.width) || 1920, Number(ps.height) || 1080);
+  return html`<div class=${`move-note${open ? " is-open" : ""}`}>
+    <${Hint} icon=${open ? "alert" : "move"} tone=${open ? "warn-text" : ""}>
+      這段是運鏡動畫做出的 ${vid.width}×${vid.height} 影片，運鏡為${moveSummary(move, MOVE_LABEL[move.preset])}，畫面外面沒有圖，
+      ${open ? "目前的位置、縮小、旋轉或裁切已經露出黑邊。" : "在下面縮小、旋轉、裁切，或移動超過放大留下的空間，就會露出黑邊。"}
+      要改構圖請回「生成」分頁的運鏡動畫改景別或起訖框後重做，欄位會帶入目前的數字。
+    <//>
+    <${Button} size="sm" icon="move" onClick=${openMoveTools}>改構圖<//>
+  </div>`;
+}
+
 // Colour tag and note, to mark a clip for review (a long pause, a retake) without cutting it yet.
 function MarkSection({ shot }) {
   return html`<${Section} title="標記" icon="palette">
@@ -424,6 +460,7 @@ const BODY = {
   picture: ({ shot, project, clip, vid, img, busy }) => (vid || img ? html`
     <${SourceInfo} vid=${vid} img=${img} />
     <${PictureSection} shot=${shot} />
+    ${vid && html`<${MoveNote} project=${project} shot=${shot} vid=${vid} />`}
     <${TransformSections} shot=${shot} project=${project} clip=${clip} />
     ${vid && html`<${StabilizeSection} shot=${shot} vid=${vid} busy=${busy} />`}`
     : html`<${Hint}>${NO_PICTURE}<//>`),

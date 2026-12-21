@@ -317,7 +317,7 @@ export function Section({ title, icon = null, actions = null, collapsible = fals
     }
   };
   const head = html`${icon && html`<${Icon} name=${icon} size=${15} />`}<span>${title}</span>`;
-  return html`<section class=${cx("section", open ? "open" : "closed", cls)}>
+  return html`<section class=${cx("section", open ? "open" : "closed", cls)} data-section=${id || undefined}>
     ${title && html`<div class="section-head">
       ${collapsible
         ? html`<button type="button" class="section-toggle" aria-expanded=${open ? "true" : "false"} onClick=${toggle}>

@@ -1178,6 +1178,11 @@
 .kb-frames .num-input { padding-left: 8px; }
 .kb-frames .num:has(.num-suffix) .num-input { padding-right: 20px; }
 .kb-frames .num-suffix { right: 7px; }
+.kb-made { margin: 0; color: var(--muted); font-size: calc(12px * var(--text-scale)); line-height: 1.45; }
+/* A camera-move video in the edit tab: moving it uncovers black edges, so the way to reframe sits above Transform. */
+.move-note { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-1); }
+.move-note.is-open { border-color: var(--warn); }
 
 .gen-dock {
   position: sticky;
