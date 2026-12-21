@@ -3,7 +3,7 @@
 import { html, useState, useEffect } from "../lib/h.js";
 import { useStore } from "../lib/store.js";
 import { api } from "../lib/api.js";
-import { revealInFolder, revealSystemFolder, saveCaptionsSrt } from "../lib/actions.js";
+import { revealInFolder, saveCaptionsSrt } from "../lib/actions.js";
 import { fileUrl, fmtBytes, fmtRelTime, fmtDateTime } from "../lib/format.js";
 import { Button, IconButton, Empty, Spinner, Section } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
@@ -11,7 +11,7 @@ import { openLightbox } from "../components/media.js";
 import { confirmDialog } from "../components/overlay.js";
 import { toast, toastError } from "../components/toast.js";
 import { JobRow } from "../components/job-row.js";
-import { useExportFolder } from "../components/export-folder.js";
+import { useExportFolder, revealProjectExports } from "../components/export-folder.js";
 import { openExportDialog } from "../dialogs/export-dialog.js";
 import { pickReviewFile } from "../lib/review.js";
 import { openRevisions } from "../dialogs/revisions-dialog.js";
@@ -36,10 +36,10 @@ function DocLinks({ project, onSaved }) {
       <${Icon} name="external" size=${14} class="dim" />
     </a>
     ${captions
-      ? html`<a class="exp-doc" href="#" role="button" title="SubRip 字幕檔，可匯入其他剪輯軟體；存到匯出資料夾"
+      ? html`<a class="exp-doc" href="#" role="button" title="SubRip 字幕檔，可匯入其他剪輯軟體；存到這個專案的輸出資料夾"
             onClick=${async (e) => { e.preventDefault(); if (await saveCaptionsSrt(project.id)) onSaved(); }}>
           <${Icon} name="captions" size=${18} />
-          <span><b>字幕檔 SRT</b><small>${captions} 則字幕，存到匯出資料夾</small></span>
+          <span><b>字幕檔 SRT</b><small>${captions} 則字幕，存到輸出資料夾</small></span>
           <${Icon} name="save" size=${14} class="dim" />
         </a>`
       : html`<div class="exp-doc is-disabled" title="先在剪輯頁加上字幕">
@@ -155,7 +155,7 @@ export function ExportsPane({ project }) {
         <span class="dim exp-where" title=${folder}>存在<code class="export-folder-path"><bdi>${folder}</bdi></code></span>
       </div>
       <${IconButton} icon="refresh" title="重新整理" onClick=${load} />
-      <${Button} icon="folder-open" title=${`開啟 ${folder}`} onClick=${() => revealSystemFolder("exports")}>開啟資料夾<//>
+      <${Button} icon="folder-open" title=${`開啟 ${folder}`} onClick=${() => revealProjectExports(pid)}>開啟資料夾<//>
       <${Button} icon="package" onClick=${() => openExportDialog("package")}>打包專案<//>
       <${Button} kind="primary" icon="film" onClick=${() => openExportDialog("video")}>輸出影片<//>
     </div>
@@ -172,7 +172,7 @@ export function ExportsPane({ project }) {
               ? html`<div class="exp-list">${rows(videos)}</div>`
               : html`<${Empty} icon="film" title="還沒有輸出過影片"
                   actions=${html`<${Button} kind="primary" icon="film" onClick=${() => openExportDialog("video")}>輸出影片<//>`}>
-                  輸出會把序列裡的鏡頭、轉場、音軌與字幕合成一支 MP4，存在匯出資料夾（設定 › 影片輸出可更改）。
+                  輸出會把序列裡的鏡頭、轉場、音軌與字幕合成一支 MP4，存在這個專案的輸出資料夾（輸出對話框左下角「變更」可更改）。
                 <//>`}
       <//>
       ${packages.length > 0 && html`<${Section} title="打包檔" icon="package" class="exp-section">

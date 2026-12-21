@@ -13,7 +13,7 @@ from typing import Any, Callable
 from . import erase, gyro, logcolor, originals, p5src
 from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
-from .exportdir import ensure_root, export_root, record_export, unique_path
+from .exportdir import ensure_root, project_root, record_export, unique_path
 from .jobs import JobControl
 from .media import (ALPHA_DECODERS, HANDHELD_FRAME_DEFAULT, HANDHELD_NUMBERS, KENBURNS, KENBURNS_FRAME_DEFAULTS,
                     KENBURNS_LABELS, Media, clean_stab)
@@ -592,9 +592,16 @@ class LocalJobs:
         return {"message": "匯入完成", **result}
 
     # ---------------------------------------------------------------- export / package
-    def _export_root(self) -> Path:
-        folder = str(self._settings.section("export").get("folder") or "")
-        return ensure_root(export_root(folder, self._store.paths.data))
+    def _export_folder(self, project: dict) -> str:
+        """The folder this project's export goes to (its own, else the shared one), fixed when the job is queued:
+        projects queued one after another each land in their own folder, whatever is changed meanwhile."""
+        shared = str(self._settings.section("export").get("folder") or "")
+        return str(project_root(project, shared, self._store.paths.data))
+
+    def _export_root(self, ctl: JobControl) -> Path:
+        """The job's folder; a job queued before jobs carried one uses the project's folder as it is now."""
+        folder = str(ctl.payload.get("folder") or "")
+        return ensure_root(Path(folder) if folder else Path(self._export_folder(self._store.get(ctl.pid))))
 
     def _prepare_export(self, project: dict, shot_id: str | None, payload: dict) -> dict:
         overrides = dict(payload.get("options") or {})
@@ -620,7 +627,8 @@ class LocalJobs:
         # musicSwap: the review page offers 更換配樂, so the cut's sound without its music is written too.
         swap = review and bool(payload.get("musicSwap"))
         return {"title": f"輸出{what}：{project['name']}", "lane": "local:export", "shotId": None,
-                "payload": {"options": opts, **({"review": True} if review else {}),
+                "payload": {"options": opts, "folder": self._export_folder(project),
+                            **({"review": True} if review else {}),
                             **({"musicSwap": True} if swap else {}), **({"srt": True} if srt else {})}}
 
     def _run_export(self, ctl: JobControl, work: Path) -> dict:
@@ -634,7 +642,7 @@ class LocalJobs:
         pdir = self._store.project_dir(ctl.pid)
         # One snapshot for both the video and a review page's shot table, so the two always agree.
         project = self._store.get(ctl.pid)
-        out_dir = self._export_root()
+        out_dir = self._export_root(ctl)
         if ctl.payload.get("review"):
             out_dir = unique_path(out_dir, folder_name(project))
             out_dir.mkdir()
@@ -719,9 +727,11 @@ class LocalJobs:
 
     def _prepare_package(self, project: dict, shot_id: str | None, payload: dict) -> dict:
         full = bool(payload.get("fullBackup", False))
+        # folder: a one-off place (a USB drive) the dialog picked; otherwise the project's export folder
         folder = str(payload.get("folder") or "").strip().strip('"')
         if folder and not Path(folder).is_absolute():
             raise AppError("存放位置要是完整的資料夾路徑")
+        folder = folder or self._export_folder(project)
         return {"title": f"{'匯出專案' if full else '打包專案'}：{project['name']}", "lane": "local:export",
                 "shotId": None,
                 "payload": {"includeVideos": bool(payload.get("includeVideos", True)),
@@ -837,8 +847,7 @@ class LocalJobs:
     def _run_package(self, ctl: JobControl, work: Path) -> dict:
         ctl.progress(0.0, "打包中")
         pdir = self._store.project_dir(ctl.pid)
-        folder = ctl.payload.get("folder")
-        out_dir = ensure_root(Path(folder)) if folder else self._export_root()
+        out_dir = self._export_root(ctl)
         result = build_package(self._store.get(ctl.pid), pdir, ctl.payload,
                                on_progress=lambda f: ctl.progress(f, "打包中"), cancelled=ctl.cancelled,
                                out_dir=out_dir)

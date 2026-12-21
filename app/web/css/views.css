@@ -986,6 +986,7 @@ a.exp-doc:hover { border-color: var(--border-strong); background: var(--surface-
 .bx-row:hover { background: var(--surface-3); }
 .bx-row.is-off { opacity: .5; cursor: default; }
 .bx-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-folder { display: inline-flex; align-items: center; gap: 3px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Condensing subtitles too long to read (dialogs/caption-condense.js, AI-04) */
 .cc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

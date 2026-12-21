@@ -281,15 +281,15 @@ async function restoreDeleted(pid) {
 }
 
 export async function deleteProject(pid, name) {
-  // Files in the shared export folder are listed by full path; those in the project's own exports/ go to the
-  // trash with it.
+  // Files in an export folder (the shared one or the project's own) are listed by full path; those in the
+  // project directory's exports/ go to the trash with it.
   const shared = await api.get(`/api/projects/${enc(pid)}/exports`)
     .then((list) => list.filter((e) => !e.path.startsWith("exports/")), () => []);
   const size = shared.reduce((sum, e) => sum + e.size, 0);
   const ok = await confirmDialog({
     title: `刪除「${name}」？`,
     message: "專案會移到垃圾桶，可以從專案頁的垃圾桶還原。",
-    check: shared.length ? `一併刪除匯出資料夾裡這個專案的 ${shared.length} 個輸出檔（${fmtBytes(size)}，刪了無法還原）` : "",
+    check: shared.length ? `一併刪除輸出資料夾裡這個專案的 ${shared.length} 個輸出檔（${fmtBytes(size)}，刪了無法還原）` : "",
     confirmLabel: "移到垃圾桶",
     danger: true,
   });
@@ -621,7 +621,7 @@ export async function revealInFolder(path = "") {
 export async function saveCaptionsSrt(pid) {
   try {
     const file = await api.post(`/api/projects/${enc(pid)}/save-srt`, {});
-    toast(`已存到匯出資料夾：${file.name}`, { level: "success", title: "SRT 字幕檔",
+    toast(`已存到輸出資料夾：${file.name}`, { level: "success", title: "SRT 字幕檔",
       action: { label: "在檔案總管中顯示", fn: () => revealInFolder(file.path) } });
     return file;
   } catch (err) {
@@ -641,9 +641,11 @@ export async function pickSystemFolder(start, title) {
   }
 }
 
-export async function revealSystemFolder(what) {
+// what: data, logs, workflows, projects or exports; with project, exports opens that project's own folder (or the
+// shared one when it has none).
+export async function revealSystemFolder(what, project = null) {
   try {
-    await api.post("/api/system/reveal", { what });
+    await api.post("/api/system/reveal", project ? { what, project } : { what });
   } catch (err) {
     toastError(err, "無法開啟資料夾");
   }

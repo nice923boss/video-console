@@ -1,5 +1,5 @@
 // 匯出專案: the whole project as one ZIP (a "package" job with fullBackup) that 匯入專案 opens on another
-// computer to keep editing. A one-off destination (a USB drive) does not change the shared export folder.
+// computer to keep editing. A one-off destination (a USB drive) does not change the project's export folder.
 import { html, useState, useEffect } from "../lib/h.js";
 import { getState } from "../lib/store.js";
 import { api } from "../lib/api.js";
@@ -9,14 +9,14 @@ import { fmtBytes } from "../lib/format.js";
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Toggle } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
-import { useExportFolder } from "../components/export-folder.js";
+import { useExportFolder, useSharedExportFolder } from "../components/export-folder.js";
 import { toast } from "../components/toast.js";
 
 const enc = encodeURIComponent;
 const p5Count = (project) => Object.values(project.media || {}).filter((m) => !m.trashed && m.p5 && m.p5.page).length;
 
 function ProjectExport({ project, close }) {
-  const shared = useExportFolder();
+  const shared = useExportFolder();  // this project's export folder: its own, else the shared one
   const p5 = p5Count(project);
   const [withP5, setWithP5] = useState(true);
   const [latest, setLatest] = useState(false);
@@ -65,11 +65,11 @@ function ProjectExport({ project, close }) {
     <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片"
       hint="成片可以在另一台電腦重新輸出，不附上可以省空間" />
     <${Field} label="ZIP 檔存到" hint=${size != null ? `專案素材目前約 ${fmtBytes(size)}，ZIP 大小相近` : null}
-        after=${folder && html`<${Button} size="sm" kind="ghost" onClick=${() => setFolder("")}>改回匯出資料夾<//>`}>
+        after=${folder && html`<${Button} size="sm" kind="ghost" onClick=${() => setFolder("")}>改回輸出資料夾<//>`}>
       <div class="row">
-        <code class="grow export-folder-path" title=${folder || shared}><bdi>${folder || shared || "匯出資料夾"}</bdi></code>
+        <code class="grow export-folder-path" title=${folder || shared}><bdi>${folder || shared || "輸出資料夾"}</bdi></code>
         <${Button} size="sm" icon="folder" onClick=${choose}
-          title="只有這次存到別的地方（例如隨身碟），不會改變匯出資料夾">其他位置…<//>
+          title="只有這次存到別的地方（例如隨身碟），不會改變這個專案的輸出資料夾">其他位置…<//>
       </div>
     <//>
   <//>`;
@@ -78,7 +78,7 @@ function ProjectExport({ project, close }) {
 // 批次匯出專案: the projects of a home page folder, each as its own full-backup ZIP (one "package" job per
 // project; the export lane packs them one after another), all into one folder the user picks.
 function FolderExport({ folder, projects, close }) {
-  const shared = useExportFolder();
+  const shared = useSharedExportFolder();
   const [picked, setPicked] = useState(() => new Set(projects.map((p) => p.id)));
   const [withP5, setWithP5] = useState(true);
   const [latest, setLatest] = useState(false);
@@ -147,7 +147,7 @@ function FolderExport({ folder, projects, close }) {
       <div class="row">
         <code class="grow export-folder-path" title=${dest}><bdi>${dest || "還沒選擇資料夾"}</bdi></code>
         <${Button} size="sm" icon="folder" onClick=${choose}
-          title="只有這次存到這裡（例如隨身碟），不會改變匯出資料夾">選擇資料夾…<//>
+          title="只有這次存到這裡（例如隨身碟），不會改變共用匯出資料夾">選擇資料夾…<//>
       </div>
     <//>
   <//>`;

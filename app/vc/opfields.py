@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
+from pathlib import Path
 from typing import Any, Callable
 
 from .grade import clean_grade
@@ -298,6 +299,15 @@ def _choice(*values: str) -> Callable[[Any], str]:
         return v
 
     return conv
+
+
+def _export_folder(v: Any) -> str:
+    """A project's own export folder, a full path; "" sends its files to the shared one (settings export.folder).
+    Only the form is checked, like the shared folder: a drive that is unplugged now is not an error here."""
+    path = _str(1000)(v).strip().strip('"').strip()
+    if path and (len(path) > 500 or re.search(r"[\x00-\x1f]", path) or not Path(path).is_absolute()):
+        raise AppError("輸出資料夾要填完整路徑，例如 D:\\影片輸出")
+    return path
 
 
 # 輸出聲道 of an audio clip (export.py output_pan): where its sound goes in the stereo mix. None (立體聲) leaves it as
@@ -599,6 +609,7 @@ SETTINGS_FIELDS = {
     "gradeCaptions": _bool,  # captions are burnt in before the adjustment layers, so they get graded too
     "duckDb": _opt_float(0, 24),  # how far the 背景音樂 rows dip under voice; None: duck.DEFAULT_DB
     "gyroFolder": _str(500),  # where the camera originals are, for gyro stabilization (gyro.locate)
+    "exportFolder": _export_folder,  # where this project's videos and ZIPs go; "": the shared export folder
 }
 STYLE_FIELDS = {"prompt": _str(4000), "negative": _str(4000), "preset": _str(40)}
 # Switches on the fixed timeline rows; picture-in-picture tracks carry their own in project["layers"].

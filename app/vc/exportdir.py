@@ -1,7 +1,9 @@
-"""Where finished videos and ZIP packages go: one folder shared by every project (settings export.folder,
-default <data>/exports), so they are easy to find. Each project lists the files it wrote there in
-exports/.index.json, so renaming the project or changing the folder later keeps them listed. Files from
-before the shared folder stay in the project's own exports/ and are still listed and served."""
+"""Where finished videos and ZIP packages go: the project's own export folder (settings.exportFolder) when it has
+one, else one folder shared by every project (settings export.folder, default <data>/exports), so they are easy
+to find. A queued export keeps the folder it was queued with, so projects queued one after another each land in
+their own folder. Each project lists the files it wrote in exports/.index.json, so renaming the project or
+changing a folder later keeps them listed. Files from before the shared folder stay in the project's own
+exports/ and are still listed and served."""
 from __future__ import annotations
 
 import threading
@@ -18,11 +20,18 @@ def export_root(folder: str, data_dir: Path) -> Path:
     return Path(folder) if folder else data_dir / "exports"
 
 
+def project_root(project: dict, shared: str, data_dir: Path) -> Path:
+    """Where this project's files go: its own folder (settings.exportFolder), else the shared export folder."""
+    own = str((project.get("settings") or {}).get("exportFolder") or "")
+    return Path(own) if own else export_root(shared, data_dir)
+
+
 def ensure_root(root: Path) -> Path:
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise AppError(f"無法使用匯出資料夾 {root}（{exc.strerror or exc}），請到「設定 › 影片輸出」換一個資料夾") from exc
+        raise AppError(f"無法使用匯出資料夾 {root}（{exc.strerror or exc}），"
+                       "請在輸出對話框按「變更」，或到「設定 › 影片輸出」換一個資料夾") from exc
     return root
 
 

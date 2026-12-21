@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from .. import borrow, explorer, folderpick, soundvault
 from ..export import captions_srt, export_filename, shots_csv
-from ..exportdir import (ensure_root, export_root, file_ref, find_export, forget_export, project_exports,
+from ..exportdir import (ensure_root, file_ref, find_export, forget_export, project_exports, project_root,
                          record_export, unique_path)
 from ..review import render_review, review_ops
 from ..server import FileResponse, Request, Response, Router
@@ -256,12 +256,12 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/projects/{pid}/save-srt")
     def captions_save(req: Request) -> dict:
-        """The captions as an .srt in the export folder, listed with the project's exports (never overwrites)."""
+        """The captions as an .srt in the project's export folder, listed with the project's exports (never overwrites)."""
         pid = req.params["pid"]
         project = store.get(pid)
         text = srt_of(project, str(req.json_object().get("track") or ""))
         folder = str(app.settings.section("export").get("folder") or "")
-        path = unique_path(ensure_root(export_root(folder, app.paths.data)), download_stem(project) + ".srt")
+        path = unique_path(ensure_root(project_root(project, folder, app.paths.data)), download_stem(project) + ".srt")
         try:
             path.write_bytes(text.encode("utf-8"))
         except OSError as exc:

@@ -379,7 +379,7 @@ export function HomeView() {
               onClick=${createFolder}>新資料夾<//>`}
             <${Button} size="sm" kind="ghost" icon="folder-open" title="開啟存放所有專案的資料夾"
               onClick=${() => revealSystemFolder("projects")}>專案資料夾<//>
-            <${Button} size="sm" kind="ghost" icon="film" title="開啟所有專案輸出的影片、音訊與 ZIP 所在的資料夾"
+            <${Button} size="sm" kind="ghost" icon="film" title="開啟共用匯出資料夾（沒有另外指定輸出資料夾的專案，影片、音訊與 ZIP 存在這裡）"
               onClick=${() => revealSystemFolder("exports")}>匯出資料夾<//>
             <${Button} size="sm" kind="ghost" icon="queue" title="勾選多個專案，一次排進輸出佇列"
               onClick=${openBatchExport}>批次輸出<//>

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from .. import BUILD, VERSION, default_updates, explorer, folderpick, release
 from ..captions import list_fonts
 from ..diagnostics import clear_logs, debug_bundle, log_bytes
-from ..exportdir import ensure_root, export_root
+from ..exportdir import ensure_root, export_root, project_root
 from ..paths import ROOT_DIR
 from ..presets import all_presets
 from ..server import Request, Response, Router
@@ -122,10 +122,13 @@ def register(router: Router, app: App) -> None:
 
     @router.route("POST", "/api/system/reveal")
     def reveal_folder(req: Request) -> None:
-        what = str(req.json_object().get("what") or "data")
-        if what == "exports":
+        body = req.json_object()
+        what = str(body.get("what") or "data")
+        if what == "exports":  # with project: that project's export folder (its own, else the shared one)
             folder = str(app.settings.section("export").get("folder") or "")
-            open_folder(ensure_root(export_root(folder, app.paths.data)))
+            pid = str(body.get("project") or "")
+            root = export_root(folder, app.paths.data)
+            open_folder(ensure_root(project_root(app.store.get(pid), folder, app.paths.data) if pid else root))
             return
         folders = {"data": app.paths.data, "logs": app.paths.logs, "workflows": app.paths.workflows,
                    "projects": app.paths.projects}

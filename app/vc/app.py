@@ -33,7 +33,7 @@ from .server import HttpServer, Router, serve_in_thread
 from .settings import SettingsStore
 from .store import CACHE_MAX_AGE, CACHE_PREFIXES, ProjectStore
 from .tray import Tray
-from .util import new_id
+from .util import new_id, read_json
 
 log = logging.getLogger("vc.app")
 
@@ -118,7 +118,14 @@ class App:
         """Remove what interrupted uploads, jobs and exports left in the project folders."""
         cutoff = time.time() - CACHE_MAX_AGE
         removed = 0
+        outs = {export_root(str(self.settings.section("export").get("folder") or ""), self.paths.data)}
         for pdir in self.paths.projects.iterdir():
+            try:
+                own = str(read_json(pdir / "project.json", {})["settings"].get("exportFolder") or "")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                own = ""  # not a project, or one the store reports when it is opened
+            if own:
+                outs.add(Path(own))
             for folder in (pdir / "media" / "cache", pdir / "exports"):
                 if not folder.is_dir():
                     continue
@@ -130,14 +137,19 @@ class App:
                             removed += 1
                     except OSError as exc:
                         log.warning("Could not remove %s: %s", f, exc)
-        # The shared export folder may hold the user's own files too, so only our hidden .<name>.part go.
-        out = export_root(str(self.settings.section("export").get("folder") or ""), self.paths.data)
-        for f in out.glob(".*.part") if out.is_dir() else ():
+        # The export folders (shared, and projects' own) may hold the user's own files too, so only our hidden
+        # .<name>.part go.
+        for out in outs:
             try:
-                f.unlink()
-                removed += 1
-            except OSError as exc:
-                log.warning("Could not remove %s: %s", f, exc)
+                parts = list(out.glob(".*.part")) if out.is_dir() else []
+            except OSError:  # a drive that is gone
+                parts = []
+            for f in parts:
+                try:
+                    f.unlink()
+                    removed += 1
+                except OSError as exc:
+                    log.warning("Could not remove %s: %s", f, exc)
         if removed:
             log.info("Removed %d leftover cache files", removed)
 

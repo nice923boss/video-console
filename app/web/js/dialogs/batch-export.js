@@ -1,6 +1,7 @@
 // Batch export (EX-06): queue the video export of several projects at once. Quality, output size, captions and
 // loudness are picked once for all; each project keeps its own fades and framing. The export lane runs one
-// job at a time, so the projects render one after another in the queue.
+// job at a time, so the projects render one after another in the queue. Each video goes to its own project's
+// export folder, fixed when it is queued.
 import { html, useState } from "../lib/h.js";
 import { getState } from "../lib/store.js";
 import { submitBatch } from "../lib/jobs-actions.js";
@@ -9,7 +10,10 @@ import { fmtDuration } from "../lib/format.js";
 import { QUALITY, LoudnessField, loudnessValue } from "./export-dialog.js";
 import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Segmented, Toggle } from "../components/ui.js";
-import { ExportFolderNote } from "../components/export-folder.js";
+import { Icon } from "../components/icons.js";
+import { ownExportFolder, useSharedExportFolder } from "../components/export-folder.js";
+
+const folderName = (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 
 function BatchExport({ close }) {
   const { projects, settings, system } = getState();
@@ -23,6 +27,7 @@ function BatchExport({ close }) {
   const [burn, setBurn] = useState(!!defaults.burnCaptions);
   const [loudness, setLoudness] = useState("");
   const [busy, setBusy] = useState(false);
+  const shared = useSharedExportFolder();
 
   const toggle = (id, on) => setPicked((prev) => {
     const next = new Set(prev);
@@ -51,7 +56,9 @@ function BatchExport({ close }) {
 
   const blocked = !ffmpegOk ? "找不到 ffmpeg" : !picked.size ? "先勾選要輸出的專案" : "";
   const footer = html`
-    <${ExportFolderNote} class="modal-foot-note" />
+    <span class="modal-foot-note dim" title=${`專案沒有另外指定輸出資料夾時，存到共用匯出資料夾 ${shared}`}>
+      <${Icon} name="folder" size=${14} />各專案存到自己的輸出資料夾
+    </span>
     <${Button} onClick=${() => close(null)}>取消<//>
     <${Button} kind="primary" icon="film" busy=${busy} disabled=${!!blocked} title=${blocked || undefined}
       onClick=${submit}>${picked.size ? `輸出 ${picked.size} 個專案` : "開始輸出"}<//>`;
@@ -66,6 +73,7 @@ function BatchExport({ close }) {
     <div class="bx-list">
       ${list.map((p) => {
         const empty = !(p.clips > 0);
+        const own = ownExportFolder(p);
         return html`<label key=${p.id} class=${`bx-row ${empty ? "is-off" : ""}`}
             title=${empty ? "序列裡沒有任何鏡頭，無法輸出" : undefined}>
           <input type="checkbox" checked=${picked.has(p.id)} disabled=${empty}
@@ -74,6 +82,8 @@ function BatchExport({ close }) {
           <span class="dim">${empty ? "沒有鏡頭" : `${p.clips} 個鏡頭`}</span>
           <span class="dim mono">${p.duration > 0 ? fmtDuration(p.duration) : ""}</span>
           <span class="dim mono">${p.settings ? sizeOf(p) : ""}</span>
+          <span class="dim bx-folder" title=${own ? `存到這個專案的輸出資料夾 ${own}` : `存到共用匯出資料夾 ${shared}`}>
+            <${Icon} name="folder" size=${12} />${folderName(own || shared)}</span>
         </label>`;
       })}
     </div>

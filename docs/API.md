@@ -53,7 +53,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | 欄位 | 內容 |
 |---|---|
 | `id`、`name`、`rev` | `rev` 每次修改加 1 |
-| `settings` | `width`、`height`（自動對齊 8 的倍數）、`fps`（1~60，整數或 29.97；29.97 輸出成 30000/1001）、`aspect`、`fadeIn`、`fadeOut`、`captionStyle`（專案預設字幕樣式的 id，指向 `captionStyles` 裡的一個樣式；新專案預設帶一個「常用：白字細黑框」樣式並設為預設，樣式庫開了自動加入且有樣式時改帶樣式庫） |
+| `settings` | `width`、`height`（自動對齊 8 的倍數）、`fps`（1~60，整數或 29.97；29.97 輸出成 30000/1001）、`aspect`、`fadeIn`、`fadeOut`、`captionStyle`（專案預設字幕樣式的 id，指向 `captionStyles` 裡的一個樣式；新專案預設帶一個「常用：白字細黑框」樣式並設為預設，樣式庫開了自動加入且有樣式時改帶樣式庫）、`exportFolder`（這個專案的輸出資料夾，完整路徑，最多 500 字，前後引號自動去掉，相對路徑或含控制字元回 400；`""` 或沒有時用共用匯出資料夾 `export.folder`；只檢查格式，資料夾到輸出時才建立；APP 改這個欄位時送 `undoable: false`，不列入復原步驟；匯入專案時資料夾在這台電腦不存在就丟掉） |
 | `shots` | 鏡頭陣列，順序就是時間軸順序 |
 | `takes` | `{take_id: 版本}`，每支匯入或生成的影片、圖片都是一個版本。影片版本與素材可能有 `preview2`、`preview4`：1/2、1/4 解析度預覽檔的路徑（`media/thumbs/<id>_p2.mp4`），由 `preview-files` 產生，只供預覽播放，輸出一律用原檔。有聲音的版本與素材另有 `previewAudio`：預覽播放聲音用的 16 位元立體聲 48 kHz WAV（`media/thumbs/<id>_a.wav`），由 `audio-files` 產生。以 1 以外速度播放的聲音另有 `previewAudioSpeeds`：`{速度鍵: 路徑}`，速度鍵是四捨五入到小數 4 位、去掉尾端 0 的速度（`0.5`、`1.3333`），檔案（`media/thumbs/<id>_a_<速度鍵>.wav`）用輸出同一組 atempo 變速、音高不變 |
 | `captions` | 字幕陣列 `{id, start, end, text, say, position, speaker, style, x, y, shot, title, track, pair, disabled, kt}`，時間是序列上的秒數。`say`（最多 500 字，`null` 或空字串時沒有）是配音念法：生成配音時念這段文字，畫面上的字幕不變（例如字幕寫 `Claude`、念法寫 `克勞德`）。`kt` 是 KTV 刷字關鍵幀（6.3 節）：去掉頭尾空白後每個字開始變色的時間，加上最後一個字唱完的時間（比字數多 1 個），都是相對字幕開始的秒數，不會比前一個早；字幕樣式開了 `highlight` 且個數對得上字數時，預覽與輸出把唱到的部分刷成 `highlightColor`（外框 `highlightOutline`）。用 `caption.update` 改文字時，留下的字保留原本的關鍵幀，換掉的字平分被換掉那段的時間；只改 `start`（修剪開頭）時關鍵幀留在時間軸上的原位；整句移動時一起移動。`track` 是所在的字幕軌（`captionTracks` 的 id；沒有或指向已不存在的軌道時算在主字幕軌）。`pair` 是這句所翻譯那句字幕的 id（雙語匯入時英文指向中文），語音對齊時兩句一起移動。`disabled: true` 時保留位置，但不顯示、不輸出、不寫進 SRT。`title: true` 是標題字卡（GR-10）：照樣燒進輸出，但不寫進 SRT。`shot` 是對應的鏡頭，同一鏡頭可以對應多句。設了 `x`、`y`（拖曳過）的字幕在同時出現又互相蓋到時，輸出與預覽會依開始時間把後出現的往畫面中央方向移開 |
@@ -616,7 +616,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `align` | 語音對齊字幕（6.2 節） | `{"track": "main" 或字幕軌 id}`，不需要 `shotId` |
 | `lyrics` | 歌詞對齊（KTV，6.3 節） | `{"text": 歌詞, "language"}`，不需要 `shotId` |
 | `export` | 輸出影片 | 見第 7 節 |
-| `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改匯出資料夾設定，相對路徑 400），省略時存到匯出資料夾 |
+| `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改輸出資料夾設定，相對路徑 400），省略時排入當下就填上專案的輸出資料夾（`settings.exportFolder`，沒有時是共用匯出資料夾），之後改設定不影響已排入的工作 |
 | `duplicate` | 建立副本（同 `POST /api/projects/{pid}/duplicate` 加 `"background": true`） | `{"name"}`，不需要 `shotId`；完成後 `result.projectId` 是副本代號，取消時刪掉複製到一半的檔案 |
 | `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId"}` 念這句字幕（有 `say` 時念 `say`）。加 `"through": 另一句字幕 id` 時把兩句之間（含）同一人物的字幕連成一段念（AU-16，最多 40 句、1000 字；沒指定人物的字幕併入，人物不同時回 400）：兩個漢字之間的空白讀成逗號（英文、數字旁的空白照留），字幕結尾沒有標點時補逗號；有 `say` 的字幕照 `say` 念，結尾沒有標點時直接接下一句、不補逗號（一句話跨兩句字幕時用）。配音放在第一句開頭、`captionId` 是第一句，媒體 `source.captionIds` 記錄整段的字幕，第二句起的字幕開始時間移到配音念到它自己的字的位置，上一句的結尾跟著接上，最後一句結尾不早於配音結束。`say` 可以多念字幕上沒有的字（例如念出畫面上的標題字卡）：寫在字幕的字前面時，配音提早這麼多開始，字幕仍在念到它的字時出現；寫在後面時，字幕在它的字念完時結束，多念的部分沒有字幕。對整段中任何一句重新配音都會重配整段，取代原本的片段。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字（有 `say` 時念 `say`）放到配音軌（片段 `volume` 等於這段原聲修正前的音量，壓縮器設定一併沿用）。第一次修正時建立人物「講師原聲（影片名）」，語速 1.0，朗讀參數預填 `pause` 0.58、`comma` 0.31、`treble` 2.5、`loudness` -16（文澤旁白的設定，不含語速）；之後照這個人物的語速與朗讀參數合成，媒體 `source` 記錄 `speed`、朗讀參數與 `say`，跟一般配音一樣用來判斷要不要重新生成。舊版建立、沒有任何朗讀欄位的講師原聲人物，下次修正時補上這組預設（同一步、可復原）；在人物設定清空的欄位（值為 `null`）不會被填回；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
 | `image`、`video` | ComfyUI 或雲端生成 | 依工作流程設定。`image` 可帶 `chainVideo: true`（完成後接著生影片）與 `chainUpscale: true`（先用 ComfyUI 放大範本放大，放大後的圖片成為鏡頭圖片再生影片，只在 `chainVideo` 時有效） |
@@ -652,7 +652,7 @@ vc.wait(job["id"])
 - 引擎是另一個專案 Speech-to-subtitle（faster-whisper large-v3，選用 MFA 精準對齊）。設定在 `settings.stt`：`{"folder": "", "python": ""}`。留白時找 VC 同一層的 `Speech-to-subtitle` 資料夾，Python 用它 `pyvenv.cfg` 指向的直譯器。
 - 自我檢查：`POST /api/stt/check`（最多 180 秒），回 `{"ok", "cuda", "model", "ffmpeg", "mfa", "opencc", "folder", "python"}`，`ok` 需要 CUDA 與模型都就緒。
 - 取得 SRT：`GET /api/projects/{pid}/captions.srt`（UTF-8 含 BOM；不含標題字卡與停用的字幕；沒有字幕時 409）。不加參數時，全部字幕依時間排成一份。加 `?track=main` 只取主字幕軌，加 `?track=<字幕軌 id>` 只取那一軌（例如雙語匯入後分別取中文、英文 SRT）；軌道不存在時 404。
-- 存到匯出資料夾：`POST /api/projects/{pid}/save-srt`，本文 `{"track": ""}`（可省略，規則同上）。內容和 `GET` 相同，存成匯出資料夾裡的 `<專案>_<日期時間>.srt`（同名時加 `-2`、`-3`，不覆蓋），記進專案的輸出成品（`GET /exports` 的 `kind` 是 `captions`）；回 `{"name", "path", "folder"}`，`path` 可直接給 `/reveal`。APP 的「只輸出 SRT」與「輸出成品 › 字幕檔 SRT」用這個。
+- 存到輸出資料夾：`POST /api/projects/{pid}/save-srt`，本文 `{"track": ""}`（可省略，規則同上）。內容和 `GET` 相同，存成專案輸出資料夾（`settings.exportFolder`，沒有時是共用匯出資料夾）裡的 `<專案>_<日期時間>.srt`（同名時加 `-2`、`-3`，不覆蓋），記進專案的輸出成品（`GET /exports` 的 `kind` 是 `captions`）；回 `{"name", "path", "folder"}`，`path` 可直接給 `/reveal`。APP 的「只輸出 SRT」與「輸出成品 › 字幕檔 SRT」用這個。
 - 匯入 SRT：`POST /api/projects/{pid}/captions.srt`，body 是 .srt 檔原始內容（最多 10 MB），回 `{"rev", "added", "voiced"}`。字幕放在檔案記載的時間（序列秒數）加上 `?offset=` 秒數（預設 0），位置 `bottom`、不綁鏡頭；`<...>` 與 `{\...}` 標記會拿掉，多行文字保留換行（每行去頭尾空白、略過空行），超過 500 字截斷。編碼依序判斷：有 BOM 的 UTF-16、UTF-8（BOM 可有可無）、其餘當 Big5。加 `?replace=1` 先刪掉專案現有字幕（標題字卡保留），這時 `?voices=` 決定綁在舊字幕上的配音：`delete`（預設，刪掉）、`keep`（留在配音軌當一般片段）、`regen`（刪掉，新字幕沿用時間重疊最多的舊字幕的說話者，方便重新配音）；`voiced` 是有說話者的新字幕 id。整批是一個 undo 步驟（標籤「匯入 SRT」）。檔案裡沒有可用字幕時回 400 且不動現有字幕。
 
 ### 6.1 匯入中英對照文字（雙語字幕）
@@ -750,9 +750,9 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 輸出視窗的平台預設組（YouTube、Shorts、Reels、LINE）就是換算成 `size` 與 `maxrate`，選擇記在設定 `export.preset`（`""`、`youtube`、`shorts`、`reels`、`line`）。沒選平台時的「輸出尺寸」記在 `export.resolution`：`""`（專案尺寸）、`1080`、`2160`（短邊像素，和專案同比例）。
 
-客戶審稿包：payload 加 `"review": true`（`format` 只能是 `mp4`，其他回 400）。影片輸出到匯出資料夾裡的新資料夾 `<專案>_審稿_<日期時間>`，旁邊寫入審稿網頁 `審稿.html`（vc/review_pack.py，頁面本身在 `app/vc/review_kit/`），輸出當下的鏡頭表存在專案的 `reviews/<id>.json`，回傳的修改意見靠它對回鏡頭。payload 加 `"musicSwap": true` 時（預設 false），審稿頁才顯示「更換配樂」（頁面 meta 的 `musicSwap`）；這時專案有背景音樂（`review_pack.music_clips`：有標背景音樂的軌只算那幾軌，沒標就算旁白、說話軌與分離原聲以外的音訊）的話，另外輸出拿掉這些片段的 `<影片名>_無配樂.mp3`（不做響度標準化），審稿頁試聽客戶的新配樂時播它；這一步失敗只在 `notes` 註明，審稿包照樣完成。完成時 `result` 多一個 `review: {"id", "folder", "page"}`。
+客戶審稿包：payload 加 `"review": true`（`format` 只能是 `mp4`，其他回 400）。影片輸出到專案輸出資料夾裡的新資料夾 `<專案>_審稿_<日期時間>`，旁邊寫入審稿網頁 `審稿.html`（vc/review_pack.py，頁面本身在 `app/vc/review_kit/`），輸出當下的鏡頭表存在專案的 `reviews/<id>.json`，回傳的修改意見靠它對回鏡頭。payload 加 `"musicSwap": true` 時（預設 false），審稿頁才顯示「更換配樂」（頁面 meta 的 `musicSwap`）；這時專案有背景音樂（`review_pack.music_clips`：有標背景音樂的軌只算那幾軌，沒標就算旁白、說話軌與分離原聲以外的音訊）的話，另外輸出拿掉這些片段的 `<影片名>_無配樂.mp3`（不做響度標準化），審稿頁試聽客戶的新配樂時播它；這一步失敗只在 `notes` 註明，審稿包照樣完成。完成時 `result` 多一個 `review: {"id", "folder", "page"}`。
 
-首頁的「批次輸出」就是對每個勾選的專案各送一個 `export` 工作（`POST /api/jobs/batch`），輸出通道一次跑一個。
+首頁的「批次輸出」就是對每個勾選的專案各送一個 `export` 工作（`POST /api/jobs/batch`），輸出通道一次跑一個；每支影片存到自己專案的輸出資料夾。
 
 輸出前可先 `GET /api/projects/{pid}/export-check`，回傳 `{"duration", "empty", "missing", "disabled", "missingAudio", "missingOverlays", "audioPastEnd", "captionsPastEnd", "videoHidden", "eraseStale", "glossary", "flashes"}`：`empty`、`missing`、`disabled` 是鏡頭清單的編號（沒有畫面、檔案不見、停用；隱藏畫面或整段被滿版上層片段蓋住的鏡頭看不到文字卡，不列入 `empty`、`missing`），`missingAudio`、`missingOverlays` 是不見的檔名，`...PastEnd` 是超出影片結尾、會被切掉的數量。`glossary` 是字幕疑似錯字 `[{caption, term, fix}]`（顯示中的字幕，依設定的字幕用語表；沒有詞庫時是空陣列）。`eraseStale` 是擦除框還沒擦除（沒按過「擦除」，或擦除後改過框、輸出尺寸）的鏡頭編號，停用與看不到的鏡頭不列；輸出時這些擦除框不處理。`flashes` 是閃幀：畫面切換處只出現 0.25 秒以內的別的畫面，依輸出的影格逐格判斷看得到的是哪個畫面（蓋滿畫面且不透明的最上層上層片段，否則畫面軌的鏡頭；同一個檔連續播的片段算同一段，整條時間軸只有一段時不列），格式 `[{key, start, end, frames, kind, label, layer | shot, before, after, ignored}]`：`start`、`end` 是第一格與最後一格之後那格的時間，`kind` 是 `shot`、`overlay` 或 `black`，`before`、`after` 是前後畫面 `{kind, label, layer | shot}`（開頭、結尾為 `null`），`ignored` 是 `key` 在專案 `flashIgnored` 裡（使用者按了略過；`key` 由前、本身、後三段畫面組成，片段移動後前後畫面一樣就仍算略過）。只列出問題，不會擋下輸出。
 
@@ -760,7 +760,7 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 有指定 `loudness` 時，工作的 `notes` 會寫出調整前後的響度（例如「響度從 -20.3 調整到 -14 LUFS」），峰值太高、loudnorm 改用壓縮時另外註明；混音幾乎無聲（低於 -70 LUFS）時不調整。
 
-完成後 `job["result"]["file"]` 是輸出檔的完整路徑，位在匯出資料夾：設定 `export.folder`（`PUT /api/settings {"export": {"folder": "D:\\影片輸出"}}`），留白時是 `data/exports/`，所有專案共用，影片、音訊與打包 ZIP 都存在這裡。改用共用資料夾前輸出的舊檔留在專案資料夾，`file` 是相對路徑 `exports/...mp4`；`Path(專案資料夾) / file` 兩種都能用，專案資料夾在 `data/projects/<pid>/`。也可用 `GET /api/projects/{pid}/exports` 列出輸出檔。
+完成後 `job["result"]["file"]` 是輸出檔的完整路徑，位在專案的輸出資料夾：專案設定 `settings.exportFolder`（`project.update` `{"patch": {"settings": {"exportFolder": "D:\\港口短片"}}}`）有填時存到那裡，沒填時存到共用匯出資料夾，設定 `export.folder`（`PUT /api/settings {"export": {"folder": "D:\\影片輸出"}}`），留白時是 `data/exports/`。影片、音訊與打包 ZIP 都照這個規則。資料夾在排入佇列時決定，寫進工作的 `payload.folder`（`export` 與 `package` 都有），之後改專案或共用設定只影響新排入的工作，所以不同專案排在同一個佇列也會各自存到自己的資料夾；舊版排入、沒有 `payload.folder` 的工作在執行時才看專案目前的設定。改用共用資料夾前輸出的舊檔留在專案資料夾，`file` 是相對路徑 `exports/...mp4`；`Path(專案資料夾) / file` 兩種都能用，專案資料夾在 `data/projects/<pid>/`。也可用 `GET /api/projects/{pid}/exports` 列出輸出檔。
 
 ## 8. 即時事件（SSE）
 
@@ -783,7 +783,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/system/fonts` | 可用字型 |
 | GET | `/api/title-templates` | 標題範本：`{templates: [{id, name, hint, len, fields: [{key, label, text, color, boxColor}]}]}`，`boxColor` 為 `null` 表示該欄位沒有底色 |
 | POST | `/api/system/ffmpeg` | 重新偵測 ffmpeg |
-| POST | `/api/system/reveal` | 在檔案總管開啟資料夾 `{"what": ...}`：`data`、`logs`、`workflows`、`projects`（所有專案）、`exports`（匯出資料夾）。檔案總管視窗會移到最上層（已開著的資料夾約 1 秒後） |
+| POST | `/api/system/reveal` | 在檔案總管開啟資料夾 `{"what": ...}`：`data`、`logs`、`workflows`、`projects`（所有專案）、`exports`（共用匯出資料夾；加 `"project": pid` 時開這個專案的輸出資料夾，專案沒有另外指定時仍是共用的，專案不存在 404）。檔案總管視窗會移到最上層（已開著的資料夾約 1 秒後） |
 | GET | `/api/system/deps` | 相依套件狀態 `{"items": [{id, required, ready, path, version, installedVersion, latest, update, task}]}`：`installedVersion` 只有用的是 `data/tools` 裡 APP 裝的那份才有值（否則 `null`），`latest` 是目前清單上的版本，`update` 為真代表可以更新 |
 | POST | `/api/system/deps/check` | 讀 GitHub 儲存庫上的 `app/vc/deps.json`，版本較新的元件換成新清單；回傳同上，另加 `remark`（取不到或格式不對時的說明，正常時空字串） |
 | POST | `/api/system/deps/install` | 安裝或更新相依套件 `{"id": ...}`；下載中斷時保留已下載的部分，下次從斷點接著下載，來源失敗時換下一個 |
@@ -801,9 +801,9 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET／PUT | `/api/secrets` | API 金鑰（只回是否已設定與遮罩後的值） |
 | GET／POST | `/api/projects` | 專案列表／新增 `{"name", "settings", "starter"}` |
 | POST | `/api/projects/import?name=x.zip` | 匯入打包的 ZIP（本文為檔案），回 `{"project", "fullBackup", "files", "dropped", "p5Moved"}`：一定新增專案；`p5Moved` 是原本的 p5 頁面在這台電腦找不到、改連到包內 `p5src/` 副本的影片數；預覽檔（`preview2`、`preview4`、`previewAudio`、`previewAudioSpeeds`）不在包內，匯入時移除 |
-| POST | `/api/projects/pick-zip` | 開啟 Windows 選檔視窗（從匯出資料夾開始）選專案 ZIP，回 `{"path"}`（取消時 `""`）；非 Windows 501 |
+| POST | `/api/projects/pick-zip` | 開啟 Windows 選檔視窗（從共用匯出資料夾開始）選專案 ZIP，回 `{"path"}`（取消時 `""`）；非 Windows 501 |
 | POST | `/api/projects/import-file` | 匯入這台電腦上的 ZIP `{"path": 完整路徑}`，不另外複製上傳，原檔留在原處；回傳同 `/api/projects/import`。不是 .zip 時 415，相對路徑或找不到時 404 |
-| GET／DELETE | `/api/projects/{pid}` | 讀取／移到垃圾桶（有工作時 409）。DELETE 加 `?exports=1` 一併刪掉匯出資料夾裡這個專案輸出的檔，回 `{"removedExports", "exportsInUse"}`（被其他程式開著刪不掉的檔數），這些檔無法從垃圾桶還原 |
+| GET／DELETE | `/api/projects/{pid}` | 讀取／移到垃圾桶（有工作時 409）。DELETE 加 `?exports=1` 一併刪掉輸出資料夾（共用或專案自己的）裡這個專案輸出的檔，回 `{"removedExports", "exportsInUse"}`（被其他程式開著刪不掉的檔數），這些檔無法從垃圾桶還原 |
 | POST | `/api/projects/{pid}/open` | 設為最近開啟的專案 |
 | POST | `/api/projects/{pid}/duplicate` | 複製專案 `{"name": "第一版交稿"}`（可省略，最多 120 字，預設原名加「（副本）」），回傳 `{"project": {...}}`，鏡頭與字幕代號和原專案相同，`folder` 與原專案相同；輸出檔、版本紀錄與快取不複製。加 `"background": true` 改排成 `duplicate` 工作（lane `local:copy`），立刻回傳 `{"job": {...}}`，進度是已複製的位元組比例，`payload.bytes` 是要複製的大小，完成後 `result.projectId` 是副本代號；磁碟剩餘空間不足（副本大小加 1 GB）時回 409 |
 | POST | `/api/projects/{pid}/ops` | 修改（第 3 節） |
@@ -834,13 +834,13 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/projects/{pid}/media/{mid}/p5` | p5 動畫的文字與連結（4.1 節） |
 | POST | `/api/projects/{pid}/media/{mid}/p5/link` | 連結或取消連結 p5 頁面（4.1 節） |
 | POST | `/api/projects/{pid}/pick-p5-page` | 選 p5 頁面的系統選檔視窗（4.1 節，只限 Windows） |
-| GET | `/api/projects/{pid}/file?path=...` | 讀取專案內的檔案；`path` 也可以是這個專案輸出到匯出資料夾的完整路徑。支援 Range；影音檔（`video/*`、`audio/*`）的開放式範圍 `bytes=N-` 每次最多回 1 MB（206，`Content-Range` 標出實際範圍），讓播放中的影片不占住瀏覽器對同一主機的 6 條連線；`bytes=a-b`、`bytes=-N`、下載（`download=1`）與其他檔案照請求的範圍回 |
-| GET | `/api/projects/{pid}/exports` | 輸出檔列表：匯出資料夾裡這個專案輸出的檔案，加上專案資料夾的舊檔，`path` 可直接給 `file?path=` |
+| GET | `/api/projects/{pid}/file?path=...` | 讀取專案內的檔案；`path` 也可以是這個專案輸出到輸出資料夾（共用或專案自己的）的完整路徑。支援 Range；影音檔（`video/*`、`audio/*`）的開放式範圍 `bytes=N-` 每次最多回 1 MB（206，`Content-Range` 標出實際範圍），讓播放中的影片不占住瀏覽器對同一主機的 6 條連線；`bytes=a-b`、`bytes=-N`、下載（`download=1`）與其他檔案照請求的範圍回 |
+| GET | `/api/projects/{pid}/exports` | 輸出檔列表：這個專案輸出到任何資料夾（共用或專案自己的，依 `exports/.index.json` 記錄）的檔案，加上專案資料夾的舊檔，`path` 可直接給 `file?path=` |
 | DELETE | `/api/projects/{pid}/exports/{name}` | 刪除輸出檔（`name` 是檔名，只能刪這個專案輸出的檔） |
 | GET | `/api/projects/{pid}/export-check` | 輸出前檢查（第 7 節） |
 | GET | `/api/projects/{pid}/flash-frames` | 只算閃幀，回 `{"flashes"}`（格式同 `export-check`） |
 | GET | `/api/projects/{pid}/captions.srt` | 字幕 SRT |
-| POST | `/api/projects/{pid}/save-srt` | 字幕 SRT 存到匯出資料夾 |
+| POST | `/api/projects/{pid}/save-srt` | 字幕 SRT 存到專案的輸出資料夾 |
 | POST | `/api/projects/{pid}/captions.srt` | 匯入 SRT 字幕（第 6 節） |
 | POST | `/api/projects/{pid}/captions/bilingual` | 匯入中英對照文字成兩軌字幕（6.1 節） |
 | POST | `/api/projects/{pid}/captions/align` | 語音對齊一條字幕軌（6.2 節） |

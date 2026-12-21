@@ -669,6 +669,9 @@ class ProjectStore:
                 except AppError:
                     pass  # keep the default for a value this version cannot read
         settings["width"], settings["height"] = opfields.snap8(settings["width"]), opfields.snap8(settings["height"])
+        # An export folder from another computer is dropped (the shared one is used) unless it is here too.
+        if settings.get("exportFolder") and not Path(settings["exportFolder"]).is_dir():
+            settings.pop("exportFolder")
         pid = new_id("p")
         project.update({"schema": SCHEMA, "id": pid, "rev": 0, "created": now(), "updated": now(),
                         "settings": settings, "name": str(project.get("name") or "").strip()[:120] or "匯入的專案"})

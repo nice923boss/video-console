@@ -134,7 +134,7 @@ function useVideoForm(project, clips, close) {
   const footer = html`
     <${ExportFolderNote} class="modal-foot-note" />
     <${Button} icon="captions" disabled=${!hasCaptions} busy=${savingSrt}
-      title=${hasCaptions ? "不輸出影片，直接把目前的字幕存成 SRT 檔到匯出資料夾" : "這個專案還沒有字幕"} onClick=${srtOnly}>只輸出 SRT<//>
+      title=${hasCaptions ? "不輸出影片，直接把目前的字幕存成 SRT 檔到這個專案的輸出資料夾" : "這個專案還沒有字幕"} onClick=${srtOnly}>只輸出 SRT<//>
     <${Button} onClick=${() => close(null)}>取消<//>
     <${Button} kind="primary" icon="film" busy=${busy} disabled=${!!blocked} title=${blocked || undefined}
       onClick=${submit}>開始輸出<//>`;
@@ -182,7 +182,7 @@ function useVideoForm(project, clips, close) {
     <${Toggle} checked=${burn} onChange=${setBurn} label="把字幕燒進畫面"
       hint=${hasCaptions ? "字型、大小與位置照預覽畫面；關掉時影片不含字幕，可以另外輸出 SRT 字幕檔" : "這個專案還沒有字幕，打開也不會有作用"} />
     ${!burn && hasCaptions && html`<${Toggle} checked=${srt} onChange=${setSrt} label="同時輸出 SRT 字幕檔"
-      hint="影片輸出完成時，在匯出資料夾的影片旁邊存一個同名的 .srt，播放器會自動載入" />`}
+      hint="影片輸出完成時，在輸出資料夾的影片旁邊存一個同名的 .srt，播放器會自動載入" />`}
     <${Toggle} checked=${clipAudio} onChange=${setClipAudio} label="保留影片片段本身的聲音"
       hint="關掉時只會有音軌上的音樂與旁白" />
     <${LoudnessField} value=${loudness} onChange=${setLoudness} />
