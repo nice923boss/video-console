@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import BUILD, VERSION, default_updates, explorer, folderpick, release
+from .. import BUILD, VERSION, default_updates, explorer, folderpick, materials, release
 from ..captions import list_fonts
 from ..diagnostics import clear_logs, debug_bundle, log_bytes
 from ..exportdir import ensure_root, export_root, project_root
@@ -129,6 +129,14 @@ def register(router: Router, app: App) -> None:
             pid = str(body.get("project") or "")
             root = export_root(folder, app.paths.data)
             open_folder(ensure_root(project_root(app.store.get(pid), folder, app.paths.data) if pid else root))
+            return
+        if what == "materials":  # with project: its material folder (settings.materialFolder)
+            folder = materials.folder_of(app.store.get(str(body.get("project") or "")))
+            if not folder:
+                raise AppError("這個專案還沒有設定素材夾")
+            if not Path(folder).is_dir():
+                raise AppError(f"找不到素材夾 {folder}（硬碟沒接上，或已搬走、改名）", 404)
+            open_folder(Path(folder))
             return
         folders = {"data": app.paths.data, "logs": app.paths.logs, "workflows": app.paths.workflows,
                    "projects": app.paths.projects}

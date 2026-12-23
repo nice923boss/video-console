@@ -87,6 +87,14 @@ def safe_filename(name: str, fallback: str = "file", limit: int = 120) -> str:
     return base
 
 
+def long_path(path: Path) -> Path:
+    r"""path in Windows' \\?\ form, which has no 260-character limit; elsewhere, and once done, path itself."""
+    text = os.path.abspath(path)
+    if os.name != "nt" or text.startswith("\\\\?\\"):
+        return Path(text)
+    return Path("\\\\?\\UNC" + text[1:] if text.startswith("\\\\") else "\\\\?\\" + text)
+
+
 def is_within(path: Path, root: Path) -> bool:
     try:
         path.resolve().relative_to(root.resolve())

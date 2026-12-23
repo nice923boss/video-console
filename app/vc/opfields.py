@@ -3,6 +3,7 @@ builders of new shots and overlays. The operations themselves are in ops.py."""
 from __future__ import annotations
 
 import copy
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -299,6 +300,20 @@ def _choice(*values: str) -> Callable[[Any], str]:
         return v
 
     return conv
+
+
+def _material_folder(v: Any) -> str:
+    """Where a project's scripts, sources and renders are kept (materials.py), a full path; "": none. Only the
+    form is checked: it may be on a drive that is unplugged now."""
+    path = _str(1000)(v).strip().strip('"').strip()
+    if not path:
+        return ""
+    if len(path) > 500 or re.search(r"[\x00-\x1f]", path) or not Path(path).is_absolute():
+        raise AppError("素材夾要填完整路徑，例如 F:\\Downloads\\VC\\vc-my-video")
+    full = Path(os.path.normpath(path))
+    if full.parent == full:
+        raise AppError("素材夾不能是整顆磁碟，請選這支影片自己的資料夾")
+    return str(full)
 
 
 def _export_folder(v: Any) -> str:
@@ -610,6 +625,7 @@ SETTINGS_FIELDS = {
     "duckDb": _opt_float(0, 24),  # how far the 背景音樂 rows dip under voice; None: duck.DEFAULT_DB
     "gyroFolder": _str(500),  # where the camera originals are, for gyro stabilization (gyro.locate)
     "exportFolder": _export_folder,  # where this project's videos and ZIPs go; "": the shared export folder
+    "materialFolder": _material_folder,  # its scripts, sources and renders (materials.py); "": not set
 }
 STYLE_FIELDS = {"prompt": _str(4000), "negative": _str(4000), "preset": _str(40)}
 # Switches on the fixed timeline rows; picture-in-picture tracks carry their own in project["layers"].

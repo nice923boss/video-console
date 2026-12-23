@@ -4,18 +4,24 @@ A full backup restores every take and media file, the AI assistant's documents, 
 voice-clean stems and the p5 page folders (p5src/N/); clips linked to a p5 page this computer does not have
 are pointed at the copy (a page path relative to the project folder, made absolute by store.adopt). A hand-off
 package only holds the active pictures, videos and audio, so takes and media whose files it lacks are dropped
-from the imported project. Preview proxies are never packed, so they are made again after import."""
+from the imported project. Preview proxies are never packed, so they are made again after import.
+
+The material folder in a package (materials/) is always extracted. The project is pointed at that copy (the setting
+"materials", made absolute by store.adopt) unless the original folder is on this computer."""
 from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+import time
 import zipfile
 from pathlib import Path
 
+from . import materials
 from .ops import _MEDIA_PATH
 from .package import EXTRA_PREFIXES, FORMAT, package_layout
-from .util import AppError, is_within
+from .util import AppError, is_within, long_path
 
 log = logging.getLogger("vc.unpack")
 
@@ -90,10 +96,10 @@ def _prune(project: dict, restored: set[str]) -> int:
     return dropped
 
 
-def _safe_extra(name: str, dst: Path) -> bool:
-    """A full backup's document / review / stem / p5 file name that stays inside dst."""
+def _safe_extra(name: str, dst: Path, prefixes: tuple[str, ...]) -> bool:
+    """A document / review / stem / p5 / material file name that stays inside dst."""
     parts = name.split("/")
-    return (name.startswith(EXTRA_PREFIXES) and not name.endswith("/") and "\\" not in name and ":" not in name
+    return (name.startswith(prefixes) and not name.endswith("/") and "\\" not in name and ":" not in name
             and all(part not in ("", ".", "..") for part in parts) and is_within(dst / name, dst))
 
 
@@ -117,10 +123,47 @@ def _rebase_p5(project: dict, sources: object, restored: set[str]) -> int:
     return moved
 
 
+def _room_for(zf: zipfile.ZipFile, dst: Path) -> None:
+    need = sum(info.file_size for info in zf.infolist())
+    free = shutil.disk_usage(dst).free
+    if need > free:
+        raise AppError(f"磁碟空間不足：匯入需要約 {need / (1 << 30):.1f} GB，"
+                       f"專案資料夾所在的磁碟只剩 {free / (1 << 30):.1f} GB", 409)
+
+
+def _extract(zf: zipfile.ZipFile, name: str, target: Path) -> None:
+    """Material files keep their dates: a build script may compare them to see what to render again."""
+    target = long_path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with zf.open(name) as src, open(target, "wb") as out:
+        shutil.copyfileobj(src, out, _CHUNK)
+    if name.startswith(materials.PREFIX):
+        try:
+            when = time.mktime((*zf.getinfo(name).date_time, 0, 0, -1))
+            os.utime(target, (when, when))
+        except (ValueError, OverflowError, OSError):
+            pass
+
+
+def _keep_materials(project: dict, restored: set[str]) -> dict | None:
+    """Point the project at the material folder that came out of the package unless its own is on this computer;
+    {files, kept: whether the original is used} or None when the package has none."""
+    count = sum(name.startswith(materials.PREFIX) for name in restored)
+    if not count:
+        if materials.folder_of(project) == materials.DIR:
+            project["settings"].pop("materialFolder")
+        return None
+    folder = materials.folder_of(project)
+    kept = bool(folder) and Path(folder).is_absolute() and Path(folder).is_dir()
+    if not kept:
+        project["settings"]["materialFolder"] = materials.DIR
+    return {"files": count, "kept": kept}
+
+
 def unpack_package(zip_path: Path, dst: Path) -> dict:
     """Extract the package at zip_path into the empty folder dst.
 
-    Returns {"project", "fullBackup", "files", "dropped", "p5Moved"}; the project still carries its old id."""
+    Returns {"project", "fullBackup", "files", "dropped", "p5Moved", "materials"}; the project still carries its old id."""
     try:
         zf = zipfile.ZipFile(zip_path)
     except (zipfile.BadZipFile, OSError):
@@ -133,6 +176,8 @@ def unpack_package(zip_path: Path, dst: Path) -> dict:
         manifest = _read_json(zf, "manifest.json") if "manifest.json" in names else None
         manifest = manifest if isinstance(manifest, dict) and manifest.get("format") == FORMAT else {}
         full = bool(manifest.get("fullBackup"))
+        prefixes = (*(EXTRA_PREFIXES if full else ()), *((materials.PREFIX,) if manifest.get("materials") else ()))
+        _room_for(zf, dst)
         restored: set[str] = set()
         for arc, rel, _ in package_layout(project, {"fullBackup": full, "includeVideos": True}):
             if rel in restored or arc not in names:
@@ -145,19 +190,18 @@ def unpack_package(zip_path: Path, dst: Path) -> dict:
             with zf.open(arc) as src, open(target, "wb") as out:
                 shutil.copyfileobj(src, out, _CHUNK)
             restored.add(rel)
-        for name in sorted(names) if full else []:
-            if name in restored or not name.startswith(EXTRA_PREFIXES):
+        for name in sorted(names) if prefixes else []:
+            if name in restored or not name.startswith(prefixes):
                 continue
-            if not _safe_extra(name, dst):
+            if not _safe_extra(name, dst, prefixes):
                 log.warning("Skipped unsafe package path %r", name)
                 continue
-            target = dst / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(name) as src, open(target, "wb") as out:
-                shutil.copyfileobj(src, out, _CHUNK)
+            _extract(zf, name, dst / name)
             restored.add(name)
     dropped = _prune(project, restored)
     moved = _rebase_p5(project, manifest.get("p5Sources"), restored)
+    kept = _keep_materials(project, restored)
     log.info("Unpacked %s (%s, %d files, %d dropped)", zip_path.name, "full" if full else "hand-off",
              len(restored), dropped)
-    return {"project": project, "fullBackup": full, "files": len(restored), "dropped": dropped, "p5Moved": moved}
+    return {"project": project, "fullBackup": full, "files": len(restored), "dropped": dropped, "p5Moved": moved,
+            "materials": kept}

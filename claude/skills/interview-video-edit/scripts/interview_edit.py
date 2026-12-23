@@ -146,7 +146,7 @@ def prepare(args) -> None:
     if args.pid:
         project = vc.project(args.pid)
     else:
-        project = vc.create_project(args.name, 1920, 1080, 30)
+        project = vc.create_project(args.name, 1920, 1080, 30, materials=work)
         print(f"建立專案 {project['id']} {args.name}", flush=True)
         first = project["shots"][0]
         extra = [{**first, "id": new_id("s"), "name": v.stem} for v in videos[1:]]

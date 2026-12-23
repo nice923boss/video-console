@@ -30,6 +30,10 @@
 .export-folder .icon-btn { flex: none; margin-left: -2px; }
 .export-folder .btn { flex: none; }
 
+/* The project's material folder in the project settings (material-folder.js) */
+.material-folder { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.material-folder-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* Home */
 
 .view-home { background: var(--bg); }

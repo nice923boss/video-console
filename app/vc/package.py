@@ -3,7 +3,7 @@
 A full backup also carries every referenced media file under its own media/ path, the AI assistant's
 documents, review snapshots, voice-clean stems and the folders of the linked p5 pages (p5src/N/, listed in
 manifest.json as p5Sources), so it can be imported on another computer and edited on; manifest.json says
-which kind a package is."""
+which kind a package is. Either kind can also carry the project's material folder (materials/, materials.py)."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from . import VERSION
+from . import VERSION, materials
 from .export import captions_srt, export_filename, shots_csv
 from .exportdir import file_ref, project_exports, unique_path
 from .p5src import linked_pages
@@ -33,7 +33,6 @@ _FILE_KEYS = ("file", "original", "thumb", "strip", "wave")
 P5_DIR = "p5src"
 # Folders and files a full backup restores besides the media/ files package_layout lists.
 EXTRA_PREFIXES = (f"{DOCS_DIR}/", f"{REVIEWS}/", f"{CLEAN_DIR}/", f"{P5_DIR}/")
-_P5_SKIP = {"node_modules", "__pycache__", "venv"}
 P5_MAX = 2 * 1024 ** 3  # a p5 page folder is scripts, fonts and pictures; past this it is not one
 
 
@@ -97,7 +96,7 @@ def _tree(root: Path, prefix: str, limit: int | None = None) -> list[tuple[str, 
     out: list[tuple[str, Path]] = []
     total = 0
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _P5_SKIP and not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames if d not in materials.SKIP_DIRS and not d.startswith("."))
         for name in sorted(filenames):
             if not name.startswith(".") and not name.endswith(".part"):
                 path = Path(dirpath) / name
@@ -116,10 +115,11 @@ def live_audio_clips(project: dict) -> set[str]:
     return {a["id"] for a in [*(project.get("audio") or []), *parked, *shots] if isinstance(a, dict) and a.get("id")}
 
 
-def backup_extras(project: dict, project_dir: Path, p5: bool = True) -> tuple[list[tuple[str, Path]], list[dict], list[str]]:
+def backup_extras(project: dict, project_dir: Path, p5: bool = True,
+                  packed: frozenset[str] = frozenset()) -> tuple[list[tuple[str, Path]], list[dict], list[str]]:
     """What a full backup holds besides media files: (archive name, path) pairs, the p5 source folders
     [{dir: "p5src/1", from: original folder}] (when p5), and the p5 folders it could not take (missing or
-    too big)."""
+    too big). packed: p5 folders already in the package with the material folder."""
     files = [*_tree(project_dir / DOCS_DIR, DOCS_DIR), *_tree(project_dir / REVIEWS, REVIEWS)]
     live = live_audio_clips(project)
     clean = project_dir / CLEAN_DIR
@@ -130,6 +130,8 @@ def backup_extras(project: dict, project_dir: Path, p5: bool = True) -> tuple[li
     left: list[str] = []
     roots = list(dict.fromkeys(Path(page).parent for page in linked_pages(project))) if p5 else []
     for root in roots:
+        if str(root) in packed:
+            continue
         tree = _tree(root, f"{P5_DIR}/{len(sources) + 1}", P5_MAX) if root.is_dir() else None
         if not tree:
             left.append(str(root))
@@ -172,13 +174,19 @@ def build_package(
     out_dir: Path | None = None,
 ) -> dict:
     """Write <out_dir>/<name>_<time>_package.zip (default the project's exports/) and return
-    {file, name, size, count, missing, p5Sources, p5Left}."""
-    opts = {"includeVideos": True, "includeExport": True, "fullBackup": False, "includeP5": True, **(opts or {})}
+    {file, name, size, count, missing, p5Sources, p5Left, materials: {files, bytes, skipped, left} or None};
+    left: material files that could not be read (in use, or gone since the scan)."""
+    opts = {"includeVideos": True, "includeExport": True, "fullBackup": False, "includeP5": True,
+            "includeMaterials": False, **(opts or {})}
     files, pictures, missing = plan_package(project, project_dir, opts)
     sources: list[dict] = []
     left: list[str] = []
+    folder = materials.require(project, project_dir) if opts["includeMaterials"] else None
+    found = materials.scan(folder) if folder else None
+    in_materials = materials.p5_sources(folder, linked_pages(project)) if folder else []
     if opts["fullBackup"]:
-        extras, sources, left = backup_extras(project, project_dir, bool(opts["includeP5"]))
+        extras, sources, left = backup_extras(project, project_dir, bool(opts["includeP5"]),
+                                              frozenset(s["from"] for s in in_materials))
         taken = {arc for arc, _ in files}
         files.extend((arc, path) for arc, path in extras if arc not in taken)
     texts = {
@@ -189,7 +197,9 @@ def build_package(
         "manifest.json": json.dumps({"format": FORMAT, "version": 1, "app": VERSION,
                                      "fullBackup": bool(opts["fullBackup"]),
                                      "includeVideos": bool(opts["includeVideos"]),
-                                     "p5Sources": sources}, ensure_ascii=False, indent=2),
+                                     "materials": {"dir": materials.DIR, "from": str(folder),
+                                                   "files": len(found.files), "bytes": found.bytes} if found else None,
+                                     "p5Sources": [*sources, *in_materials]}, ensure_ascii=False, indent=2),
     }
     srt = captions_srt(project)
     if srt:
@@ -200,28 +210,48 @@ def build_package(
     final = unique_path(out_dir, Path(export_filename(project)).stem + "_package.zip")
     name = final.name
     part = out_dir / f".{name}.part"
-    total = max(1, sum(path.stat().st_size for _, path in files))
+    total = max(1, sum(path.stat().st_size for _, path in files) + (found.bytes if found else 0))
     done = 0
+    unread: list[str] = []
+
+    def add(zf: zipfile.ZipFile, arc: str, path: Path) -> None:
+        nonlocal done
+        with path.open("rb") as src:
+            # Pictures and videos are already compressed; storing them keeps packing fast.
+            info = zipfile.ZipInfo.from_file(path, arc, strict_timestamps=False)
+            info.compress_type = zipfile.ZIP_STORED
+            with zf.open(info, "w") as dst:
+                while chunk := src.read(_CHUNK):
+                    if cancelled and cancelled():
+                        raise AppError("已取消", 499)
+                    dst.write(chunk)
+                    done += len(chunk)
+                    if on_progress:
+                        on_progress(min(1.0, done / total))
+
     try:
         with zipfile.ZipFile(part, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for arc, text in texts.items():
                 zf.writestr(arc, text.encode("utf-8"))
             for arc, path in files:
-                # Pictures and videos are already compressed; storing them keeps packing fast.
-                info = zipfile.ZipInfo.from_file(path, arc)
-                info.compress_type = zipfile.ZIP_STORED
-                with path.open("rb") as src, zf.open(info, "w") as dst:
-                    while chunk := src.read(_CHUNK):
-                        if cancelled and cancelled():
-                            raise AppError("已取消", 499)
-                        dst.write(chunk)
-                        done += len(chunk)
-                        if on_progress:
-                            on_progress(done / total)
+                add(zf, arc, path)
+            for rel, path, _ in found.files if found else []:
+                if cancelled and cancelled():
+                    raise AppError("已取消", 499)
+                try:
+                    path.open("rb").close()
+                except OSError:
+                    unread.append(rel)
+                    continue
+                add(zf, materials.PREFIX + rel, path)
         replace_with_retry(part, final)
     except BaseException:
         part.unlink(missing_ok=True)
         raise
-    log.info("Packaged %s (%d files, %d missing)", name, len(files) + len(texts), missing)
+    count = len(files) + len(texts) + (len(found.files) - len(unread) if found else 0)
+    log.info("Packaged %s (%d files, %d missing)", name, count, missing)
+    packed = {"files": len(found.files) - len(unread), "bytes": found.bytes, "skipped": len(found.skipped),
+              "left": unread} if found else None
     return {"file": file_ref(final, project_dir), "name": name, "size": final.stat().st_size,
-            "count": len(files) + len(texts), "missing": missing, "p5Sources": len(sources), "p5Left": left}
+            "count": count, "missing": missing, "p5Sources": len(sources) + len(in_materials), "p5Left": left,
+            "materials": packed}

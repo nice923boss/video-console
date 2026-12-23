@@ -22,6 +22,7 @@ import { isStabilized, stabilizeShots } from "./tl-commands.js";
 import { autoStabilize } from "./auto-stab.js";
 import { StyleLibrary } from "./style-library.js";
 import { ReviewSection } from "./review-list.js";
+import { MaterialFolderField } from "./material-folder.js";
 
 const TABS = [
   { id: "content", label: "描述", icon: "pencil" },
@@ -160,6 +161,9 @@ function ProjectPanel({ project }) {
             onCommit=${(fadeOut) => setSettings({ fadeOut }, "修改片尾淡出")} />
         <//>
       </div>
+    <//>
+    <${Section} title="素材夾" icon="folder">
+      <${MaterialFolderField} pid=${project.id} folder=${st.materialFolder || ""} />
     <//>
     <${Section} title="專案備註" icon="book" collapsible id="insp-notes" defaultOpen=${true}>
       <${DraftText} multiline rows=${4} value=${project.notes || ""} placeholder="劇情大綱、拍攝重點、待辦事項…"

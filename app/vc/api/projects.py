@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import edits, folderpick, scriptsync, shake
+from .. import edits, folderpick, materials, scriptsync, shake
 from ..exportcheck import export_check
 from ..flashframes import flash_frames
 from ..exportdir import export_root, remove_shared_exports
+from ..opfields import SETTINGS_FIELDS
 from ..ops import apply_ops
 from ..pacing import break_down, fill_coverage, pace_notes
 from ..script import MAX_SHOTS, docx_to_text, normalize_shot, parse_script
@@ -112,7 +113,9 @@ def register(router: Router, app: App) -> None:
             shutil.rmtree(work, ignore_errors=True)
         app.settings.set_last_project(project["id"])
         return {"project": project, "fullBackup": result["fullBackup"], "files": result["files"],
-                "dropped": result["dropped"], "p5Moved": result["p5Moved"]}
+                "dropped": result["dropped"], "p5Moved": result["p5Moved"],
+                "materials": result["materials"] and {**result["materials"],
+                                                      "copy": str(store.project_dir(project["id"]) / materials.DIR)}}
 
     @router.route("POST", "/api/projects/import")
     def project_import(req: Request) -> dict:
@@ -276,6 +279,33 @@ def register(router: Router, app: App) -> None:
         if not rev.isdigit():
             raise AppError("找不到這個版本", 404)
         return store.restore_history(req.params["pid"], int(rev))
+
+    # ------------------------------------------------------------------ material folder (materials.py)
+    @router.route("GET", "/api/projects/{pid}/materials")
+    def project_materials(req: Request) -> dict:
+        pid = req.params["pid"]
+        return materials.status(store.get(pid), store.project_dir(pid))
+
+    @router.route("POST", "/api/projects/{pid}/materials")
+    def project_set_materials(req: Request) -> dict:
+        """{folder, create}: remember the project's material folder ("": none), making it when create is not false.
+        Not on the undo stack, like the export folder: it is where files are, not an edit."""
+        pid = req.params["pid"]
+        data = req.json_object()
+        if not isinstance(data.get("folder"), str):
+            raise AppError("請填 folder（素材夾的完整路徑，空字串代表不設定）")
+        folder = SETTINGS_FIELDS["materialFolder"](data["folder"])
+        if folder:
+            path = materials.check(folder, store.project_dir(pid))
+            if data.get("create", True):
+                try:
+                    path.mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    raise AppError(f"無法建立素材夾 {folder}（{exc.strerror or exc}）") from exc
+        if folder != materials.folder_of(store.get(pid)):
+            apply_user(pid, [{"op": "project.update", "patch": {"settings": {"materialFolder": folder}}}],
+                       undoable=False, label="設定素材夾")
+        return materials.status(store.get(pid), store.project_dir(pid))
 
     # ------------------------------------------------------------------ disk usage
     @router.route("GET", "/api/projects/{pid}/usage")

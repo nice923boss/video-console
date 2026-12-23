@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
-from . import opfields, p5src
+from . import materials, opfields, p5src
 from . import ops as opsmod
 from .cover import sync_hidden
 from .emptytracks import prune_ops
@@ -105,10 +105,12 @@ def _copy_plan(src_dir: Path) -> tuple[list[Path], list[tuple[Path, int]]]:
     dirs: list[Path] = []
     files: list[tuple[Path, int]] = []
     for root, subdirs, names in os.walk(src_dir):
-        subdirs[:] = sorted(d for d in subdirs if d not in _COPY_SKIP)
         rel = Path(root).relative_to(src_dir)
+        # The user's own files an import brought in: a folder of theirs may be called exports or cache.
+        skip = () if rel.parts[:1] in ((materials.DIR,), ("p5src",)) else _COPY_SKIP
+        subdirs[:] = sorted(d for d in subdirs if d not in skip)
         dirs.append(rel)
-        files += [(rel / n, (Path(root) / n).stat().st_size) for n in sorted(names) if n not in _COPY_SKIP]
+        files += [(rel / n, (Path(root) / n).stat().st_size) for n in sorted(names) if n not in skip]
     return dirs, files
 
 
@@ -636,6 +638,7 @@ class ProjectStore:
             name = str(name or "").strip()[:120] or f"{src['name']}（副本）"
             src.update({"id": new_pid, "name": name, "rev": 0, "created": now(), "updated": now()})
             p5src.rebase_pages(src, dst_dir, src_dir)  # a backup's own p5 copy came along
+            materials.rebase(src, dst_dir, src_dir)
             write_json_atomic(staging / "project.json", src)
             staging.rename(dst_dir)
         except OSError as exc:
@@ -659,6 +662,9 @@ class ProjectStore:
 
     def adopt(self, folder: Path, project: dict) -> dict:
         """Move an unpacked project folder (see unpack.py) in as a new project with a fresh id."""
+        pid = new_id("p")
+        dst = self.paths.projects / pid
+        materials.rebase(project, dst)
         defaults = self._defaults()
         settings = {"width": defaults["width"], "height": defaults["height"], "fps": defaults["fps"],
                     "aspect": defaults["aspect"], "fadeIn": 0.0, "fadeOut": 0.0}
@@ -672,12 +678,10 @@ class ProjectStore:
         # An export folder from another computer is dropped (the shared one is used) unless it is here too.
         if settings.get("exportFolder") and not Path(settings["exportFolder"]).is_dir():
             settings.pop("exportFolder")
-        pid = new_id("p")
         project.update({"schema": SCHEMA, "id": pid, "rev": 0, "created": now(), "updated": now(),
                         "settings": settings, "name": str(project.get("name") or "").strip()[:120] or "匯入的專案"})
         for sub in _SUBDIRS:
             (folder / sub).mkdir(parents=True, exist_ok=True)
-        dst = self.paths.projects / pid
         p5src.rebase_pages(project, dst)
         write_json_atomic(folder / "project.json", project)
         shutil.move(str(folder), str(dst))

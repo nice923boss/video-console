@@ -53,7 +53,7 @@ python app/main.py --stop              # 關閉正在執行的 VC
 | 欄位 | 內容 |
 |---|---|
 | `id`、`name`、`rev` | `rev` 每次修改加 1 |
-| `settings` | `width`、`height`（自動對齊 8 的倍數）、`fps`（1~60，整數或 29.97；29.97 輸出成 30000/1001）、`aspect`、`fadeIn`、`fadeOut`、`captionStyle`（專案預設字幕樣式的 id，指向 `captionStyles` 裡的一個樣式；新專案預設帶一個「常用：白字細黑框」樣式並設為預設，樣式庫開了自動加入且有樣式時改帶樣式庫）、`exportFolder`（這個專案的輸出資料夾，完整路徑，最多 500 字，前後引號自動去掉，相對路徑或含控制字元回 400；`""` 或沒有時用共用匯出資料夾 `export.folder`；只檢查格式，資料夾到輸出時才建立；APP 改這個欄位時送 `undoable: false`，不列入復原步驟；匯入專案時資料夾在這台電腦不存在就丟掉） |
+| `settings` | `width`、`height`（自動對齊 8 的倍數）、`fps`（1~60，整數或 29.97；29.97 輸出成 30000/1001）、`aspect`、`fadeIn`、`fadeOut`、`captionStyle`（專案預設字幕樣式的 id，指向 `captionStyles` 裡的一個樣式；新專案預設帶一個「常用：白字細黑框」樣式並設為預設，樣式庫開了自動加入且有樣式時改帶樣式庫）、`exportFolder`（這個專案的輸出資料夾，完整路徑，最多 500 字，前後引號自動去掉，相對路徑或含控制字元回 400；`""` 或沒有時用共用匯出資料夾 `export.folder`；只檢查格式，資料夾到輸出時才建立；APP 改這個欄位時送 `undoable: false`，不列入復原步驟；匯入專案時資料夾在這台電腦不存在就丟掉）、`materialFolder`（素材夾：這支影片的腳本、工具、算圖結果放在哪個資料夾，格式規則和 `exportFolder` 相同，另外不能是整顆磁碟；用 7.1 節的端點設定會順便建立資料夾） |
 | `shots` | 鏡頭陣列，順序就是時間軸順序 |
 | `takes` | `{take_id: 版本}`，每支匯入或生成的影片、圖片都是一個版本。影片版本與素材可能有 `preview2`、`preview4`：1/2、1/4 解析度預覽檔的路徑（`media/thumbs/<id>_p2.mp4`），由 `preview-files` 產生，只供預覽播放，輸出一律用原檔。有聲音的版本與素材另有 `previewAudio`：預覽播放聲音用的 16 位元立體聲 48 kHz WAV（`media/thumbs/<id>_a.wav`），由 `audio-files` 產生。以 1 以外速度播放的聲音另有 `previewAudioSpeeds`：`{速度鍵: 路徑}`，速度鍵是四捨五入到小數 4 位、去掉尾端 0 的速度（`0.5`、`1.3333`），檔案（`media/thumbs/<id>_a_<速度鍵>.wav`）用輸出同一組 atempo 變速、音高不變 |
 | `captions` | 字幕陣列 `{id, start, end, text, say, position, speaker, style, x, y, shot, title, track, pair, disabled, kt}`，時間是序列上的秒數。`say`（最多 500 字，`null` 或空字串時沒有）是配音念法：生成配音時念這段文字，畫面上的字幕不變（例如字幕寫 `Claude`、念法寫 `克勞德`）。`kt` 是 KTV 刷字關鍵幀（6.3 節）：去掉頭尾空白後每個字開始變色的時間，加上最後一個字唱完的時間（比字數多 1 個），都是相對字幕開始的秒數，不會比前一個早；字幕樣式開了 `highlight` 且個數對得上字數時，預覽與輸出把唱到的部分刷成 `highlightColor`（外框 `highlightOutline`）。用 `caption.update` 改文字時，留下的字保留原本的關鍵幀，換掉的字平分被換掉那段的時間；只改 `start`（修剪開頭）時關鍵幀留在時間軸上的原位；整句移動時一起移動。`track` 是所在的字幕軌（`captionTracks` 的 id；沒有或指向已不存在的軌道時算在主字幕軌）。`pair` 是這句所翻譯那句字幕的 id（雙語匯入時英文指向中文），語音對齊時兩句一起移動。`disabled: true` 時保留位置，但不顯示、不輸出、不寫進 SRT。`title: true` 是標題字卡（GR-10）：照樣燒進輸出，但不寫進 SRT。`shot` 是對應的鏡頭，同一鏡頭可以對應多句。設了 `x`、`y`（拖曳過）的字幕在同時出現又互相蓋到時，輸出與預覽會依開始時間把後出現的往畫面中央方向移開 |
@@ -616,7 +616,7 @@ p5-comfyui-animation 做的透明 WebM 可以連結它的 p5 頁面，列出片�
 | `align` | 語音對齊字幕（6.2 節） | `{"track": "main" 或字幕軌 id}`，不需要 `shotId` |
 | `lyrics` | 歌詞對齊（KTV，6.3 節） | `{"text": 歌詞, "language"}`，不需要 `shotId` |
 | `export` | 輸出影片 | 見第 7 節 |
-| `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`folder` 是這次存放的完整資料夾路徑（不改輸出資料夾設定，相對路徑 400），省略時排入當下就填上專案的輸出資料夾（`settings.exportFolder`，沒有時是共用匯出資料夾），之後改設定不影響已排入的工作 |
+| `package` | 打包 ZIP（`fullBackup` 時標題為「匯出專案」） | `{"includeVideos", "includeExport", "fullBackup", "includeP5", "includeMaterials", "folder"}`：`fullBackup` 另外放進 docs/（AI 助理文件）、reviews/（審稿紀錄）、media/clean/ 裡仍在使用的人聲淨化檔；`includeP5`（預設 true，只在 `fullBackup` 時有效）把每個連結的 p5 頁面所在資料夾放進 `p5src/N/`（略過 node_modules、venv、__pycache__ 與隱藏檔，單一資料夾超過 2 GB 或找不到時略過並寫進工作備註），manifest.json 的 `p5Sources` 列出 `[{"from": 原資料夾, "dir": "p5src/N"}]`；`includeMaterials`（預設 false，不需要 `fullBackup`）把專案的素材夾放進 `materials/`，見 7.1 節；`folder` 是這次存放的完整資料夾路徑（不改輸出資料夾設定，相對路徑 400），省略時排入當下就填上專案的輸出資料夾（`settings.exportFolder`，沒有時是共用匯出資料夾），之後改設定不影響已排入的工作 |
 | `duplicate` | 建立副本（同 `POST /api/projects/{pid}/duplicate` 加 `"background": true`） | `{"name"}`，不需要 `shotId`；完成後 `result.projectId` 是副本代號，取消時刪掉複製到一半的檔案 |
 | `voice` | 文字轉配音 | 依配音引擎設定。`{"captionId"}` 念這句字幕（有 `say` 時念 `say`）。加 `"through": 另一句字幕 id` 時把兩句之間（含）同一人物的字幕連成一段念（AU-16，最多 40 句、1000 字；沒指定人物的字幕併入，人物不同時回 400）：兩個漢字之間的空白讀成逗號（英文、數字旁的空白照留），字幕結尾沒有標點時補逗號；有 `say` 的字幕照 `say` 念，結尾沒有標點時直接接下一句、不補逗號（一句話跨兩句字幕時用）。配音放在第一句開頭、`captionId` 是第一句，媒體 `source.captionIds` 記錄整段的字幕，第二句起的字幕開始時間移到配音念到它自己的字的位置，上一句的結尾跟著接上，最後一句結尾不早於配音結束。`say` 可以多念字幕上沒有的字（例如念出畫面上的標題字卡）：寫在字幕的字前面時，配音提早這麼多開始，字幕仍在念到它的字時出現；寫在後面時，字幕在它的字念完時結束，多念的部分沒有字幕。對整段中任何一句重新配音都會重配整段，取代原本的片段。`{"captionId", "repair": true}` 是「用講師原聲修正」：從同一份講師影片取一段連續講話（不含這句）讓 Audio8Voice 匯入成聲音（每份影片一次，之後重用），用它念出字幕的新文字（有 `say` 時念 `say`）放到配音軌（片段 `volume` 等於這段原聲修正前的音量，壓縮器設定一併沿用）。第一次修正時建立人物「講師原聲（影片名）」，語速 1.0，朗讀參數預填 `pause` 0.58、`comma` 0.31、`treble` 2.5、`loudness` -16（文澤旁白的設定，不含語速）；之後照這個人物的語速與朗讀參數合成，媒體 `source` 記錄 `speed`、朗讀參數與 `say`，跟一般配音一樣用來判斷要不要重新生成。舊版建立、沒有任何朗讀欄位的講師原聲人物，下次修正時補上這組預設（同一步、可復原）；在人物設定清空的欄位（值為 `null`）不會被填回；字幕底下的畫面切成獨立鏡頭、原聲靜音、放慢到新語音的長度（不加速），後面的鏡頭、字幕、配音、投影片、上層畫面、分離的原聲一起往後移。同一句再修正時從原本長度重新配合。需要 Audio8Voice（沒開時會自動啟動，見 9 節 `/api/voice/start`） |
 | `image`、`video` | ComfyUI 或雲端生成 | 依工作流程設定。`image` 可帶 `chainVideo: true`（完成後接著生影片）與 `chainUpscale: true`（先用 ComfyUI 放大範本放大，放大後的圖片成為鏡頭圖片再生影片，只在 `chainVideo` 時有效） |
@@ -762,6 +762,24 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 完成後 `job["result"]["file"]` 是輸出檔的完整路徑，位在專案的輸出資料夾：專案設定 `settings.exportFolder`（`project.update` `{"patch": {"settings": {"exportFolder": "D:\\港口短片"}}}`）有填時存到那裡，沒填時存到共用匯出資料夾，設定 `export.folder`（`PUT /api/settings {"export": {"folder": "D:\\影片輸出"}}`），留白時是 `data/exports/`。影片、音訊與打包 ZIP 都照這個規則。資料夾在排入佇列時決定，寫進工作的 `payload.folder`（`export` 與 `package` 都有），之後改專案或共用設定只影響新排入的工作，所以不同專案排在同一個佇列也會各自存到自己的資料夾；舊版排入、沒有 `payload.folder` 的工作在執行時才看專案目前的設定。改用共用資料夾前輸出的舊檔留在專案資料夾，`file` 是相對路徑 `exports/...mp4`；`Path(專案資料夾) / file` 兩種都能用，專案資料夾在 `data/projects/<pid>/`。也可用 `GET /api/projects/{pid}/exports` 列出輸出檔。
 
+### 7.1 素材夾（materials）
+
+專案的 `settings.materialFolder` 記錄這支影片的腳本、工具、算圖結果放在電腦上的哪個資料夾。用程式建立專案時就填好，之後打包可以一起放進 ZIP，微調時也找得到原本的檔案。
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/projects/{pid}/materials` | 目前的素材夾 `{"folder", "exists", "files", "bytes", "skipped", "skippedCount", "inProject"}`：`folder` 沒設定時是 `""`；`files`、`bytes` 是打包時會放進去的檔案數與位元組；`skipped` 是略過的項目，`skippedCount` 是總數；`inProject` 為 true 時素材夾在專案資料夾裡（匯入備份還原的） |
+| POST | `/api/projects/{pid}/materials` | 設定素材夾 `{"folder": 完整路徑, "create": true}`，回傳同 GET。`create` 預設 true，資料夾不存在時建立；false 時只記路徑。`folder` 給 `""` 清除設定（不刪檔案）。不列入復原步驟。相對路徑、整顆磁碟、包含專案資料夾的路徑回 400 |
+
+用戶端：`vc.create_project(名稱, 寬, 高, 影格率, materials=路徑)`、`vc.materials(pid)`、`vc.set_materials(pid, 路徑)`。
+
+打包：`package` 工作的 payload 加 `"includeMaterials": true`，素材夾放進 ZIP 的 `materials/`，manifest.json 的 `materials` 是 `{"dir", "from": 原路徑, "files", "bytes"}`（沒放時是 null）。設定的資料夾找不到時回 409；沒有設定素材夾時照常打包，工作備註會註明。
+
+- 略過：`node_modules`、`venv`、`__pycache__`、`.` 開頭的檔案與資料夾、`.part`、VC 打包的 `*_package.zip`（含 `-N`）、連結資料夾。使用中讀不到的檔案跳過並寫進工作備註。
+- `fullBackup` 時，p5 頁面在素材夾裡的不再另外放 `p5src/`。
+
+匯入（`/api/projects/import`、`import-file`）一律把素材夾還原到新專案的 `data/projects/<pid>/materials/`，不寫回原路徑。回傳的 `materials` 是 `{"files", "kept", "copy"}`：`copy` 是還原的位置；`kept` 為 true 表示原路徑在這台電腦還在，`materialFolder` 不變；false 表示已改指到 `copy`。磁碟空間不足回 409。
+
 ## 8. 即時事件（SSE）
 
 `GET /api/events`，每則格式 `data: {"type": "...", "data": {...}}`。第一則是 `hello`（`{"instance", "version", "build"}`；重新連線後 `build` 和先前不同，代表 VC 已換成新版，介面會提示重新整理），緩衝溢位時送 `resync`（重新抓全部狀態），閒置時送 `: ping` 註解行。
@@ -783,7 +801,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/system/fonts` | 可用字型 |
 | GET | `/api/title-templates` | 標題範本：`{templates: [{id, name, hint, len, fields: [{key, label, text, color, boxColor}]}]}`，`boxColor` 為 `null` 表示該欄位沒有底色 |
 | POST | `/api/system/ffmpeg` | 重新偵測 ffmpeg |
-| POST | `/api/system/reveal` | 在檔案總管開啟資料夾 `{"what": ...}`：`data`、`logs`、`workflows`、`projects`（所有專案）、`exports`（共用匯出資料夾；加 `"project": pid` 時開這個專案的輸出資料夾，專案沒有另外指定時仍是共用的，專案不存在 404）。檔案總管視窗會移到最上層（已開著的資料夾約 1 秒後） |
+| POST | `/api/system/reveal` | 在檔案總管開啟資料夾 `{"what": ...}`：`data`、`logs`、`workflows`、`projects`（所有專案）、`materials`（要加 `"project": pid`，開這個專案的素材夾，沒設定或找不到時 404）、`exports`（共用匯出資料夾；加 `"project": pid` 時開這個專案的輸出資料夾，專案沒有另外指定時仍是共用的，專案不存在 404）。檔案總管視窗會移到最上層（已開著的資料夾約 1 秒後） |
 | GET | `/api/system/deps` | 相依套件狀態 `{"items": [{id, required, ready, path, version, installedVersion, latest, update, task}]}`：`installedVersion` 只有用的是 `data/tools` 裡 APP 裝的那份才有值（否則 `null`），`latest` 是目前清單上的版本，`update` 為真代表可以更新 |
 | POST | `/api/system/deps/check` | 讀 GitHub 儲存庫上的 `app/vc/deps.json`，版本較新的元件換成新清單；回傳同上，另加 `remark`（取不到或格式不對時的說明，正常時空字串） |
 | POST | `/api/system/deps/install` | 安裝或更新相依套件 `{"id": ...}`；下載中斷時保留已下載的部分，下次從斷點接著下載，來源失敗時換下一個 |
@@ -800,7 +818,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/settings/default-updates` | 回答「預設值已更新」提示：`{"apply": [項目, ...]}` 列出的換成新預設，其餘保留，回 `{"settings", "providers"}` |
 | GET／PUT | `/api/secrets` | API 金鑰（只回是否已設定與遮罩後的值） |
 | GET／POST | `/api/projects` | 專案列表／新增 `{"name", "settings", "starter"}` |
-| POST | `/api/projects/import?name=x.zip` | 匯入打包的 ZIP（本文為檔案），回 `{"project", "fullBackup", "files", "dropped", "p5Moved"}`：一定新增專案；`p5Moved` 是原本的 p5 頁面在這台電腦找不到、改連到包內 `p5src/` 副本的影片數；預覽檔（`preview2`、`preview4`、`previewAudio`、`previewAudioSpeeds`）不在包內，匯入時移除 |
+| POST | `/api/projects/import?name=x.zip` | 匯入打包的 ZIP（本文為檔案），回 `{"project", "fullBackup", "files", "dropped", "p5Moved", "materials"}`：一定新增專案；`p5Moved` 是原本的 p5 頁面在這台電腦找不到、改連到包內副本（`p5src/` 或 `materials/`）的影片數；`materials` 是素材夾的還原結果，包內沒有時是 null（7.1 節）；預覽檔（`preview2`、`preview4`、`previewAudio`、`previewAudioSpeeds`）不在包內，匯入時移除 |
 | POST | `/api/projects/pick-zip` | 開啟 Windows 選檔視窗（從共用匯出資料夾開始）選專案 ZIP，回 `{"path"}`（取消時 `""`）；非 Windows 501 |
 | POST | `/api/projects/import-file` | 匯入這台電腦上的 ZIP `{"path": 完整路徑}`，不另外複製上傳，原檔留在原處；回傳同 `/api/projects/import`。不是 .zip 時 415，相對路徑或找不到時 404 |
 | GET／DELETE | `/api/projects/{pid}` | 讀取／移到垃圾桶（有工作時 409）。DELETE 加 `?exports=1` 一併刪掉輸出資料夾（共用或專案自己的）裡這個專案輸出的檔，回 `{"removedExports", "exportsInUse"}`（被其他程式開著刪不掉的檔數），這些檔無法從垃圾桶還原 |
@@ -874,6 +892,8 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | POST | `/api/revision-report/pick-video` | `{"zip"?}`：用系統視窗選審稿影片（從 ZIP 所在資料夾開始），回 `{"video": {"path", "duration"}}`，取消時 `{"video": null}`（只限 Windows） |
 | POST | `/api/revision-report` | `{"zip", "video"?}`：在 ZIP 旁邊建立 `<ZIP 檔名>_修改分鏡表/`（已存在時加 `-2`、`-3`），內含 `修改分鏡表.html`、`畫面/`（每則意見那一格、結束點、附件縮圖的 JPG）、`附件/`（ZIP 裡的附件原檔）。回 `{"folder", "page", "notes", "frames", "warnings"}`。`video` 指定時用它擷取畫面，長度與審稿包差超過 0.5 秒會加一條 `warnings`；沒有影片時用專案鏡頭縮圖，連專案都找不到時卡片沒有畫面、標註改寫成文字。選的檔案沒有影像回 400（不留下資料夾），`video` 不是影片副檔名回 415 |
 | POST | `/api/revision-report/open` | `{"page", "reveal"?}`：用預設瀏覽器開修改分鏡表，`reveal: true` 時在檔案總管選取它。只接受檔名是 `修改分鏡表.html` 的檔案，其他回 404；只限 Windows |
+| GET | `/api/projects/{pid}/materials` | 專案的素材夾：路徑、是否存在、檔案數、大小（7.1 節） |
+| POST | `/api/projects/{pid}/materials` | 設定或清除素材夾 `{"folder", "create"?}`（7.1 節） |
 | POST | `/api/projects/{pid}/reveal` | 在檔案總管開啟專案資料夾 |
 | GET | `/api/projects/{pid}/usage` | 檔案使用量 `{"used", "unused", "orphans"}`（位元組；`orphans` 是沒用到的檔案相對路徑，含過期的暫存與中斷存檔留下的檔） |
 | POST | `/api/projects/{pid}/purge` | 刪除 `orphans` 並清空復原堆疊，回 `{"freed"}` |

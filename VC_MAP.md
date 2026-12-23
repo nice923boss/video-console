@@ -46,7 +46,8 @@ awk '/^## 7\. /{p=1;print;next} /^## /{p=0} p' docs/API.md   # 只讀第 7 節
 | 語音轉字幕、雙語字幕、對齊、KTV | API 6 節 | `transcribe`、`vc.bilingual`、`vc.align`、工作 `lyrics` |
 | 生圖、生影片、放大 | API 5 節；範本在 `app/workflows/` | 工作 `image`、`video`、`upscale`、`upscalevideo` |
 | 圖片加運鏡 | API 5 節 `kenburns` 列 | 工作 `kenburns` |
-| 輸出、打包、輸出前檢查 | API 7 節 | `vc.export(pid, ...)`、`GET .../export-check`；使用者要求時才輸出 |
+| 素材夾（影片的腳本、工具、算圖結果放哪裡） | API 7.1 節，實作在 `app/vc/materials.py` | 建專案時就填：`vc.create_project(..., materials=路徑)`；微調舊專案先 `vc.materials(pid)`，用裡面原本的檔案接著做 |
+| 輸出、打包、輸出前檢查 | API 7 節 | `vc.export(pid, ...)`、`GET .../export-check`；使用者要求時才輸出。備份含素材夾：`vc.job("package", pid, payload={"fullBackup": True, "includeVideos": True, "includeMaterials": True})` |
 | 輸出或其他工作失敗 | `vc.wait` 丟出的訊息，再看 `data/logs/app.log` 最後幾百行 | 工作紀錄用 `GET /api/jobs/{id}` 查 |
 | 劇本轉分鏡 | `claude/skills/script-to-vc-storyboard/SKILL.md` | 匯入格式與檢查腳本都在裡面 |
 | 剪訪談影片 | `claude/skills/interview-video-edit/SKILL.md` | 含整套流程腳本 |
@@ -64,7 +65,8 @@ sys.path.insert(0, r"F:\AI Project\Video Console\tools")
 from vc_client import VC
 
 vc = VC()                                            # 沒開時自動在背景啟動
-p = vc.create_project("專案名稱", 1920, 1080, 30)
+p = vc.create_project("專案名稱", 1920, 1080, 30,
+                      materials=r"F:\Downloads\VC\vc-my-film")  # 素材夾一定要填，不存在會建立
 pid, shot = p["id"], p["shots"][0]["id"]             # 新專案有一個空白鏡頭
 vc.wait(vc.upload(pid, r"D:\a.mp4", shot=shot)["id"])   # 匯入成第一個鏡頭
 vc.wait(vc.job("transcribe", pid, shot)["id"])          # 語音轉字幕
@@ -74,11 +76,13 @@ vc.ops(pid, [{"op": "marker.add", "item": {"id": "mk_abc1234567", "start": 3.0}}
 print(vc.project_dir(pid))                           # 專案資料夾
 ```
 
-其他方法：`projects`、`project`、`srt`、`docx_text`、`get`、`post`、`delete`。沒有包成方法的端點用 `vc.get("/api/...")`、`vc.post("/api/...", {...})`。
+其他方法：`projects`、`project`、`materials`、`set_materials`、`srt`、`docx_text`、`get`、`post`、`delete`。沒有包成方法的端點用 `vc.get("/api/...")`、`vc.post("/api/...", {...})`。
 
 規則：
 
 - **改專案只走 API**，不要直接寫 `project.json`（伺服器有快取，直接改會被覆蓋）。讀也優先用 API。
+- **建立專案時填素材夾**（`materials=`），之後做的腳本、工具、算圖結果都放在裡面；使用者打包備份時才能一起帶走。
+- 微調既有專案先看 `vc.materials(pid)`：`exists` 是 true 就到 `folder` 裡找原本的腳本接著改，不要重寫。
 - 會改變鏡頭位置或長度的修改包成 `{"op": "linked", "ops": [...]}`，字幕、配音、上層畫面才會跟著移動。
 - 一次 `vc.ops` 是一個復原步驟，相關修改放同一次。
 - 新項目的 id 由呼叫端產生，格式 `^[a-z]{1,3}_[a-z0-9]{6,24}$`，例如 `c_` 加 10 碼小寫英數。
@@ -126,6 +130,7 @@ vc.wait(vc.job("voice", pid, payload={"captionId": "c_line000001"})["id"])
 | `projects/<pid>/project.json` | 專案內容（只讀） |
 | `projects/<pid>/media/` | `import/` 匯入的檔、`takes/` 鏡頭版本、`thumbs/` 縮圖與波形、`clean/` 人聲處理檔、`cache/` 暫存 |
 | `projects/<pid>/history/`、`docs/`、`reviews/`、`revisions/` | 版本紀錄、專案文件、審稿包、客戶意見 |
+| `projects/<pid>/materials/` | 匯入備份時還原的素材夾；原路徑還在時專案仍用原路徑，看 `vc.materials(pid)` 的 `folder` |
 | `exports/` | 共用輸出資料夾；設定 `export.folder` 或專案設定 `exportFolder` 可改到別處 |
 | `trash/`、`tools/`、`workflows/` | 刪除的專案、VC 裝的 ffmpeg 等工具、匯入的 ComfyUI 範本 |
 
@@ -133,7 +138,7 @@ vc.wait(vc.job("voice", pid, payload={"captionId": "c_line000001"})["id"])
 
 VC 以外的位置：
 
-- 影片的腳本、素材、工具：`F:\Downloads\VC\vc-<英文代號>\`，新影片也建在這裡。找做法時只列這一層資料夾名稱，再進相近的那個看。
+- 影片的腳本、素材、工具：`F:\Downloads\VC\vc-<英文代號>\`，新影片也建在這裡。某個專案用哪個資料夾，看專案設定 `materialFolder`（`vc.materials(pid)`）；舊專案可能還沒填。找做法時只列這一層資料夾名稱，再進相近的那個看。
 - 搭配工具（和 VC 同一層）：`..\Speech-to-subtitle`（轉字幕）、`..\Audio8Voice`（本機配音）、`..\SoundVault`（音樂音效）。
 
 ## 6. 原始碼位置（要改 VC 時）
@@ -150,7 +155,7 @@ VC 以外的位置：
 | 字幕 | `captions`、`stt`、`align`、`bilingual`、`lyrics`、`ktv`、`karaoke`、`glossary`、`title_templates` |
 | 配音與聲音 | `voice`、`voicefix`、`voiceclean`、`compressor`、`declip`、`duck`、`mute`、`soundvault` |
 | 畫面 | `transform`、`overlayshape`、`keyframes`、`grade`、`autocolor`、`camcolor`、`shake`、`gyro`、`masktrack`、`erase`、`multicam`、`mcsync`、`personlayer`、`namecard`、`p5src`、`p5render` |
-| 輸出與打包 | `export`、`segments`、`framegrid`、`exportcheck`、`exportdir`、`flashframes`、`package`、`unpack` |
+| 輸出與打包 | `export`、`segments`、`framegrid`、`exportcheck`、`exportdir`、`flashframes`、`package`、`unpack`、`materials`（素材夾） |
 | 劇本與審稿 | `script`、`beats`（拆分鏡）、`scriptsync`、`storyboard`、`review`、`review_pack`、`review_kit/`、`revisions`、`revision_report` |
 | 生成與 AI | `comfy/`、`providers/`、`llm`、`agent`、`costs`；內建範本 `../workflows/*.json` |
 

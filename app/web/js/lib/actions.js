@@ -209,6 +209,9 @@ async function openImported(res) {
     ? `${res.dropped} 個版本或素材在匯出的電腦上就找不到檔案，沒有放進包內`
     : `這是交付用的打包檔，未選用的 ${res.dropped} 個版本或素材不在包內`);
   if (res.p5Moved) notes.push(`${res.p5Moved} 段 p5 動畫找不到原本的原始碼資料夾，改用包內的副本`);
+  if (res.materials) notes.push(res.materials.kept
+    ? `這台電腦有原本的素材夾，專案照用；包內的那份放在 ${res.materials.copy}`
+    : `素材夾已還原到 ${res.materials.copy}`);
   toast(`已匯入「${res.project.name}」${notes.map((n) => `；${n}`).join("")}`,
     { level: "success", duration: notes.length ? 8000 : null });
   await openProject(res.project.id);
@@ -641,8 +644,8 @@ export async function pickSystemFolder(start, title) {
   }
 }
 
-// what: data, logs, workflows, projects or exports; with project, exports opens that project's own folder (or the
-// shared one when it has none).
+// what: data, logs, workflows, projects, exports or materials; with project, exports opens that project's own folder
+// (or the shared one when it has none), and materials needs a project.
 export async function revealSystemFolder(what, project = null) {
   try {
     await api.post("/api/system/reveal", project ? { what, project } : { what });

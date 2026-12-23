@@ -18,6 +18,8 @@
 
 用 VC 製作新影片時，素材、腳本、工具、算圖結果放在 `F:\Downloads\VC\vc-<英文代號>`（例：`F:\Downloads\VC\vc-25th-solar-term`），不要建在 `F:\AI Project`。
 
+- **建立 VC 專案時就把素材夾路徑填進專案**：`vc.create_project(名稱, ..., materials=素材夾)`；專案已經有了就用 `vc.set_materials(pid, 素材夾)`。打包備份才能連素材夾一起放進 ZIP。
+- **微調既有專案時先讀 `vc.materials(pid)`**，用回傳 `folder` 裡原本的腳本與工具接著改，不要重寫；從備份匯入的專案，素材夾可能在專案資料夾的 `materials\`。
 - 2026-12-20 已把舊的 vc-* 素材夾從 `F:\AI Project` 搬到這裡，VC 專案裡的 p5 動畫連結也已改成新路徑。
 - 工具腳本用相對於腳本的路徑（`Path(__file__)`），少寫死絕對路徑，之後再搬也不用改。
 

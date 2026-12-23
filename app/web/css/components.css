@@ -250,7 +250,7 @@
 .toggle > input:focus-visible + .toggle-track { outline: 2px solid var(--ring); outline-offset: 2px; }
 .toggle-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .toggle-label { line-height: 22px; }
-.toggle-hint { font-size: calc(12px * var(--text-scale)); line-height: 1.45; color: var(--muted); }
+.toggle-hint { font-size: calc(12px * var(--text-scale)); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .toggle.is-disabled { opacity: .5; cursor: not-allowed; }
 
 /* Segmented control */

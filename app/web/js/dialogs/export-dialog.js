@@ -14,6 +14,7 @@ import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Select, Segmented, Toggle, NumberInput, Tabs } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
 import { ExportFolderNote } from "../components/export-folder.js";
+import { MaterialToggle, canPack, useMaterials } from "../components/material-folder.js";
 import { toast } from "../components/toast.js";
 
 export const QUALITY = [
@@ -296,10 +297,13 @@ function usePackageForm(project, close, fullBackup) {
   const [videos, setVideos] = useState(true);
   const [latest, setLatest] = useState(true);
   const [full, setFull] = useState(fullBackup);
+  const mats = useMaterials(project.id, project.settings.materialFolder);
+  const [withMats, setWithMats] = useState(fullBackup);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    const job = await submitJob("package", null, { includeVideos: videos || full, includeExport: latest, fullBackup: full },
+    const job = await submitJob("package", null, { includeVideos: videos || full, includeExport: latest, fullBackup: full,
+      includeMaterials: withMats && canPack(project.settings.materialFolder, mats) },
       { quiet: true });
     setBusy(false);
     if (!job) return;
@@ -322,7 +326,8 @@ function usePackageForm(project, close, fullBackup) {
       hint="包含所有版本、縮圖與素材，可用「匯入專案」還原到另一台電腦" />
     <${Toggle} checked=${videos || full} disabled=${full} onChange=${setVideos} label="包含每個鏡頭選用的影片"
       hint=${full ? "完整備份一定包含所有影片" : "影片通常占打包檔大部分的容量，只需要分鏡時可以關掉"} />
-    <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片" />`;
+    <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片" />
+    <${MaterialToggle} folder=${project.settings.materialFolder} status=${mats} checked=${withMats} onChange=${setWithMats} />`;
   return { body, footer };
 }
 

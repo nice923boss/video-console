@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 from typing import Any, Callable
 
-from . import erase, gyro, logcolor, originals, p5src
+from . import erase, gyro, logcolor, materials, originals, p5src
 from .edits import freeze_overlay, track_busy
 from .export import AUDIO_CODECS, captions_srt, export_options, render
 from .exportdir import ensure_root, project_root, record_export, unique_path
@@ -732,11 +732,15 @@ class LocalJobs:
         if folder and not Path(folder).is_absolute():
             raise AppError("存放位置要是完整的資料夾路徑")
         folder = folder or self._export_folder(project)
+        mats = bool(payload.get("includeMaterials", False))
+        if mats:  # an unplugged drive is told now, not after minutes in the queue
+            materials.require(project, self._store.project_dir(project["id"]))
         return {"title": f"{'匯出專案' if full else '打包專案'}：{project['name']}", "lane": "local:export",
                 "shotId": None,
                 "payload": {"includeVideos": bool(payload.get("includeVideos", True)),
                             "includeExport": bool(payload.get("includeExport", True)),
                             "fullBackup": full, "includeP5": bool(payload.get("includeP5", True)),
+                            "includeMaterials": mats,
                             "folder": folder}}
 
     # ---------------------------------------------------------------- duplicate
@@ -856,4 +860,11 @@ class LocalJobs:
             ctl.note(f"有 {result['missing']} 個檔案找不到，沒有放進打包檔")
         for left in result["p5Left"]:
             ctl.note(f"p5 原始碼資料夾找不到或超過 2 GB，沒有放進備份：{left}")
+        packed = result["materials"]
+        if packed and packed["left"]:
+            shown = "、".join(packed["left"][:3])
+            ctl.note(f"素材夾有 {len(packed['left'])} 個檔案讀不到（使用中或已刪除），沒有放進打包檔：{shown}"
+                     f"{'…' if len(packed['left']) > 3 else ''}")
+        if ctl.payload.get("includeMaterials") and not packed:
+            ctl.note("這個專案沒有設定素材夾，打包檔裡沒有素材夾")
         return {"file": result["file"], "package": result, "message": f"打包完成：{result['name']}"}

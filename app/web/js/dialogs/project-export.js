@@ -10,6 +10,7 @@ import { openModal, Modal } from "../components/overlay.js";
 import { Button, Field, Toggle } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
 import { useExportFolder, useSharedExportFolder } from "../components/export-folder.js";
+import { MaterialToggle, canPack, useMaterials } from "../components/material-folder.js";
 import { toast } from "../components/toast.js";
 
 const enc = encodeURIComponent;
@@ -18,6 +19,8 @@ const p5Count = (project) => Object.values(project.media || {}).filter((m) => !m
 function ProjectExport({ project, close }) {
   const shared = useExportFolder();  // this project's export folder: its own, else the shared one
   const p5 = p5Count(project);
+  const mats = useMaterials(project.id, project.settings.materialFolder);
+  const [withMats, setWithMats] = useState(true);
   const [withP5, setWithP5] = useState(true);
   const [latest, setLatest] = useState(false);
   const [folder, setFolder] = useState("");
@@ -30,6 +33,8 @@ function ProjectExport({ project, close }) {
     return () => { live = false; };
   }, [project.id]);
 
+  const packMats = withMats && canPack(project.settings.materialFolder, mats);
+  const total = (size || 0) + (packMats && mats ? mats.bytes : 0);
   const choose = async () => {
     const picked = await pickSystemFolder(folder || shared, "選擇 ZIP 要存放的資料夾（例如隨身碟）");
     if (picked) setFolder(picked === shared ? "" : picked);
@@ -37,7 +42,7 @@ function ProjectExport({ project, close }) {
   const submit = async () => {
     setBusy(true);
     const job = await submitJob("package", null, { fullBackup: true, includeVideos: true, includeExport: latest,
-      includeP5: withP5, folder }, { quiet: true });
+      includeP5: withP5, includeMaterials: packMats, folder }, { quiet: true });
     setBusy(false);
     if (!job) return;
     toast(`已加入佇列：${job.title}`, {
@@ -62,9 +67,10 @@ function ProjectExport({ project, close }) {
     </ul>
     ${p5 > 0 && html`<${Toggle} checked=${withP5} onChange=${setWithP5} label="附上 p5 動畫原始碼"
       hint=${`${p5} 段影片連結到 p5 原始碼。附上後，另一台電腦找不到原本的資料夾時會改用包內的副本，一樣能改字重算；超過 2 GB 的資料夾不會放進去`} />`}
+    <${MaterialToggle} folder=${project.settings.materialFolder} status=${mats} checked=${withMats} onChange=${setWithMats} />
     <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片"
       hint="成片可以在另一台電腦重新輸出，不附上可以省空間" />
-    <${Field} label="ZIP 檔存到" hint=${size != null ? `專案素材目前約 ${fmtBytes(size)}，ZIP 大小相近` : null}
+    <${Field} label="ZIP 檔存到" hint=${size != null && (mats || !packMats) ? `${packMats ? "專案素材加素材夾" : "專案素材"}目前約 ${fmtBytes(total)}，ZIP 大小相近` : null}
         after=${folder && html`<${Button} size="sm" kind="ghost" onClick=${() => setFolder("")}>改回輸出資料夾<//>`}>
       <div class="row">
         <code class="grow export-folder-path" title=${folder || shared}><bdi>${folder || shared || "輸出資料夾"}</bdi></code>
@@ -84,12 +90,17 @@ function FolderExport({ folder, projects, close }) {
   const [latest, setLatest] = useState(false);
   const [dest, setDest] = useState("");
   const [sizes, setSizes] = useState({});
+  const [mats, setMats] = useState({});
+  const [withMats, setWithMats] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
     for (const p of projects) {
       api.get(`/api/projects/${enc(p.id)}/usage`).then((d) => live && setSizes((s) => ({ ...s, [p.id]: d.used })), () => {});
+      if (p.settings && p.settings.materialFolder) {
+        api.get(`/api/projects/${enc(p.id)}/materials`).then((d) => live && setMats((s) => ({ ...s, [p.id]: d })), () => {});
+      }
     }
     return () => { live = false; };
   }, [projects]);
@@ -102,8 +113,12 @@ function FolderExport({ folder, projects, close }) {
   });
   const all = picked.size === projects.length;
   const chosen = projects.filter((p) => picked.has(p.id));
-  const total = chosen.reduce((n, p) => n + (sizes[p.id] || 0), 0);
-  const sized = chosen.length > 0 && chosen.every((p) => sizes[p.id] != null);
+  const packMats = (p) => withMats && canPack(p.settings && p.settings.materialFolder, mats[p.id]);
+  const sizeOf = (p) => (sizes[p.id] || 0) + (packMats(p) && mats[p.id] ? mats[p.id].bytes : 0);
+  const total = chosen.reduce((n, p) => n + sizeOf(p), 0);
+  const withFolder = chosen.filter((p) => p.settings && p.settings.materialFolder);
+  const lost = withFolder.filter((p) => mats[p.id] && !mats[p.id].exists);
+  const sized = chosen.length > 0 && chosen.every((p) => sizes[p.id] != null) && withFolder.every((p) => mats[p.id]);
 
   const choose = async () => {
     const path = await pickSystemFolder(dest || shared, "選擇 ZIP 要存放的資料夾（例如隨身碟）");
@@ -112,7 +127,8 @@ function FolderExport({ folder, projects, close }) {
   const submit = async () => {
     setBusy(true);
     const res = await submitBatch(chosen.map((p) => ({ kind: "package", pid: p.id, shotId: null,
-      payload: { fullBackup: true, includeVideos: true, includeExport: latest, includeP5: withP5, folder: dest } })));
+      payload: { fullBackup: true, includeVideos: true, includeExport: latest, includeP5: withP5,
+        includeMaterials: packMats(p), folder: dest } })));
     setBusy(false);
     if (res && res.jobs.length) close(res);
   };
@@ -136,14 +152,18 @@ function FolderExport({ folder, projects, close }) {
         <input type="checkbox" checked=${picked.has(p.id)} onChange=${(e) => toggle(p.id, e.currentTarget.checked)} />
         <span class="grow bx-name" title=${p.name}>${p.name}</span>
         <span class="dim">${p.clips || 0} 個鏡頭</span>
-        <span class="dim mono">${sizes[p.id] != null ? fmtBytes(sizes[p.id]) : ""}</span>
+        <span class="dim mono">${sizes[p.id] != null ? fmtBytes(sizeOf(p)) : ""}</span>
       </label>`)}
     </div>
     <${Toggle} checked=${withP5} onChange=${setWithP5} label="附上 p5 動畫原始碼"
       hint="有影片連結 p5 原始碼的專案才會附上；超過 2 GB 的資料夾不會放進去" />
+    <${Toggle} checked=${withMats && withFolder.length > 0} disabled=${!withFolder.length} onChange=${setWithMats} label="包含素材夾"
+      hint=${!withFolder.length ? "勾選的專案都沒有設定素材夾（在分鏡頁的「專案設定」指定）"
+        : `${withFolder.length} 個專案有設定素材夾，腳本、工具與算圖結果會一起放進各自的 ZIP${lost.length
+          ? `；${lost.map((p) => `「${p.name}」`).join("")}的素材夾現在找不到，不會放進去` : ""}`} />
     <${Toggle} checked=${latest} onChange=${setLatest} label="附上最新一次輸出的完整影片"
       hint="成片可以在另一台電腦重新輸出，不附上可以省空間" />
-    <${Field} label="ZIP 檔存到" hint=${sized ? `勾選的專案素材目前約 ${fmtBytes(total)}，ZIP 總大小相近，請確認空間足夠` : null}>
+    <${Field} label="ZIP 檔存到" hint=${sized ? `勾選的專案目前約 ${fmtBytes(total)}，ZIP 總大小相近，請確認空間足夠` : null}>
       <div class="row">
         <code class="grow export-folder-path" title=${dest}><bdi>${dest || "還沒選擇資料夾"}</bdi></code>
         <${Button} size="sm" icon="folder" onClick=${choose}

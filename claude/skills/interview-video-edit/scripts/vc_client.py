@@ -8,7 +8,7 @@ Full API reference: docs/API.md.
 
     from vc_client import VC
     vc = VC()                                   # starts VC with --no-window when it is not running
-    p = vc.create_project("受訪 A", 1920, 1080, 30)
+    p = vc.create_project("受訪 A", 1920, 1080, 30, materials="F:/Downloads/VC/vc-interview-a")
     shot = p["shots"][0]["id"]
     vc.wait(vc.upload(p["id"], "a.mp4", shot=shot)["id"])
     vc.wait(vc.job("transcribe", p["id"], shot)["id"])
@@ -186,9 +186,28 @@ class VC:
     def projects(self) -> list[dict]:
         return self.get("/api/projects")
 
-    def create_project(self, name: str, width: int = 1920, height: int = 1080, fps: int = 30) -> dict:
+    def create_project(self, name: str, width: int = 1920, height: int = 1080, fps: int = 30,
+                       materials: str | Path | None = None) -> dict:
+        """materials: the folder this video's scripts, tools and renders are kept in (made when missing). Always
+        give it: 打包專案 can then put the folder into the ZIP, and importing the ZIP brings it back."""
         settings = {"width": width, "height": height, "fps": fps, "aspect": f"{width}:{height}"}
-        return self.post("/api/projects", {"name": name, "settings": settings})["project"]
+        if materials:  # a folder that cannot be made fails here, before there is a project without one
+            os.makedirs(materials, exist_ok=True)
+        project = self.post("/api/projects", {"name": name, "settings": settings})["project"]
+        if materials:
+            self.set_materials(project["id"], materials)
+            project = self.project(project["id"])
+        return project
+
+    def materials(self, pid: str) -> dict:
+        """The project's material folder: {folder, exists, files, bytes, skipped, skippedCount, inProject}.
+        folder is "" when none is set; read it before looking for a video's scripts and tools."""
+        return self.get(f"/api/projects/{pid}/materials")
+
+    def set_materials(self, pid: str, folder: str | Path, create: bool = True) -> dict:
+        """Set the material folder (made when missing unless create is False); "" clears the setting, not the files."""
+        path = os.path.abspath(folder) if str(folder) else ""
+        return self.post(f"/api/projects/{pid}/materials", {"folder": path, "create": create})
 
     def project(self, pid: str) -> dict:
         return self.get(f"/api/projects/{pid}")["project"]
