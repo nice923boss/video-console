@@ -27,7 +27,7 @@ from vc import APP_NAME, BUILD, VERSION  # noqa: E402
 
 DIST = ROOT / "dist"
 WORK = ROOT / "build"
-EXTRAS = ("README.md", "LICENSE", "docs", "tools", "claude")  # copied beside the exe
+EXTRAS = ("README.md", "VC_MAP.md", "LICENSE", "docs", "tools", "claude")  # copied beside the exe
 
 
 def build() -> Path:

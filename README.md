@@ -290,6 +290,7 @@ Google 在 2026-10-22 停用 Gemini API 上的所有 Veo 模型，原本的「Go
 Video Console 的功能都能透過本機 API 操作，Claude Code 可以直接幫你建專案、匯入、轉字幕、剪輯與輸出。
 
 - 新電腦設置：把「請讀 `<Video Console 資料夾>\docs\CLAUDE_SETUP.md`，照著幫我設置」這句話交給 Claude Code，它會檢查元件、設定路徑、安裝 SKILL。
+- 檔案地圖：[VC_MAP.md](VC_MAP.md)，讓其他專案的 Claude 只讀這份就知道哪些檔案在哪裡、怎麼用，不用掃描整個資料夾。
 - API 說明：[docs/API.md](docs/API.md)
 - Python 用戶端：`tools/vc_client.py`（只用標準庫）。`python tools/vc_client.py status` 檢查 VC 與語音轉字幕是否就緒。
 - Claude SKILL：`claude/skills/`，例如 `interview-video-edit` 指定訪談影片資料夾就能轉檔、開專案、轉字幕並標記或剪掉不要的段落。
@@ -309,6 +310,7 @@ Video Console/
     workflows/         匯入的 ComfyUI 範本
     trash/             刪除的專案先移到這裡
     logs/app.log       記錄檔
+  VC_MAP.md            檔案地圖（給 Claude 與腳本先讀）
   docs/                使用說明、API 說明、Claude 設置指南、改進清單
   tools/vc_client.py   API 的 Python 用戶端
   claude/skills/       Claude Code SKILL

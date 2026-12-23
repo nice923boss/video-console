@@ -9,6 +9,7 @@
 ## 步驟 0：認識 VC
 
 - VC 是本機影片剪輯工具，介面跑在瀏覽器視窗，後端是 Python 標準庫寫的 HTTP 伺服器，只聽 `127.0.0.1:8790`（被占用時往後到 8799）。
+- 檔案在哪裡、各做什麼用：先讀 `VC_MAP.md`，不要遞迴掃描整個 VC 資料夾（`data/` 會很大）。
 - 所有操作都能透過 API 完成，完整說明在 `docs/API.md`，用戶端在 `tools/vc_client.py`（只用標準庫）。
 - 有兩種形式：
   - **執行檔版**：資料夾裡有 `Video Console.exe` 與 `_internal\`，不需要 Python 就能跑 VC。
@@ -129,8 +130,8 @@ VC 也會自動找系統 PATH、imageio-ffmpeg 套件、WinGet 與 Scoop 安裝�
 
    ```markdown
    ## Video Console
-   本機影片剪輯工具在 <VC 資料夾>。要剪片、轉字幕、輸出影片時，讀 <VC 資料夾>\docs\API.md，
-   用 <VC 資料夾>\tools\vc_client.py 操作（python tools/vc_client.py status 檢查狀態）。
+   本機影片剪輯工具在 <VC 資料夾>。要剪片、配音、轉字幕、輸出影片時，先讀 <VC 資料夾>\VC_MAP.md
+   （檔案地圖），不要掃描整個資料夾；用 <VC 資料夾>\tools\vc_client.py 操作（python tools/vc_client.py status 檢查狀態）。
    ```
 
 ## 步驟 6：安裝 SKILL（選用）
