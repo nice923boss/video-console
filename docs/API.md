@@ -650,7 +650,7 @@ vc.wait(job["id"])
 - 辨識該鏡頭修剪範圍內的原聲，字幕直接加在鏡頭在時間軸上的位置。鏡頭必須在序列裡、影片要有聲音。
 - 已有字幕時新字幕會另外加入，不會取代。整批可用一次 undo 收回。
 - 引擎是另一個專案 Speech-to-subtitle（faster-whisper large-v3，選用 MFA 精準對齊）。設定在 `settings.stt`：`{"folder": "", "python": ""}`。留白時找 VC 同一層的 `Speech-to-subtitle` 資料夾，Python 用它 `pyvenv.cfg` 指向的直譯器。
-- 自我檢查：`POST /api/stt/check`（最多 180 秒），回 `{"ok", "cuda", "model", "ffmpeg", "mfa", "opencc", "folder", "python"}`，`ok` 需要 CUDA 與模型都就緒。
+- 自我檢查：`POST /api/stt/check`（最多 180 秒），回 `{"ok", "cuda", "model", "ffmpeg", "mfa", "opencc", "folder", "python"}`，`ok` 由 worker 判定（Speech-to-subtitle 有 CPU 模式時只看模型；沒有 CUDA 時 `cuda.ok` 為 false、`device` 為 `cpu`）。
 - 取得 SRT：`GET /api/projects/{pid}/captions.srt`（UTF-8 含 BOM；不含標題字卡與停用的字幕；沒有字幕時 409）。不加參數時，全部字幕依時間排成一份。加 `?track=main` 只取主字幕軌，加 `?track=<字幕軌 id>` 只取那一軌（例如雙語匯入後分別取中文、英文 SRT）；軌道不存在時 404。
 - 存到輸出資料夾：`POST /api/projects/{pid}/save-srt`，本文 `{"track": ""}`（可省略，規則同上）。內容和 `GET` 相同，存成專案輸出資料夾（`settings.exportFolder`，沒有時是共用匯出資料夾）裡的 `<專案>_<日期時間>.srt`（同名時加 `-2`、`-3`，不覆蓋），記進專案的輸出成品（`GET /exports` 的 `kind` 是 `captions`）；回 `{"name", "path", "folder"}`，`path` 可直接給 `/reveal`。APP 的「只輸出 SRT」與「輸出成品 › 字幕檔 SRT」用這個。
 - 匯入 SRT：`POST /api/projects/{pid}/captions.srt`，body 是 .srt 檔原始內容（最多 10 MB），回 `{"rev", "added", "voiced"}`。字幕放在檔案記載的時間（序列秒數）加上 `?offset=` 秒數（預設 0），位置 `bottom`、不綁鏡頭；`<...>` 與 `{\...}` 標記會拿掉，多行文字保留換行（每行去頭尾空白、略過空行），超過 500 字截斷。編碼依序判斷：有 BOM 的 UTF-16、UTF-8（BOM 可有可無）、其餘當 Big5。加 `?replace=1` 先刪掉專案現有字幕（標題字卡保留），這時 `?voices=` 決定綁在舊字幕上的配音：`delete`（預設，刪掉）、`keep`（留在配音軌當一般片段）、`regen`（刪掉，新字幕沿用時間重疊最多的舊字幕的說話者，方便重新配音）；`voiced` 是有說話者的新字幕 id。整批是一個 undo 步驟（標籤「匯入 SRT」）。檔案裡沒有可用字幕時回 400 且不動現有字幕。

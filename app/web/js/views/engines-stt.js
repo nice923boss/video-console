@@ -12,7 +12,7 @@ import { toast } from "../components/toast.js";
 
 // [key in the check report, label, required to transcribe at all]
 const ITEMS = [
-  ["cuda", "顯示卡（CUDA）", true],
+  ["cuda", "顯示卡（CUDA，沒有時改用 CPU）", false],
   ["model", "Whisper 模型", true],
   ["ffmpeg", "ffmpeg", false],
   ["mfa", "MFA 詞級對齊", false],
@@ -21,7 +21,7 @@ const ITEMS = [
 const TONE = { ok: ["note-ok", "check-circle"], warn: ["note-warn", "alert"], danger: ["note-danger", "x-circle"] };
 
 function detail(key, r) {
-  if (key === "cuda") return r.ok ? `${r.devices} 張可用` : r.message || "找不到可用的顯示卡";
+  if (key === "cuda") return r.ok ? `${r.devices} 張可用` : r.message || "找不到可用的顯示卡，改用 CPU（較慢）";
   if (key === "model" || key === "ffmpeg") return r.ok ? r.path : r.message || "找不到";
   return r.message || (r.ok ? "可用" : "不可用");
 }
@@ -37,7 +37,7 @@ function CheckResult({ result }) {
   if (result.error) return html`<${Note} tone="danger"><b>檢查失敗</b>：${result.message}<//>`;
   return html`
     <${Note} tone=${result.ok ? "ok" : "danger"}>
-      ${result.ok ? "可以轉錄" : "無法轉錄：需要顯示卡與 Whisper 模型"}（${result.folder}）<//>
+      ${result.ok ? "可以轉錄" : "無法轉錄：見下方紅色項目"}（${result.folder}）<//>
     ${ITEMS.map(([key, label, required]) => {
       const r = result[key] || {};
       return html`<${Note} key=${key} tone=${r.ok ? "ok" : required ? "danger" : "warn"}>

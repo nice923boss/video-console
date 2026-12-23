@@ -52,7 +52,7 @@ VC 也會自動找系統 PATH、imageio-ffmpeg 套件、WinGet 與 Scoop 安裝�
 
 語音轉字幕用的是另一個開源專案 **Speech-to-subtitle**：https://github.com/nice923boss/Speech-to-subtitle
 
-需求：NVIDIA 顯示卡（辨識只跑 CUDA，沒有 NVIDIA 顯示卡無法使用）、Python 3.12。
+需求：Python 3.12；NVIDIA 顯示卡建議（有時走 CUDA，沒有時改用 CPU，速度較慢）。
 
 1. 在 VC 資料夾的**上一層**下載，讓兩個資料夾在同一層，例如 `D:\Tools\Video Console` 與 `D:\Tools\Speech-to-subtitle`：
 
@@ -76,7 +76,7 @@ VC 也會自動找系統 PATH、imageio-ffmpeg 套件、WinGet 與 Scoop 安裝�
    mamba run -n mfa mfa model download dictionary mandarin_taiwan_mfa
    ```
 
-4. 再跑一次步驟 2 的 `status`，語音轉字幕要顯示「就緒」（cuda 與 model 都 OK；mfa 沒裝時顯示 NG 不影響使用）。
+4. 再跑一次步驟 2 的 `status`，語音轉字幕要顯示「就緒」（model 要 OK；cuda 為 NG 時改用 CPU，mfa 沒裝時顯示 NG，都不影響使用）。
 
 ## 步驟 4B：AI 配音（選用，字幕配音與「用講師原聲修正」需要）
 

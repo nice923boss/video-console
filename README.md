@@ -70,7 +70,7 @@
 - 中文輸出經 OpenCC 轉成臺灣正體。
 - 偵測 Whisper 在音樂、歌唱段落反覆輸出同一句的情形，只重新解碼那一段。
 - 每個檔案在自己的子行程轉錄，顯示卡驅動崩潰只影響該檔，批次繼續跑下一個。
-- 需要 NVIDIA 顯示卡（只走 CUDA，沒有 CPU 模式）、Python 3.12 與 large-v3 模型（約 3 GB，安裝腳本可代為下載）。
+- 建議 NVIDIA 顯示卡（有時走 CUDA，沒有時改用 CPU，速度較慢）、需要 Python 3.12 與 large-v3 模型（約 3 GB，安裝腳本可代為下載）。
 
 搭配 Video Console 的設定方式：
 
@@ -149,8 +149,8 @@ SoundVault 裝在另一台電腦時：在那台的托盤圖示勾「開放遠端
 | ComfyUI（選用） | 本機或其他電腦上的 ComfyUI，預設連 `http://127.0.0.1:8000` |
 | Video2X（選用） | 把 ComfyUI 生的 480P 影片放大到 1080P。在 APP 內安裝 6.4 版可攜版（約 197 MB），或沿用裝在 `C:\Program Files\Video2X Qt6` 的版本 |
 | Gyroflow（選用） | 用相機原始檔的陀螺儀資料防抖（Sony FX6 MXF 實測過）。在 APP 內安裝 1.6.3 版可攜版（約 47 MB），或沿用裝在 `C:\Program Files\Gyroflow` 的版本；GPL-3.0，APP 只呼叫它的命令列 |
-| Speech-to-subtitle（選用） | 影片原聲轉字幕，需要 NVIDIA 顯示卡。另一個開源專案，安裝方式見上方「搭配工具」 |
 | Audio8Voice（選用） | 字幕 AI 配音與用講師原聲修正，需要 NVIDIA 顯示卡。另一個開源專案，安裝方式見上方「搭配工具」 |
+| Speech-to-subtitle（選用） | 影片原聲轉字幕，建議 NVIDIA 顯示卡（沒有時用 CPU，較慢）。另一個開源專案，安裝方式見上方「搭配工具」 |
 | Python（只有從原始碼執行才需要） | 3.10 以上（安裝時勾選 Add python.exe to PATH）；降噪、去回音另需 numpy，自動曝光偵測人物另需 opencv-python-headless，AI 助理讀 PDF 另需 pymupdf，`安裝相依套件.bat` 會裝 |
 
 ## 安裝與啟動
@@ -248,7 +248,7 @@ Google 在 2026-10-22 停用 Gemini API 上的所有 Veo 模型，原本的「Go
 
 ### 語音轉字幕（選用）
 
-影片原聲轉字幕由 [Speech-to-subtitle](https://github.com/nice923boss/Speech-to-subtitle) 產生：這是作者另外寫的本機語音辨識程式（faster-whisper，需要 NVIDIA 顯示卡），已開源，下載與安裝見上方「搭配工具」。沒有它時，轉字幕以外的功能照常可用；有聲音的影片匯入後，時間軸「原聲」列一樣會顯示波形。
+影片原聲轉字幕由 [Speech-to-subtitle](https://github.com/nice923boss/Speech-to-subtitle) 產生：這是作者另外寫的本機語音辨識程式（faster-whisper，建議 NVIDIA 顯示卡，沒有時用 CPU），已開源，下載與安裝見上方「搭配工具」。沒有它時，轉字幕以外的功能照常可用；有聲音的影片匯入後，時間軸「原聲」列一樣會顯示波形。
 
 1. 「引擎」頁「語音轉字幕」分頁填 Speech-to-subtitle 資料夾與它的 Python，按「檢查」。資料夾留白時，找和 Video Console 資料夾同一層的 `Speech-to-subtitle`。
 2. 剪輯頁選取有聲音的鏡頭，在鏡頭屬性「剪輯」分頁按「轉成字幕」：辨識修剪範圍內的原聲，字幕直接加到時間軸，不滿意可以按復原整批收回。
