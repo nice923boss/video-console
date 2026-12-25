@@ -7,7 +7,7 @@
 import { fileUrl } from "../lib/format.js";
 import { clipIndexAt, clipSpeed, SOURCE_TRACK, sequenceDuration, overlayHeight, overlayShape, framed, fullFit } from "../lib/sequence.js";
 import { valueAt, steppedAt } from "../lib/keyframes.js";
-import { resolveStyle, anchorOf, textCss, boxCss, blockCss, zonePad, stackDragged, shownCaptions } from "../lib/caption-style.js";
+import { resolveStyle, anchorOf, textCss, boxCss, blockCss, zonePad, stackDragged, lineCount, shownCaptions } from "../lib/caption-style.js";
 import { litCount, fillCaption, ktvMarks, fillKtv, paintKtv } from "../lib/karaoke.js";
 import { motionKind, fillTyped, paintMotion } from "../lib/caption-motion.js";
 import { releaseFocus } from "../lib/keys.js";
@@ -496,7 +496,7 @@ export function createEngine(host, hooks = {}) {
     });
     const boxes = probes.map(({ c, s, point, node, text }) => {
       const r = node.getBoundingClientRect();
-      const lines = Math.max(1, text.getClientRects().length);
+      const lines = lineCount(text.getClientRects());
       node.remove();
       const pad = s.box ? s.boxPadding : 0;
       const y = point.y * 1080;

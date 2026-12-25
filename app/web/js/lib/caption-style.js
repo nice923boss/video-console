@@ -170,6 +170,10 @@ export function stackDragged(boxes) {
   return shifts;
 }
 
+// How many lines a laid-out text span has, from its client rects. A line break kept by white-space: pre-wrap adds a
+// zero-width rect at the end of its line, so rects are counted by their top edge.
+export const lineCount = (rects) => Math.max(1, new Set([...rects].map((r) => Math.round(r.top))).size);
+
 // A row's distance from the frame edge (the middle row ignores it, as in ASS).
 export const zonePad = (row, styles) => {
   const v = Math.max(0, ...styles.map((s) => s.marginV));
