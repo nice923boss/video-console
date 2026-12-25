@@ -47,6 +47,7 @@ awk '/^## 7\. /{p=1;print;next} /^## /{p=0} p' docs/API.md   # 只讀第 7 節
 | 生圖、生影片、放大 | API 5 節；範本在 `app/workflows/` | 工作 `image`、`video`、`upscale`、`upscalevideo` |
 | 圖片加運鏡 | API 5 節 `kenburns` 列 | 工作 `kenburns` |
 | 素材夾（影片的腳本、工具、算圖結果放哪裡） | API 7.1 節，實作在 `app/vc/materials.py` | 建專案時就填：`vc.create_project(..., materials=路徑)`；微調舊專案先 `vc.materials(pid)`，用裡面原本的檔案接著做 |
+| 專案放在外接硬碟、切換資料位置 | API 1.4 節，實作在 `app/vc/datadir.py` | `vc.data_location()` 看目前讀哪裡，`vc.switch_data(路徑)` 切換（會重新啟動 VC，使用者要求時才做），空字串切回本機 |
 | 輸出、打包、輸出前檢查 | API 7 節 | `vc.export(pid, ...)`、`GET .../export-check`；使用者要求時才輸出。備份含素材夾：`vc.job("package", pid, payload={"fullBackup": True, "includeVideos": True, "includeMaterials": True})` |
 | 輸出或其他工作失敗 | `vc.wait` 丟出的訊息，再看 `data/logs/app.log` 最後幾百行 | 工作紀錄用 `GET /api/jobs/{id}` 查 |
 | 劇本轉分鏡 | `claude/skills/script-to-vc-storyboard/SKILL.md` | 匯入格式與檢查腳本都在裡面 |
@@ -73,10 +74,10 @@ vc.wait(vc.job("transcribe", pid, shot)["id"])          # 語音轉字幕
 print(vc.timeline(pid)["clips"])                     # 每個鏡頭的位置
 vc.edit(pid, "split", t=12.5)                        # 在 12.5 秒分割
 vc.ops(pid, [{"op": "marker.add", "item": {"id": "mk_abc1234567", "start": 3.0}}], label="加標記")
-print(vc.project_dir(pid))                           # 專案資料夾
+print(vc.project_dir(pid))                           # 專案資料夾（依目前的資料位置，不要自己組路徑）
 ```
 
-其他方法：`projects`、`project`、`materials`、`set_materials`、`srt`、`docx_text`、`get`、`post`、`delete`。沒有包成方法的端點用 `vc.get("/api/...")`、`vc.post("/api/...", {...})`。
+其他方法：`projects`、`project`、`materials`、`set_materials`、`data_location`、`switch_data`、`srt`、`docx_text`、`get`、`post`、`delete`。沒有包成方法的端點用 `vc.get("/api/...")`、`vc.post("/api/...", {...})`。
 
 規則：
 
@@ -120,11 +121,14 @@ vc.wait(vc.job("voice", pid, payload={"captionId": "c_line000001"})["id"])
 
 ## 5. 資料放在哪裡（`data/`，可用環境變數 `VC_DATA_DIR` 改位置）
 
+使用者可能把專案切換到外接硬碟：`projects/`、`trash/`、`exports/`、`jobs.json`、`costs.json`、`style-library.json` 在 `vc.data_location()["current"]` 底下，其餘永遠在 `data/`。
+
 | 路徑 | 內容 |
 |---|---|
 | `settings.json` | 設定；預設值與每個鍵的說明在 `app/vc/settings.py`，讀寫用 `GET`／`PUT /api/settings` |
 | `secrets.json` | 加密金鑰，讀不出明文；用 `GET /api/secrets` 看有沒有設定 |
 | `run/server.json` | 執行中的位址 |
+| `data-location.json` | 切換過資料位置時才有，記住目前選擇與用過的位置 |
 | `jobs.json`、`costs.json`、`style-library.json` | 工作佇列、雲端費用、風格庫 |
 | `logs/app.log` | 出錯時先看這裡（讀最後幾百行即可） |
 | `projects/<pid>/project.json` | 專案內容（只讀） |
@@ -147,7 +151,7 @@ VC 以外的位置：
 
 | 範圍 | 檔案（`app/vc/`） |
 |---|---|
-| 啟動與伺服器 | `../main.py`、`app`、`server`、`paths`、`settings`、`secrets`、`events`、`tray`；版本號在 `__init__` |
+| 啟動與伺服器 | `../main.py`、`app`、`server`、`paths`、`datadir`（切換資料位置、拔除退回）、`settings`、`secrets`、`events`、`tray`；版本號在 `__init__` |
 | HTTP 路由 | `api/`：依功能分檔，找端點用 `git grep -n "/api/路徑" -- app/vc/api` |
 | 專案存檔與修改 | `store`、`ops`、`opfields`、`edits`、`linked`、`sequence`、`twins` |
 | 背景工作 | `jobs`（佇列）、`localjobs`（ffmpeg 類）、`runners`（生成類） |
@@ -163,7 +167,7 @@ VC 以外的位置：
 |---|---|
 | 各頁面 | `js/views/`：`home` 首頁、`board` 分鏡、`edit` 剪輯、`library` 素材庫、`queue` 佇列、`engines-*` 引擎、`settings*` 設定、`help` 說明 |
 | 元件 | `js/components/`：`tl-*` 時間軸、`player*` 預覽、`insp-*` 檢查器、`*-panel` 各面板（`grade-panel` 調色、`stab-panel` 防抖、`transform-panel` 變換、`voice-panel` 配音） |
-| 計算邏輯 | `js/lib/`；開頭寫 mirror of 的檔有同名後端，兩邊要一起改 |
+| 計算邏輯 | `js/lib/`（`data-location` 切換資料位置）；開頭寫 mirror of 的檔有同名後端，兩邊要一起改 |
 | 對話框、樣式 | `js/dialogs/`、`css/` |
 
 其他：`tests/`（只在本機，`python -m pytest tests/test_<功能>.py` 跑單一檔）、`packaging/build_exe.py`（打包）、`CLAUDE.md`（開發規則，改 VC 前必讀）、`docs/改進進度.md` 等計畫文件（開發紀錄，操作 VC 不用讀）。

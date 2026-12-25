@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from . import video2x
 from .opfields import MAX_CAPTION_STYLES, clean_caption_style
 from .events import EventBus
-from .util import AppError, deep_merge, read_json, write_json_atomic
+from .util import AppError, deep_merge, read_json, replace_with_retry, write_json_atomic
 
 log = logging.getLogger("vc.settings")
 
@@ -267,9 +267,16 @@ def _validate(cfg: dict) -> None:
         raise AppError("自動重試次數必須是 0 到 5 的整數") from None
 
 
+# ui settings about the projects themselves, so they stay with a data folder on another drive (datadir.py)
+_LIBRARY_UI = ("projectFolders", "lastProjectId")
+
+
 class SettingsStore:
-    def __init__(self, path: Path, bus: EventBus | None = None):
+    def __init__(self, path: Path, bus: EventBus | None = None, library: Path | None = None):
+        """library: the settings.json of a data folder elsewhere. Its projects' folders and last opened project
+        are read from and saved there; the rest, and this computer's own two, stay in path."""
         self._path = path
+        self._library = library
         self._bus = bus
         self._lock = threading.Lock()
         stored = read_json(path, {}) or {}
@@ -284,7 +291,45 @@ class SettingsStore:
         except AppError as exc:
             log.warning("Stored settings invalid (%s); falling back to defaults", exc.message)
             merged = copy.deepcopy(DEFAULTS)
+        self._own_ui = {k: merged["ui"].get(k) for k in _LIBRARY_UI}
+        if library is not None:
+            theirs = self._read_library().get("ui")
+            theirs = theirs if isinstance(theirs, dict) else {}
+            last = theirs.get("lastProjectId")
+            merged["ui"]["projectFolders"] = _project_folders(theirs.get("projectFolders"))
+            merged["ui"]["lastProjectId"] = last if isinstance(last, str) else None
         self._data = merged
+
+    def _read_library(self) -> dict:
+        try:
+            stored = read_json(self._library, {})
+        except ValueError as exc:  # kept aside, since the next save writes a new file
+            log.warning("Unreadable %s (%s); kept as .broken", self._library, exc)
+            replace_with_retry(self._library, self._library.with_suffix(".json.broken"))
+            return {}
+        except OSError as exc:
+            log.warning("Unreadable %s: %s", self._library, exc)
+            return {}
+        return stored if isinstance(stored, dict) else {}
+
+    def _save(self, data: dict) -> None:
+        if self._library is None:
+            write_json_atomic(self._path, data)
+            return
+        write_json_atomic(self._path, {**data, "ui": {**data["ui"], **self._own_ui}})
+        self._save_library(data)
+
+    def _save_library(self, data: dict) -> None:
+        """Only our two keys change: the file may be the full settings of the computer the folder came from."""
+        stored = self._read_library() or {"version": DEFAULTS["version"]}
+        ui = stored.get("ui") if isinstance(stored.get("ui"), dict) else {}
+        merged = {**stored, "ui": {**ui, **{k: data["ui"].get(k) for k in _LIBRARY_UI}}}
+        if merged == stored:
+            return
+        try:
+            write_json_atomic(self._library, merged)
+        except OSError as exc:  # the drive was unplugged; App._watch goes back to this computer's data
+            log.warning("Could not save %s: %s", self._library, exc)
 
     def get(self) -> dict:
         with self._lock:
@@ -311,7 +356,7 @@ class SettingsStore:
             merged = deep_merge(copy.deepcopy(self._data), patch)
             _validate(merged)
             self._data = merged
-            write_json_atomic(self._path, merged)
+            self._save(merged)
             snapshot = copy.deepcopy(merged)
         if self._bus:
             self._bus.publish("settings", snapshot)
@@ -322,4 +367,7 @@ class SettingsStore:
             if self._data["ui"].get("lastProjectId") == pid:
                 return
             self._data["ui"]["lastProjectId"] = pid
-            write_json_atomic(self._path, self._data)
+            if self._library is None:
+                self._save(self._data)
+            else:
+                self._save_library(self._data)

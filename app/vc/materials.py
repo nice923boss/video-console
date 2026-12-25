@@ -121,6 +121,26 @@ def p5_sources(folder: Path, pages: list[str]) -> list[dict]:
     return out
 
 
+def rehome(project: dict, project_dir: Path) -> None:
+    """Make links into the project's own folder (material folder, p5 pages) point at where that folder is now:
+    its data folder was copied elsewhere, or its drive got another letter."""
+    def here(raw: str) -> str:
+        parts = Path(raw).parts
+        spots = [i for i in range(1, len(parts)) if (parts[i - 1].lower(), parts[i]) == ("projects", project_dir.name)]
+        if not spots or Path(raw).is_relative_to(project_dir):
+            return raw
+        now = project_dir.joinpath(*parts[spots[-1] + 1:])
+        return str(now) if now.exists() else raw
+
+    folder = folder_of(project)
+    if folder and here(folder) != folder:
+        project["settings"]["materialFolder"] = here(folder)
+    for item in (project.get("media") or {}).values():
+        link = item.get("p5") if isinstance(item, dict) else None
+        if isinstance(link, dict) and isinstance(link.get("page"), str):
+            link["page"] = here(link["page"])
+
+
 def rebase(project: dict, new: Path, old: Path | None = None) -> None:
     """Make a material folder kept inside the project folder point into `new`, where the project now is: the
     "materials" an import leaves (unpack.py), or a folder inside `old`, the project it was copied from."""

@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import BUILD, DEFAULT_PORT, VERSION, api, gyro, video2x
+from . import BUILD, DEFAULT_PORT, VERSION, api, datadir, gyro, video2x
 from .api.deps import deps_status
 from .api.system import system_info
 from .audioproxy import AudioProxy
@@ -39,17 +39,25 @@ log = logging.getLogger("vc.app")
 
 IDLE_EXIT_SEC = 120  # no window open and nothing to run for this long: the server exits
 WATCH_SEC = 5
+LOST_CHECKS = 2  # this many checks in a row without the external data folder: go back to this computer's own
 CLIENT_ID_RE = re.compile(r"^[a-z0-9-]{8,64}$")
 
 
 class App:
-    def __init__(self, data_dir: str | Path | None = None):
-        self.paths = Paths(data_dir)
+    def __init__(self, data_dir: str | Path | None = None, library: str | Path | None = None,
+                 missing: dict | None = None):
+        """library: the data folder elsewhere the projects are read from. missing: the one that was chosen but
+        cannot be used in this run (datadir.Opened)."""
+        self.paths = Paths(data_dir, library)
         self.paths.ensure()
+        self.missing = missing
+        self._disks: object = None
+        self.restart_with: dict | None = None  # set by restart(): the launcher starts a new copy after this one
         self.instance = new_id("i")
         self.started = time.time()
         self.bus = EventBus()
-        self.settings = SettingsStore(self.paths.settings_file, self.bus)
+        self.settings = SettingsStore(self.paths.settings_file, self.bus,
+                                      self.paths.data / "settings.json" if self.paths.external else None)
         self.secrets = SecretStore(self.paths.secrets_file)
         self.store = ProjectStore(self.paths, self.bus, self.settings)
         self.comfy = ComfyManager(self.settings, self.secrets, self.bus, self._client_id())
@@ -100,7 +108,7 @@ class App:
         self.bus.publish("deps", deps_status(self))
 
     def hello(self) -> dict:
-        return {"instance": self.instance, "version": VERSION, "build": BUILD}
+        return {"instance": self.instance, "version": VERSION, "build": BUILD, "data": str(self.paths.data)}
 
     def _client_id(self) -> str:
         """A ComfyUI client id kept across restarts, so resumed jobs still receive their progress events."""
@@ -176,9 +184,17 @@ class App:
         return bool(counts.get("running") or (counts.get("queued") and not state["paused"]))
 
     def _watch(self) -> None:
-        """Exit once every window has been closed for a while and no job is left to run."""
+        """Exit once every window has been closed for a while and no job is left to run; go back to this
+        computer's own data when the drive the projects are on is unplugged."""
         idle_since: float | None = None
+        lost = 0
         while not self._stopped.wait(WATCH_SEC):
+            lost = lost + 1 if self.paths.external and not datadir.available(self.paths.data) else 0
+            if lost >= LOST_CHECKS:
+                log.warning("Data folder %s is gone; restarting", self.paths.data)
+                self.restart()
+                return
+            self.check_missing()
             if self._busy() or not self.settings.section("ui").get("autoExit", True):
                 idle_since = None
                 continue
@@ -188,6 +204,26 @@ class App:
                 log.info("No window and no work for %d s; shutting down", IDLE_EXIT_SEC)
                 self.stop()
                 return
+
+    def check_missing(self) -> None:
+        """Tell the pages when the chosen data folder can be used again (or is gone again)."""
+        if self.missing is None or self.missing["reason"] != "missing":
+            return
+        disks = (datadir.drives(), datadir.available(Path(self.missing["path"])))
+        if disks == self._disks:
+            return  # looking on every drive each time would keep sleeping disks awake
+        self._disks = disks
+        back = datadir.locate(self.missing) is not None
+        if back != bool(self.missing.get("back")):
+            self.missing = {**self.missing, "back": back}
+            self.bus.publish("system", system_info(self))
+
+    def restart(self) -> None:
+        """Stop, and have the launcher (main.py) start a new copy. A new process, so nothing of this one keeps
+        files open on a drive the user is about to unplug."""
+        self.restart_with = {"port": self.server.port if self.server else 0, "windows": self.bus.subscriber_count,
+                             "tray": bool(self.tray and self.tray.running)}
+        self.stop()
 
     def wait(self) -> None:
         """Block until stop() has finished (wakes every second so Ctrl+C still works on Windows)."""

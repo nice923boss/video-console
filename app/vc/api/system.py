@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import BUILD, VERSION, default_updates, explorer, folderpick, materials, release
+from .. import BUILD, VERSION, datadir, default_updates, explorer, folderpick, materials, release
 from ..captions import list_fonts
 from ..diagnostics import clear_logs, debug_bundle, log_bytes
 from ..exportdir import ensure_root, export_root, project_root
@@ -40,6 +40,7 @@ def system_info(app: App) -> dict[str, Any]:
         "python": platform.python_version(),
         "platform": platform.platform(terse=True),
         "dataDir": str(app.paths.data),
+        "dataLocation": datadir.state(app.paths, app.missing),
         "ffmpeg": {"available": media.available, "path": media.exe or "", "version": media.version()},
         "instance": app.instance,
         "started": app.started,
@@ -94,7 +95,7 @@ def register(router: Router, app: App) -> None:
 
     def with_prompt(info: dict) -> dict:
         kind = release.install_kind(ROOT_DIR)
-        return {**info, "prompt": release.update_prompt(info, ROOT_DIR, app.paths.data, kind)}
+        return {**info, "prompt": release.update_prompt(info, ROOT_DIR, app.paths.home, kind)}
 
     @router.route("GET", "/api/system/release")
     def get_release(req: Request) -> dict:
@@ -174,6 +175,71 @@ def register(router: Router, app: App) -> None:
         start = str(body.get("start") or "").strip()
         title = str(body.get("title") or "選擇資料夾")[:100]
         return {"path": folderpick.pick(Path(start) if start else None, title)}
+
+    @router.route("GET", "/api/system/data-location")
+    def data_location(req: Request) -> dict:
+        return datadir.state(app.paths, app.missing)
+
+    def chosen_folder(raw: str) -> dict:
+        """What the folder is (datadir.inspect). One used before is looked for on every drive, and never made
+        anew when it is not there: that would show an empty list instead of the user's projects."""
+        text = raw.strip().strip('"').strip()
+        place = datadir.known(app.paths.home, text) if text else None
+        if place:
+            found = datadir.locate(place)
+            if found is None:
+                raise AppError(f"找不到 {place['path']}，請確認硬碟已接上。如果資料夾已經刪除或搬走，"
+                               "先把它從「用過的位置」移除，再選新的資料夾", 404)
+            text = str(found)
+        return datadir.inspect(text, app.paths.home)
+
+    @router.route("POST", "/api/system/data-location/check")
+    def check_data_location(req: Request) -> dict:
+        return chosen_folder(str(req.json_object().get("path") or ""))
+
+    @router.route("POST", "/api/system/data-location/forget")
+    def forget_data_location(req: Request) -> dict:
+        path = str(req.json_object().get("path") or "")
+        if app.paths.external and Path(path) == app.paths.data:
+            raise AppError("這是目前使用的資料位置，切回本機後才能移除", 409)
+        datadir.forget(app.paths.home, path)
+        return datadir.state(app.paths, app.missing)
+
+    @router.route("POST", "/api/system/data-location")
+    def switch_data_location(req: Request) -> dict:
+        """Use another data folder: {path, force}, path "" for this computer's own. Restarts the server."""
+        body = req.json_object()
+        raw = str(body.get("path") or "")
+        home = app.paths.home
+        facts = chosen_folder(raw) if raw.strip() else {"path": str(home), "kind": "home"}
+        path = Path(facts["path"])
+        if path.resolve() == app.paths.data.resolve():
+            if facts["kind"] == "home" and app.missing:  # stop waiting for the drive that is not there
+                datadir.choose(home, None)
+                app.missing = None
+                app.bus.publish("system", system_info(app))
+            return {"restarting": False, "path": str(path)}
+        state = app.jobs.state()
+        busy = (state["counts"].get("running") or 0) + (0 if state["paused"] else state["counts"].get("queued") or 0)
+        if busy and body.get("force") is not True:
+            raise AppError(f"還有 {busy} 個工作在執行或排隊，切換會中斷它們。請等工作完成，或確認後強制切換", 409)
+        if facts["kind"] == "home":
+            datadir.choose(home, None)
+        else:
+            lid = datadir.prepare(path, home)
+            lock = datadir.lock_library(path)
+            if lock is None:
+                raise AppError(f"{path} 正由另一個 Video Console 使用，請先把它結束或切到別的位置", 409)
+            lock.close()
+            datadir.choose(home, path, lid)
+        log.info("Switching the data folder from %s to %s", app.paths.data, path)
+
+        def later() -> None:
+            time.sleep(0.3)  # let this response reach the client first
+            app.restart()
+
+        threading.Thread(target=later, name="restart", daemon=True).start()
+        return {"restarting": True, "path": str(path)}
 
     @router.route("POST", "/api/shutdown")
     def shutdown(req: Request) -> dict:

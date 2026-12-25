@@ -28,6 +28,7 @@ const INITIAL = {
   editPanes: null,          // {top, bottom, ratio}: the 剪輯 tab's two category panes; null: the viewer's saved choice (lib/edit-panes.js)
   libraryTab: "media",      // media | exports
   enginesTab: "routes",
+  settingsJump: null,
   providerSel: null,        // provider id shown in the engines page cloud API tab
   wfCheck: null,            // {sid, at}: ask the workflows tab to run a compatibility check
   voice: null,              // Audio8Voice for the cast editor: {loading, status, voices, presets, error}

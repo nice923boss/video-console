@@ -211,9 +211,9 @@ function ComfyStatus({ server }) {
 }
 
 export function StatusBar() {
-  const { connected, comfy, rev, paused, jobs, version } = useStore((s) => ({
+  const { connected, comfy, rev, paused, jobs, version, place } = useStore((s) => ({
     connected: s.connected, comfy: s.comfy, rev: s.project ? s.project.rev : null, paused: s.queue.paused,
-    jobs: s.jobs, version: s.version,
+    jobs: s.jobs, version: s.version, place: s.system && s.system.dataLocation,
   }));
   const { running, queued } = useMemo(() => jobCounts(jobs), [jobs]);
   const servers = (comfy || []).filter((c) => c.enabled !== false);
@@ -228,6 +228,10 @@ export function StatusBar() {
       <span>${paused ? "佇列已暫停" : running || queued ? `${running} 執行中，${queued} 排隊` : "沒有工作"}</span>
     </span>
     <span class="sb-spacer"></span>
+    ${place && place.external && html`<button type="button" class="sb-item sb-btn" onClick=${() => navigate("settings", { settingsJump: "system" })}
+        title=${`專案讀取自 ${place.current}\n拔除硬碟前，請先到「設定」的「資料與系統」切回本機或結束程式`}>
+      <${Icon} name="drive" size=${13} /><span>資料位置 ${place.current.slice(0, 2)}</span>
+    </button>`}
     ${rev != null && html`<span class="sb-item" title="每次修改都會立即存檔">
       <${Icon} name="check" size=${13} /><span>已儲存（第 ${rev} 版）</span>
     </span>`}

@@ -59,7 +59,17 @@ def _index(project_dir: Path) -> Path:
 
 def _recorded(project_dir: Path) -> list[str]:
     data = read_json(_index(project_dir), [])
-    return [p for p in data if isinstance(p, str)] if isinstance(data, list) else []
+    shared = project_dir.parent.parent / "exports"
+    return [_same_drive(p, shared) for p in data if isinstance(p, str)] if isinstance(data, list) else []
+
+
+def _same_drive(recorded: str, shared: Path) -> str:
+    """A file in this data folder's exports/ recorded when its drive had another letter: the path it has now."""
+    old = Path(recorded)
+    now = shared / old.name
+    if old.drive != now.drive and old.relative_to(old.anchor) == now.relative_to(now.anchor) and now.is_file():
+        return str(now)
+    return recorded
 
 
 def record_export(project_dir: Path, path: Path) -> None:

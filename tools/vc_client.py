@@ -347,7 +347,36 @@ class VC:
         return self.project_dir(pid) / job["result"]["file"]
 
     def project_dir(self, pid: str) -> Path:
-        return self.root / "data" / "projects" / pid
+        return Path(self.data_location()["current"]) / "projects" / pid
+
+    # ------------------------------------------------------------ where the projects are
+    def data_location(self) -> dict:
+        """{home, current, external, missing, recent}: the data folder in use. missing is set when the chosen one
+        (e.g. on an external drive) is not there and this computer's own is used instead."""
+        try:
+            return self.get("/api/system/data-location")
+        except VCError:  # a copy from before the folder could be switched, kept running for its jobs
+            home = str(self.root / "data")
+            return {"home": home, "current": home, "external": False, "missing": None, "recent": []}
+
+    def switch_data(self, path: str | Path = "", force: bool = False, timeout: float = 60) -> dict:
+        """Read the projects from another data folder (made when new); "" goes back to this computer's own. VC
+        restarts. Refused while jobs run, unless force, which interrupts them. Returns data_location()."""
+        before = self.get("/api/ping")["instance"]
+        result = self.post("/api/system/data-location", {"path": str(path), "force": force})
+        if not result["restarting"]:
+            return self.data_location()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            time.sleep(0.5)
+            found = self._find_server()
+            if found and found[1]["instance"] != before:
+                self.port = found[0]
+                where = self.data_location()
+                if where["current"] != result["path"]:
+                    raise VCError(f"無法使用資料位置 {result['path']}，目前使用 {where['current']}")
+                return where
+        raise VCError(f"Video Console 切換資料位置後 {timeout:.0f} 秒內沒有啟動，請看 {self.root / 'data' / 'logs' / 'app.log'}")
 
 
 def status(check_stt: bool = True) -> bool:

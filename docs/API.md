@@ -28,7 +28,7 @@ pythonw app/main.py --no-window        # 不開視窗，只跑伺服器
 python app/main.py --stop              # 關閉正在執行的 VC
 ```
 
-其他參數：`--port <n>` 指定起始連接埠、`--data <資料夾>` 指定資料位置（也可用環境變數 `VC_DATA_DIR`）、`--verbose` 詳細日誌。日誌在 `data/logs/app.log`。
+其他參數：`--port <n>` 指定起始連接埠、`--data <資料夾>` 指定本機資料資料夾（也可用環境變數 `VC_DATA_DIR`）、`--verbose` 詳細日誌。日誌在 `data/logs/app.log`。專案放在外接硬碟時不用這個參數，用 1.4 節的切換。
 
 打包版（`Video Console.exe`）一樣接受這些參數。
 
@@ -45,6 +45,31 @@ python app/main.py --stop              # 關閉正在執行的 VC
 ### 1.3 id 規則
 
 所有 id 必須符合 `^[a-z]{1,3}_[a-z0-9]{6,24}$`。VC 自己用的前綴：專案 `p_`、鏡頭 `s_`、版本 `t_`、字幕 `c_`、聲音 `a_`、工作 `j_`。用 `shot.add`、`caption.add` 新增項目時由呼叫端產生 id，例如 `"s_" + 10 碼小寫英數`。
+
+### 1.4 切換資料位置
+
+專案可以改從另一個資料夾讀取（例如外接硬碟）。文件裡寫 `data/` 的地方分成兩類：
+
+| 類別 | 內容 | 切換後 |
+|---|---|---|
+| 本機（`home`） | `settings.json`、`secrets.json`、`logs/`、`run/`、`tools/`、`workflows/`、`data-location.json`（記住選擇） | 不變，留在這台電腦 |
+| 資料位置（`current`） | `projects/`、`trash/`、`tmp/`、`exports/`、`jobs.json`、`costs.json`、`style-library.json`，以及 `library.json`（識別碼）、只存專案資料夾分類與上次開啟專案的 `settings.json` | 換成新位置的 |
+
+`GET /api/system/data-location` 回 `{"home", "current", "external", "missing", "recent"}`：
+
+- `current` 是現在讀取的資料夾，要讀專案檔案時用它，不要寫死 `data/projects`；`external` 為 false 表示就是本機的。
+- `missing`：選過的位置這次不能用，已改用本機的；平常是 null。內容是 `{"path", "reason", "back"}`，`reason` 是 `missing`（找不到，硬碟沒接）、`busy`（另一個 VC 正在用）或 `unusable`（唯讀或損壞）；`back` 為 true 表示硬碟又接上了，要再切換一次才會使用。
+- `recent`：用過的位置 `[{"path", "current"}]`。
+
+| 端點 | 本文 | 說明 |
+|---|---|---|
+| `POST .../data-location/check` | `{"path"}` | 只查看，不改任何東西。回 `{"path", "kind", "projects", "free", "limited"}`：`kind` 是 `home`、`existing`（已有的資料資料夾）或 `new`（會在 `path` 建立新的）；`limited` 為 true 表示 FAT32，單檔不能超過 4 GB。選到的資料夾已有別的檔案（例如磁碟根目錄）時，`path` 會是裡面的 `Video Console data` |
+| `POST .../data-location` | `{"path", "force"}` | 切換，`path` 空字串是切回本機。回 `{"restarting", "path"}`，`restarting` 為 true 時 VC 會重新啟動（連接埠通常不變，以 `run/server.json` 為準，`/api/ping` 的 `instance` 會變）。有工作在執行或排隊時回 409，`force: true` 才會中斷它們；被另一個 VC 使用回 409；用過的位置現在找不到回 404，不會建立空的 |
+| `POST .../data-location/forget` | `{"path"}` | 從 `recent` 移除，不刪檔案；使用中的回 409 |
+
+- 用過的位置靠 `library.json` 的識別碼辨認，磁碟代號改變（E 變 F）也找得到，前提是代號後面的路徑相同。
+- 執行中硬碟被拔除時，VC 約幾秒內重新啟動並改用本機的位置；接回來不會自動切換。
+- 用戶端：`vc.data_location()`、`vc.switch_data(路徑)`（空字串切回本機，等重新啟動完成才回傳）、`vc.project_dir(pid)`（依目前的位置）。
 
 ## 2. 專案資料結構
 
@@ -782,7 +807,7 @@ payload 加 `"srt": true`（和 `options` 同層，`format` 只能是 `mp4`，�
 
 ## 8. 即時事件（SSE）
 
-`GET /api/events`，每則格式 `data: {"type": "...", "data": {...}}`。第一則是 `hello`（`{"instance", "version", "build"}`；重新連線後 `build` 和先前不同，代表 VC 已換成新版，介面會提示重新整理），緩衝溢位時送 `resync`（重新抓全部狀態），閒置時送 `: ping` 註解行。
+`GET /api/events`，每則格式 `data: {"type": "...", "data": {...}}`。第一則是 `hello`（`{"instance", "version", "build", "data"}`；重新連線後 `build` 和先前不同，代表 VC 已換成新版，介面會提示重新整理；`data` 是目前的資料位置，和先前不同時專案全部換過，介面會自動重新載入），緩衝溢位時送 `resync`（重新抓全部狀態），閒置時送 `: ping` 註解行。
 
 type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`notify`、`settings`、`project`、`projects`、`costs`、`chat`、`voice-clean`。
 
@@ -797,7 +822,8 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 | GET | `/api/ping` | 健康檢查 |
 | GET | `/api/bootstrap` | 介面啟動所需的全部狀態 |
 | GET | `/api/events` | SSE 事件串流 |
-| GET | `/api/system` | 系統資訊，含記錄檔總大小 `logBytes` |
+| GET | `/api/system` | 系統資訊，含記錄檔總大小 `logBytes`、目前的資料位置 `dataDir` 與 `dataLocation`（1.4 節） |
+| GET、POST | `/api/system/data-location` | 查看或切換資料位置（1.4 節）；`/check` 先查看一個資料夾、`/forget` 從用過的清單移除 |
 | GET | `/api/system/fonts` | 可用字型 |
 | GET | `/api/title-templates` | 標題範本：`{templates: [{id, name, hint, len, fields: [{key, label, text, color, boxColor}]}]}`，`boxColor` 為 `null` 表示該欄位沒有底色 |
 | POST | `/api/system/ffmpeg` | 重新偵測 ffmpeg |
@@ -915,7 +941,7 @@ type：`system`、`deps`、`comfy`、`workflows`、`queue`、`job`、`jobs`、`n
 
 ## 10. 注意事項
 
-- VC 會把專案存成 `data/projects/<pid>/project.json`，請只透過 API 修改，不要直接改檔（伺服器有記憶體快取，直接改會被覆蓋）。每次修改先寫進同資料夾的 `project.journal`，停手 1 秒或連續修改每 10 秒才重寫 project.json，所以 APP 執行中直接讀 project.json 可能落後最多 10 秒，要最新內容請用 `GET /api/projects/{pid}`。
+- VC 會把專案存成 `data/projects/<pid>/project.json`（切換資料位置後在該位置的 `projects/`，見 1.4 節），請只透過 API 修改，不要直接改檔（伺服器有記憶體快取，直接改會被覆蓋）。每次修改先寫進同資料夾的 `project.journal`，停手 1 秒或連續修改每 10 秒才重寫 project.json，所以 APP 執行中直接讀 project.json 可能落後最多 10 秒，要最新內容請用 `GET /api/projects/{pid}`。
 - 介面開著時程式也能同時操作，畫面會即時更新；使用者按 Ctrl+Z 會收回程式送出的修改。
 - `/program.html` 是第二螢幕用的節目畫面，由剪輯頁的播放器開啟，透過瀏覽器的 BroadcastChannel `vc-program` 跟著主視窗播放，不出聲，也沒有自己的 API。
 - 時間都用秒（浮點數）。鏡頭的 `trimIn`／`trimOut` 是原始影片的時間，字幕的 `start`／`end` 是序列上的時間，兩者不同。

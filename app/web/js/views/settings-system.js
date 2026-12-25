@@ -4,9 +4,10 @@ import { html, useState } from "../lib/h.js";
 import { useStore, setState } from "../lib/store.js";
 import { api } from "../lib/api.js";
 import { saveSettings, revealSystemFolder, pickSystemFolder } from "../lib/actions.js";
+import { switchData, pickData, forgetData } from "../lib/data-location.js";
 import { stopEvents } from "../lib/events.js";
 import { fmtBytes, fmtDateTime } from "../lib/format.js";
-import { Button, Field, TextInput, TextArea, NumberInput, Select, Segmented, Toggle } from "../components/ui.js";
+import { Badge, Button, Field, TextInput, TextArea, NumberInput, Select, Segmented, Toggle } from "../components/ui.js";
 import { Icon } from "../components/icons.js";
 import { confirmDialog, openModal, Modal } from "../components/overlay.js";
 import { toast, toastError } from "../components/toast.js";
@@ -27,7 +28,7 @@ const QUALITY = [
   { value: "draft", label: "草稿", title: "編碼最快，適合先看節奏" },
 ];
 const FOLDERS = [
-  { what: "data", label: "資料資料夾", icon: "folder-open", title: "專案、設定與加密金鑰都在這裡" },
+  { what: "data", label: "資料資料夾", icon: "folder-open", title: "開啟目前使用的資料資料夾，專案都在這裡" },
   { what: "logs", label: "記錄檔", icon: "file", title: "app.log 是目前的記錄，app.log.1～3 是較舊的" },
   { what: "workflows", label: "工作流程範本", icon: "workflow", title: "ComfyUI 範本的 JSON 檔" },
 ];
@@ -139,8 +140,43 @@ function SystemFacts({ system, version }) {
   ].filter(([, v]) => v);
   return html`<dl class="kv set-facts">
     ${rows.map(([k, v]) => html`<div key=${k}><dt>${k}</dt><dd>${v}</dd></div>`)}
-    <div><dt>資料位置</dt><dd><code class="set-path">${system.dataDir}</code></dd></div>
   </dl>`;
+}
+
+// The projects can be read from a data folder elsewhere, e.g. an external drive used on several computers.
+function DataLocation({ place }) {
+  const [busy, setBusy] = useState("");
+  const run = (key, fn) => async () => {
+    setBusy(key);
+    await fn();
+    setBusy("");
+  };
+  const others = place.recent.filter((r) => !r.current);
+  return html`<${Field} label="資料位置"
+      hint="專案、素材、垃圾桶、工作紀錄與預設的匯出資料夾都放在這裡。可以切換到外接硬碟，帶到別台電腦的 Video Console 選同一個資料夾就能接著做，那台電腦原本的專案不會更動。設定、API 金鑰與工作流程範本留在各台電腦。硬碟拔除時會自動改用本機的位置">
+    <div class="set-place">
+      <div class="set-place-row">
+        <${Badge} tone=${place.external ? "accent" : "neutral"}>${place.external ? "已切換" : "本機"}<//>
+        <code class="set-path">${place.current}</code>
+      </div>
+      <div class="set-buttons">
+        <${Button} size="sm" icon="drive" busy=${busy === "pick"} disabled=${!!busy} onClick=${run("pick", pickData)}
+          title="選擇已有的資料資料夾，或選一個位置建立新的">切換資料位置…<//>
+        ${place.external && html`<${Button} size="sm" icon="home" busy=${busy === "home"} disabled=${!!busy}
+          title=${place.home} onClick=${run("home", () => switchData(""))}>切回本機<//>`}
+      </div>
+      ${others.length > 0 && html`<div class="set-place-recent">
+        <span class="dim">用過的位置</span>
+        ${others.map((r) => html`<div class="set-place-row" key=${r.path}>
+          <code class="set-path">${r.path}</code>
+          <${Button} size="sm" kind="ghost" busy=${busy === r.path} disabled=${!!busy}
+            onClick=${run(r.path, () => switchData(r.path))}>切換<//>
+          <${Button} size="sm" kind="ghost" icon="x" disabled=${!!busy} title="從清單移除，不會刪除裡面的檔案"
+            onClick=${run(`x${r.path}`, () => forgetData(r.path))}>移除<//>
+        </div>`)}
+      </div>`}
+    </div>
+  <//>`;
 }
 
 // IN-04: the latest release on GitHub, only when asked: startup neither checks nor announces one. A newer one
@@ -259,6 +295,7 @@ export function SystemSection() {
       ${FOLDERS.map((f) => html`<${Button} key=${f.what} size="sm" icon=${f.icon} title=${f.title}
         onClick=${() => revealSystemFolder(f.what)}>${f.label}<//>`)}
     </div>
+    ${system && system.dataLocation && html`<${DataLocation} place=${system.dataLocation} />`}
     <${ReleaseCheck} />
     <${DebugData} logBytes=${system && system.logBytes} />
     <hr class="set-sep" />

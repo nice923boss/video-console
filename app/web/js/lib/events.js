@@ -11,11 +11,18 @@ let source = null;
 let reopenTimer = null;
 let stopped = false;
 let pageBuild = null; // the server build this page was loaded from
+let pageData = null; // and the data folder its projects are in
 
 // A reconnect can reach a newer server that replaced the one this page came from (the launcher or vc_client
 // swaps an outdated copy); the page keeps running its old scripts until it is reloaded.
 function onHello(data) {
   const build = data && data.build;
+  const folder = data && data.data;
+  if (pageData && folder && folder !== pageData) { // switched, or back to this computer's own: other projects
+    location.reload();
+    return;
+  }
+  pageData = pageData || folder;
   if (!pageBuild) pageBuild = build;
   else if (build && build !== pageBuild) {
     toast("Video Console 已換成新版，重新整理後才會用到新版的畫面與功能。", {

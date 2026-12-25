@@ -1,7 +1,7 @@
 // Settings page: app-wide preferences in sections with a jump list. Switches and pickers save at once;
 // blocks with text or number fields keep a draft until "儲存".
-import { html, useState, useRef } from "../lib/h.js";
-import { useStore } from "../lib/store.js";
+import { html, useState, useEffect, useRef } from "../lib/h.js";
+import { useStore, setState } from "../lib/store.js";
 import { saveSettings } from "../lib/actions.js";
 import { useTheme } from "../lib/theme.js";
 import { Button, IconButton, Field, TextArea, DraftText, NumberInput, Select, Segmented, Toggle, Section } from "../components/ui.js";
@@ -197,6 +197,14 @@ export function SettingsView() {
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
     setActive(id);
   };
+  const wanted = useStore((s) => s.settingsJump);  // a section another page asked for: navigate("settings", { settingsJump })
+  useEffect(() => {
+    if (!wanted) return;
+    const el = document.getElementById(`set-${wanted}`);
+    if (el) el.scrollIntoView({ block: "start" });
+    setActive(wanted);
+    setState({ settingsJump: null });
+  }, [wanted]);
   const onScroll = () => {
     const box = main.current;
     if (!box) return;

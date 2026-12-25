@@ -132,7 +132,7 @@ class ProjectStore:
 
     # ------------------------------------------------------------ loading
     def _scan(self) -> None:
-        self.paths.projects.mkdir(parents=True, exist_ok=True)
+        self.paths.projects.mkdir(parents=not self.paths.external, exist_ok=True)
         for d in sorted(self.paths.projects.iterdir()):
             if d.is_dir() and d.name.endswith(_COPYING):  # a copy the app stopped in the middle of
                 shutil.rmtree(d, ignore_errors=True)
@@ -144,6 +144,12 @@ class ProjectStore:
                     self._summaries[d.name] = self._summary(project)
 
     def _load_file(self, d: Path) -> dict | None:
+        project = self._read_file(d)
+        if project:
+            materials.rehome(project, d)
+        return project
+
+    def _read_file(self, d: Path) -> dict | None:
         try:
             project = read_json(d / "project.json")
             if isinstance(project, dict) and project.get("id") == d.name:
@@ -289,7 +295,7 @@ class ProjectStore:
         rel = (rel or "").replace("\\", "/").lstrip("/")
         if not (rel.startswith("media/") or rel.startswith("exports/")) or ".." in rel.split("/"):
             raise AppError("檔案路徑不合法", 403)
-        path = (root / rel).resolve()
+        path = root / rel  # as project_dir() spells it, so callers can compare the two
         if not is_within(path, root):
             raise AppError("檔案路徑不合法", 403)
         return path

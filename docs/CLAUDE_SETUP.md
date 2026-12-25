@@ -176,7 +176,7 @@ print("OK")
 
 ## 操作 VC 時的守則
 
-- 只透過 API 修改專案，不要直接改 `data/projects/<pid>/project.json`（伺服器有快取，直接改會被覆蓋）。
+- 只透過 API 修改專案，不要直接改 `data/projects/<pid>/project.json`（伺服器有快取，直接改會被覆蓋）。專案可能放在外接硬碟，實際位置看 `GET /api/system/data-location` 的 `current`。
 - 刪除使用者既有的專案、清空垃圾桶、清除專案檔案（purge）之前先問使用者。
 - 製作影片時，腳本、工具、算圖結果放在同一個資料夾，建立專案時就填進去：`vc.create_project(名稱, 寬, 高, 影格率, materials=資料夾)`。打包備份時才能連這個素材夾一起放進 ZIP。只為了測試連線、馬上會刪的專案不用填。
 - 微調既有專案前先看 `vc.materials(pid)`，素材夾還在就用裡面原本的腳本接著改。

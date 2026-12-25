@@ -4,6 +4,7 @@ import { html, render, useEffect, useState } from "./lib/h.js";
 import { getState, setState, subscribe, useStore } from "./lib/store.js";
 import { connectEvents } from "./lib/events.js";
 import { navigate, undo, redo, importProjectZip } from "./lib/actions.js";
+import { switchData, stayHome } from "./lib/data-location.js";
 import { readWatch } from "./lib/watch.js";
 import { watchErrors } from "./lib/crash-report.js";
 import { useKeymap, allCommands, PALETTE_GROUP } from "./lib/keymap.js";
@@ -119,6 +120,24 @@ function Closed() {
   </div>`;
 }
 
+const MISSING = {
+  missing: (path) => `找不到資料位置 ${path}，硬碟可能已移除。目前自動改用本機的專案，接上硬碟後可以切回。`,
+  busy: (path) => `資料位置 ${path} 正由另一個 Video Console 使用，目前自動改用本機的專案。`,
+  unusable: (path) => `資料位置 ${path} 無法使用（可能唯讀或損壞），目前自動改用本機的專案。`,
+};
+
+// The data folder that was chosen is not there: this computer's own is used until the user decides.
+function DataBanner() {
+  const missing = useStore((s) => (s.system && s.system.dataLocation && s.system.dataLocation.missing) || null);
+  if (!missing) return null;
+  return html`<div class="conn-banner" role="status">
+    <${Icon} name="drive" size=${15} />
+    <span>${missing.back ? `資料位置 ${missing.path} 已接上，目前顯示的仍是本機的專案。` : MISSING[missing.reason](missing.path)}</span>
+    <${Button} size="sm" onClick=${() => switchData(missing.path)}>${missing.back ? "切回" : "重試"}<//>
+    <${Button} size="sm" kind="ghost" title="不再等這個位置，下次啟動也用本機的資料" onClick=${stayHome}>繼續用本機<//>
+  </div>`;
+}
+
 function Workspace() {
   const view = useStore((s) => s.view);
   const connected = useStore((s) => s.connected);
@@ -132,6 +151,7 @@ function Workspace() {
         <${Icon} name="wifi-off" size=${15} />
         <span>與本機伺服器的連線中斷，正在重新連線。這段時間的修改可能沒有儲存。</span>
       </div>`}
+      <${DataBanner} />
       <main class="app-main"><${View} key=${view} /></main>
       <${StatusBar} />
     </div>
