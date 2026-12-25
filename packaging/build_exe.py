@@ -28,6 +28,7 @@ from vc import APP_NAME, BUILD, VERSION  # noqa: E402
 DIST = ROOT / "dist"
 WORK = ROOT / "build"
 EXTRAS = ("README.md", "VC_MAP.md", "LICENSE", "docs", "tools", "claude")  # copied beside the exe
+LOCAL_ONLY = shutil.ignore_patterns("__pycache__", "spike-*")  # in .gitignore: feasibility spikes are not published
 
 
 def build() -> Path:
@@ -67,7 +68,7 @@ def build() -> Path:
     folder = DIST / APP_NAME
     for name in EXTRAS:
         if (ROOT / name).is_dir():
-            shutil.copytree(ROOT / name, folder / name, dirs_exist_ok=True)
+            shutil.copytree(ROOT / name, folder / name, dirs_exist_ok=True, ignore=LOCAL_ONLY)
         else:
             shutil.copy2(ROOT / name, folder / name)
     return folder
