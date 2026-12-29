@@ -182,10 +182,12 @@ export async function cancelAll(pid = null) {
 // `folder` (files picked in the system dialog, see importFiles) lets that ask use a volume remembered for it.
 // fit ("keep" / "full", with target "shot"): the video replaces the shot's footage, see replaceClip.
 // overlay (with target "overlay"): the file replaces that upper-track clip's picture, see swapOverlay.
-export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null, fit = null, overlay = null } = {}) {
+// soundOnly: videos are treated as sound files; the server keeps only their sound (dropped on a sound track).
+export async function uploadFiles(files, { target = "library", shot = null, track = false, start = null, layer = null, audioTrack = null, folder = null, fit = null, overlay = null, soundOnly = false } = {}) {
   const { pid } = getState();
   if (!pid) return [];
-  const isSound = (f) => kindOfName(f.name) === "audio";
+  const soundOf = (f) => soundOnly && kindOfName(f.name) === "video";
+  const isSound = (f) => kindOfName(f.name) === "audio" || soundOf(f);
   let list = [...files].filter((f) => {
     if (kindOfName(f.name)) return true;
     if (/\.zip$/i.test(f.name)) importProjectZip(f);
@@ -208,6 +210,7 @@ export async function uploadFiles(files, { target = "library", shot = null, trac
     const audio = isSound(file);
     const params = new URLSearchParams({ name: file.name, target: audio ? "library" : target });
     if (audio && gain != null) params.set("gain", String(gain));
+    if (soundOf(file)) params.set("soundOnly", "1");
     if (shot && !audio) params.set("shot", shot);
     if (shot && !audio && linkOff()) params.set("link", "0");
     if (shot && !audio && fit) params.set("fit", fit);

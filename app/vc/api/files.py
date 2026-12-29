@@ -108,6 +108,7 @@ def register(router: Router, app: App) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         payload = {"upload": rel, "name": name, "target": q.get("target") or "library",
                    "track": q.get("track") in TRUE, "start": q.get("start"),
+                   "soundOnly": q.get("soundOnly") in TRUE,
                    "audioTrack": q.get("audioTrack") or None, "layer": q.get("layer") or None, "gain": q.get("gain"),
                    "link": q.get("link") != "0", "media": q.get("media") or None, "fit": q.get("fit") or None,
                    "log": q.get("log") or None, "overlay": q.get("overlay") or None, "clip": clip_of(q)}

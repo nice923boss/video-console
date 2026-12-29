@@ -115,16 +115,20 @@ def _busy(audio: list[dict], project: dict, key: str, start: float, length: floa
 
 
 def place_ops(project: dict, media_list: list[dict], index: int, start: float, layer: str | None = None,
-              track: str | None = None) -> list[dict]:
+              track: str | None = None, sound_only: bool = False) -> list[dict]:
     """placeMedia: pictures and clips as new shots from `index` on, or on upper track `layer` ("new": a new
-    track each) in the nearest free stretch; sounds at `start` on `track` where it is free, else their own track."""
+    track each) in the nearest free stretch; sounds at `start` on `track` where it is free, else their own track.
+    sound_only: a clip gives only its sound, placed as a sound is; one without sound is left out."""
     out: list[dict] = []
     audio = list(project.get("audio") or [])
     overlays = list(project.get("overlays") or [])
     width, height = project["settings"]["width"], project["settings"]["height"]
     at = index
     for media in media_list:
-        visual = media.get("kind") in ("image", "video")
+        sound_of = sound_only and media.get("kind") == "video"
+        if sound_of and not media.get("hasAudio"):
+            continue
+        visual = media.get("kind") in ("image", "video") and not sound_of
         if visual and layer:
             lid = layer
             if layer == "new":
@@ -138,7 +142,7 @@ def place_ops(project: dict, media_list: list[dict], index: int, start: float, l
         elif visual:
             out.extend(_shot_ops(media, at))
             at += 1
-        elif media.get("kind") == "audio":
+        elif media.get("kind") == "audio" or sound_of:
             item = {"id": new_id("a"), "mediaId": media["id"], "name": str(media.get("name") or "")[:120],
                     "start": r3(start), "volume": 1 if media.get("gain") is None else media["gain"]}
             if track and not _busy(audio, project, track, item["start"], max(0.1, float(media.get("duration") or 0))):

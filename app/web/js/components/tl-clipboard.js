@@ -1,10 +1,11 @@
 // Copy and paste of timeline clips (edit.copy / edit.paste): shots, upper-track pictures, captions (with their
 // voice-overs), adjustment layers and soundtrack clips. The copy lands at the playhead. And of a clip's settings
 // (edit.copyAttrs / edit.pasteAttrs): a shot's picture and sound, an audio clip's sound, an upper-track clip's
-// place and look. A clip copied in another project whose library items or takes this project lacks asks before
+// place and look. Several selected clips copy as one set (lib/paste-set.js). A clip copied in another project whose library items or takes this project lacks asks before
 // copying them in (lib/paste-borrow.js).
 import { html } from "../lib/h.js";
-import { ops } from "../lib/actions.js";
+import { ops, LINK_PREF } from "../lib/actions.js";
+import { readPref } from "../lib/prefs.js";
 import { api } from "../lib/api.js";
 import { openModal, Modal, confirmDialog } from "./overlay.js";
 import { getState, setState } from "../lib/store.js";
@@ -14,9 +15,11 @@ import { clipIndexAt, audioMedia } from "../lib/sequence.js";
 import { keyHint, keyLabel } from "../lib/keymap.js";
 import { toast, dismissToast, toastError } from "./toast.js";
 import { watchRefuses } from "../lib/watch.js";
-import { NOTHING, clipRefs, missingRefs, withBorrowed, borrowOps } from "../lib/paste-borrow.js";
+import { NOTHING, clipRefs, missingRefs, withBorrowed, borrowOps, borrowParts } from "../lib/paste-borrow.js";
+import { copySet, pasteSet } from "../lib/paste-set.js";
 import { hasOwnSound } from "../lib/voice-stems.js";
-import { current, together } from "./tl-commands.js";
+import { current, together, selectedWith } from "./tl-commands.js";
+import { selectItems, countText } from "./tl-mix-sel.js";
 import { captionHome } from "../lib/caption-paste.js";
 import { styleById } from "../lib/caption-style.js";
 import { ownMedia } from "../lib/own-media.js";
@@ -29,7 +32,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 // { type, item, voices, track, style, cut, pid, refs }: the clip as it was when copied; a caption also keeps its row
 // and style, so it can paste into another project, and refs the library items and takes it shows (pid's ids). A cut (edit.cut) only marks the clip (state.cutClip, drawn faded with a
 // dashed edge); the first paste moves it to the playhead. Copying or cutting something else drops the mark, and the
-// clip stays where it was.
+// clip stays where it was. Several clips copied together: { set, cut: false, pid, refs }.
 let copied = null;
 
 const LIST = { shot: "shots", audio: "audio", overlay: "overlays", caption: "captions", adjust: "adjustments" };
@@ -64,6 +67,8 @@ export function copyItem(project, clips, sel, cut = false) {
   const item = sel.type === "shot" ? project.shots.find((s) => s.id === sel.id)
     : (project[LISTS[sel.type]] || []).find((x) => x.id === sel.id);
   if (!item) return warn("找不到選取的片段");
+  const many = cut ? [] : selectedWith(project, sel).map((x) => ({ type: x.type, id: x.item.id }));
+  if (many.length > 1) return copyMany(project, clips, many);
   const caption = sel.type === "caption";
   const voices = caption ? (project.audio || []).filter((a) => a.captionId === item.id) : [];
   const track = caption && (project.captionTracks || []).find((t) => t.id === item.track) || null;
@@ -77,11 +82,26 @@ export function copyItem(project, clips, sel, cut = false) {
   return dropped;
 }
 
+function copyMany(project, clips, items) {
+  const before = cutOriginal(project);
+  const dropped = before ? `；先前剪下的${clipText(project, clips, copied.type, before)}取消剪下，留在原位` : "";
+  const { refs, ...set } = copySet(project, clips, items);
+  copied = { set, refs, cut: false, pid: project.id };
+  setState({ cutClip: null });
+  const paste = keyLabel("edit.paste");
+  toast(`已複製 ${countText(items)}，把播放頭移到要放的位置${paste ? `按 ${paste} ` : ""}貼上，也可以先開啟另一個專案再貼${dropped}`,
+    { id: "tl-copy", duration: 4000 });
+  return dropped;
+}
+
 // Ctrl+X on the marked clip again: unmark it.
 export function cutItem(project, clips, sel) {
   if (!sel) return false;
   const item = sel.type === "shot" ? project.shots.find((s) => s.id === sel.id) : find(project, sel.type, sel.id);
   if (!item) return warn("找不到選取的片段");
+  if (selectedWith(project, sel).length > 1) {
+    return warn("剪下一次只能一個片段。要移動整組，先複製、貼上，再刪除原本的");
+  }
   const before = cutOriginal(project);
   if (before && before.id === item.id) {
     copied = { ...copied, cut: false };
@@ -145,7 +165,23 @@ export function pasteItem(project, clips) {
   if (from) return moveCut(project, clips, t, once, from);
   const lack = once.pid && once.pid !== project.id ? missingRefs(project, once.refs) : null;
   if (lack) return pasteBorrowed(project, clips, t, once, lack);
-  return PASTE[once.type](project, clips, t, once);
+  return paster(once)(project, clips, t, once);
+}
+
+const paster = (once) => (once.set ? pasteMany : PASTE[once.type]);
+
+// The whole set in one undo step, selected afterwards. The notice tells what was added on the way.
+async function pasteMany(project, clips, t, { set, pid }, got = NOTHING) {
+  const link = readPref(LINK_PREF, true, (v) => typeof v === "boolean");
+  const { list, items, notes, after } = pasteSet(project, set, t, { same: pid === project.id, got, link });
+  if (!items.length) return warn(`沒有貼上：${notes.join("、")}`);
+  const res = await ops(list, { label: `貼上 ${items.length} 個片段` });
+  if (!res) return res;
+  setState(selectItems(items));
+  const where = after ? `，接在${shotLabel(after.shot, after.index)}後面` : "";
+  toast(`已貼上 ${countText(items)}${where}${notes.length ? `；${notes.join("、")}` : ""}`,
+    { id: "tl-copy", duration: notes.length ? 6000 : 3000 });
+  return res;
 }
 
 // True while the files of a paste are being copied in: a second paste waits for it.
@@ -159,10 +195,15 @@ const quoted = (names) => (names.length > 3 ? `${names.slice(0, 3).map((n) => `�
 async function pasteBorrowed(project, clips, t, once, lack) {
   if (watchRefuses()) return null;
   const path = `/api/projects/${encodeURIComponent(project.id)}/borrow`;
-  const body = { from: once.pid, media: lack.media, takes: lack.takes };
-  let info;
+  const parts = borrowParts(lack);
+  const info = { items: [], bytes: 0, from: "" };
   try {
-    info = await api.post(path, { ...body, check: true });
+    for (const part of parts) {
+      const res = await api.post(path, { from: once.pid, ...part, check: true });
+      info.items.push(...res.items);
+      info.bytes += res.bytes;
+      info.from = res.from;
+    }
   } catch (err) {
     toastError(err, "沒辦法複製素材");
     return null;
@@ -171,16 +212,20 @@ async function pasteBorrowed(project, clips, t, once, lack) {
   const source = info.from ? `「${info.from}」專案` : "另一個專案";
   const ok = await confirmDialog({
     title: "素材不在這個專案",
-    message: `複製的${NAMES[once.type]}用到${quoted(names)}，在${source}裡，這個專案沒有。`
+    message: `複製的${once.set ? "片段" : NAMES[once.type]}用到${quoted(names)}，在${source}裡，這個專案沒有。`
       + `要把素材檔（${fmtBytes(info.bytes)}）複製到這個專案再貼上嗎？兩個專案各留一份，之後修改互不影響。`,
     confirmLabel: "複製並貼上",
   });
   if (!ok) return null;
   borrowing = true;
   toast("正在複製素材到這個專案…", { id: "tl-borrow", duration: 0 });
-  let got;
+  const got = { media: [], takes: [] };
   try {
-    got = await api.post(path, body);
+    for (const part of parts) {
+      const res = await api.post(path, { from: once.pid, ...part });
+      got.media.push(...res.media);
+      got.takes.push(...res.takes);
+    }
   } catch (err) {
     toastError(err, "素材沒有複製，片段沒有貼上");
     return null;
@@ -190,9 +235,9 @@ async function pasteBorrowed(project, clips, t, once, lack) {
   }
   const now = getState().project;
   if (!now || now.id !== project.id) return warn("已切換到別的專案，片段沒有貼上；複製進去的素材檔可用「清理」移除");
-  const res = await PASTE[once.type](withBorrowed(now, got), clips, t, once, got);
+  const res = await paster(once)(withBorrowed(now, got), clips, t, once, got);
   const count = got.media.length + got.takes.length;
-  if (res && count) {
+  if (res && count && !once.set) {
     const cut = once.cut ? `；剪下的片段在${source}留在原位` : "";
     toast(`已從${source}複製 ${count} 個素材到這個專案並貼上${cut}`, { id: "tl-copy", duration: cut ? 5000 : 3000 });
   }
@@ -210,7 +255,7 @@ function pasteShot(project, clips, t, { item }, got = NOTHING) {
   const k = clipIndexAt(clips, t);
   const index = k >= 0 ? clips[k].index + 1 : project.shots.length;
   const shot = { ...rest, id: newId("s"), name: item.name ? `${item.name} 副本` : "" };
-  return ops([...borrowOps(got, item.id, shot.id), { op: "shot.add", shot, index }], { label: "貼上鏡頭" })
+  return ops([...borrowOps(got, new Map([[item.id, shot.id]])), { op: "shot.add", shot, index }], { label: "貼上鏡頭" })
     .then(done("shot", shot.id));
 }
 

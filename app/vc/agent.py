@@ -153,7 +153,7 @@ TOOLS = [
           "declip {id, type?: shot|audio} (lower clipped peaks); lift {id, layer?, start?} (shot to an upper layer); "
           "drop {id, index} (upper clip back into the shots); rippleDelete {type, id} (close the gap on that track); "
           "title {template: opening|chapter|lower-box|lower-plain|corner, values {field: text}, start, len?}; "
-          "glossaryFix {ids?}; place {media, at?, layer?, track?}; moveShots {ids, index}. type: shot (default), overlay, audio, "
+          "glossaryFix {ids?}; place {media, at?, layer?, track?, soundOnly?} (soundOnly: a clip gives only its sound, no shot added); moveShots {ids, index}. type: shot (default), overlay, audio, "
           "caption, adjust. Without id the clip under t is used.",
           {"cmd": {"type": "string", "enum": ["split", "splitAll", "closeSlideGap", "trim", "freeze", "detach", "restore", "reverse",
                                               "stabilize", "stabilizeShots", "erase", "volume", "mute", "keyframe", "roll",
@@ -162,7 +162,8 @@ TOOLS = [
            "t": NUM, "type": STR, "id": STR, "side": STR, "by": NUM, "db": NUM, "in": NUM, "out": NUM,
            "length": NUM, "values": {"type": "object"}, "ids": {"type": "array", "items": STR},
            "on": {"type": "boolean"}, "settings": {"type": "object"}, "layer": STR, "start": NUM,
-           "index": {"type": "integer"}, "template": STR, "len": NUM, "media": STR, "at": NUM, "track": STR},
+           "index": {"type": "integer"}, "template": STR, "len": NUM, "media": STR, "at": NUM, "track": STR,
+           "soundOnly": {"type": "boolean"}},
           ("cmd",)),
     _tool("analyze_picture", "Measure one picture without changing anything: brightness percentiles, clipped "
           "highlights, average colour, and the white balance / exposure auto_color would set. shot + t (clip "

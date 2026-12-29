@@ -31,6 +31,14 @@ export function missingRefs(project, refs) {
   return lack.media.length || lack.takes.length ? lack : null;
 }
 
+// lack in parts the server takes at a time (MAX_ITEMS in app/vc/borrow.py): a set of many clips can need more.
+export function borrowParts(lack, size = 200) {
+  const count = Math.ceil(Math.max(lack.media.length, lack.takes.length) / size);
+  return Array.from({ length: count }, (_, i) => ({
+    media: lack.media.slice(i * size, (i + 1) * size), takes: lack.takes.slice(i * size, (i + 1) * size),
+  }));
+}
+
 // project with the copied records in, so what the paste checks and lays out finds them.
 export const withBorrowed = (project, got) => ({
   ...project,
@@ -38,12 +46,12 @@ export const withBorrowed = (project, got) => ({
   takes: { ...(project.takes || {}), ...Object.fromEntries(got.takes.map((t) => [t.id, t])) },
 });
 
-// media.add / take.add ahead of the paste. A take of the copied shot (fromShot) becomes one of the pasted shot
-// (toShot), so its 版本 tab lists it; any other take is a loose take here (shot null, as app/vc/takes.py keeps one
-// whose shot is gone), since its shot is in the other project.
-export function borrowOps(got, fromShot = null, toShot = null) {
+// media.add / take.add ahead of the paste. shots: Map of copied shot id -> pasted shot id; a take of a copied shot
+// becomes one of its copy, so the copy's 版本 tab lists it; any other take is a loose take here (shot null, as
+// app/vc/takes.py keeps one whose shot is gone), since its shot is in the other project.
+export function borrowOps(got, shots = new Map()) {
   return [
     ...got.media.map((media) => ({ op: "media.add", media })),
-    ...got.takes.map((take) => ({ op: "take.add", take: { ...take, shot: fromShot && take.shot === fromShot ? toShot : null } })),
+    ...got.takes.map((take) => ({ op: "take.add", take: { ...take, shot: shots.get(take.shot) || null } })),
   ];
 }

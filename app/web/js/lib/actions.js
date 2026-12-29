@@ -13,6 +13,7 @@ import { maybeOpenTour } from "../dialogs/tour.js";
 import { upsertJobs } from "./jobs-actions.js"; // a cycle (jobs-actions imports this file); only called at run time
 import { undoKeyText } from "./keymap.js";
 import { seekShown } from "../components/tl-view.js";
+import { toggleMix } from "../components/tl-mix-sel.js";
 
 const EMPTY_UNDO = { undo: 0, redo: 0, undoLabel: "", redoLabel: "" };
 // With linking on (the timeline's link toggle), shot edits carry the items on the other tracks along.
@@ -439,8 +440,9 @@ export function updateShots(ids, patch, label = "批次修改鏡頭") {
   return ops(ids.map((id) => ({ op: "shot.update", id, patch })), { label });
 }
 
-// ripple: the other tracks close up too, as with linking on.
-export async function deleteShots(ids, { ripple = false } = {}) {
+// ripple: the other tracks close up too, as with linking on. others: the *.delete ops of what is selected together
+// with the shots on the other tracks, in the same undo step; what: the whole selection in words.
+export async function deleteShots(ids, { ripple = false, others = [], what = "" } = {}) {
   const s = getState();
   if (!s.project || !ids.length) return;
   const shots = s.project.shots;
@@ -448,7 +450,7 @@ export async function deleteShots(ids, { ripple = false } = {}) {
     const i = shots.findIndex((x) => x.id === ids[0]);
     const held = shots.some((x) => ids.includes(x.id) && x.parked);
     const ok = await confirmDialog({
-      title: ids.length > 1 ? `刪除 ${ids.length} 個鏡頭？` : `刪除「${shotLabel(shots[i], i)}」？`,
+      title: others.length ? `刪除 ${what}？` : ids.length > 1 ? `刪除 ${ids.length} 個鏡頭？` : `刪除「${shotLabel(shots[i], i)}」？`,
       message: `${ripple || linking([{ op: "shot.delete" }]) ? "整句落在鏡頭上的字幕，以及鏡頭上方的音訊、上層畫面與標記會一起刪除；跨過鏡頭的字幕與配音軌錄音剪掉鏡頭那段後往前補，配樂與音效保持完整，" : ""}${held ? "移出序列時收起的字幕與音訊也會一起刪除，" : ""}已生成的版本會留在專案裡，${undoKeyText()}可以復原。`,
       confirmLabel: "刪除",
       danger: true,
@@ -458,8 +460,8 @@ export async function deleteShots(ids, { ripple = false } = {}) {
   const first = shots.findIndex((x) => ids.includes(x.id));
   const remaining = shots.filter((x) => !ids.includes(x.id));
   const next = remaining[Math.min(Math.max(first, 0), remaining.length - 1)];
-  const res = await ops(ids.map((id) => ({ op: "shot.delete", id })), {
-    label: ids.length > 1 ? `刪除 ${ids.length} 個鏡頭` : "刪除鏡頭",
+  const res = await ops([...others, ...ids.map((id) => ({ op: "shot.delete", id }))], {
+    label: others.length ? `刪除 ${ids.length + others.length} 個片段` : ids.length > 1 ? `刪除 ${ids.length} 個鏡頭` : "刪除鏡頭",
     link: ripple || null,
   });
   if (res) setState({ selected: next ? [next.id] : [], focus: next ? next.id : null });
@@ -535,7 +537,7 @@ export function focusShot(id, { tab = null, view = null } = {}) {
 
 // A click on a timeline track's shot (`ids`: that track's shots in order). A plain click selects it alone,
 // Ctrl adds or removes it, Shift selects every shot from the anchor to it: the last shot clicked without
-// Shift while it is still selected, else the focused one.
+// Shift while it is still selected, else the focused one. With clips of other kinds selected too, Ctrl keeps those.
 let clickAnchor = null;
 export function clickShot(e, id, ids, tab = null) {
   const s = getState();
@@ -549,6 +551,7 @@ export function clickShot(e, id, ids, tab = null) {
   }
   clickAnchor = id;
   if (e.ctrlKey || e.metaKey) {
+    if (toggleMix("shot", id)) return;
     const has = s.selected.includes(id);
     const selected = has ? s.selected.filter((x) => x !== id) : [...s.selected, id];
     const focus = has ? selected[selected.length - 1] || null : id;

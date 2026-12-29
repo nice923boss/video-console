@@ -9,18 +9,25 @@ import { newId } from "./format.js";
 const EPS = 1e-3;
 const MAIN = "字幕";
 
-// A row name not taken yet: "字幕 2", "字卡疊加 3".
-function rowName(tracks, base) {
-  const stem = base.replace(/ \d+$/, "").slice(0, 36);
-  const taken = new Set([MAIN, ...tracks.map((t) => t.name || MAIN)]);
+// base while no name in `names` is the same, else with a number behind it.
+export function freeName(names, base, max = 40) {
+  return names.includes(base) ? numbered(names, base, max) : base;
+}
+
+function numbered(names, base, max = 40) {
+  const stem = base.replace(/ \d+$/, "").slice(0, max - 4);
+  const taken = new Set(names);
   let n = 2;
   while (taken.has(`${stem} ${n}`)) n += 1;
   return `${stem} ${n}`;
 }
 
+// A row name not taken yet: "字幕 2", "字卡疊加 3".
+const rowName = (tracks, base) => numbered([MAIN, ...tracks.map((t) => t.name || MAIN)], base);
+
 // The row to offer when the paste overlaps: the copied row when this project lacks it (later pastes land on it
 // too), else a new one named after the busy row, right below it.
-function newRow(tracks, row, track) {
+export function newRow(tracks, row, track) {
   const index = row ? tracks.findIndex((t) => t.id === row) + 1 : 0;
   if (track && !tracks.some((t) => t.id === track.id)) {
     const name = track.name || MAIN;
@@ -31,6 +38,20 @@ function newRow(tracks, row, track) {
   return { op: "captionTrack.add", track: { id: newId("ct"), name: rowName(tracks, here) }, index };
 }
 
+// The style a pasted caption takes: {list: the captionStyle.add to run first, style: its id, notes: for the user}.
+export function captionLook(project, item, style) {
+  const look = item.style || null;
+  if (!look || styleById(project, look)) return { list: [], style: look, notes: [] };
+  const styles = project.captionStyles || [];
+  const same = style && styles.find((s) => sameLook(s, style));
+  if (same) return { list: [], style: same.id, notes: [] };
+  if (style && styles.length < MAX_STYLES) {
+    const name = uniqueName(project, style.name);
+    return { list: [{ op: "captionStyle.add", item: { ...style, name } }], style: look, notes: [`新增字幕樣式「${name}」`] };
+  }
+  return { list: [], style: null, notes: style ? [`字幕樣式已達 ${MAX_STYLES} 個上限，改用專案預設樣式`] : [] };
+}
+
 // track, style: the caption's row and style in the project it was copied from (null: the main row, the default);
 // start, end: where it pastes. Returns {list, track, style, notes, busy}: ops to run before its caption.add, the row
 // and style it takes, what was added or dropped (for the user), and when it overlaps a caption on that row,
@@ -38,23 +59,7 @@ function newRow(tracks, row, track) {
 export function captionHome(project, item, track, style, start, end) {
   const tracks = project.captionTracks || [];
   const row = tracks.some((t) => t.id === item.track) ? item.track : null;
-  const list = [];
-  const notes = [];
-  let look = item.style || null;
-  if (look && !styleById(project, look)) {
-    const styles = project.captionStyles || [];
-    const same = style && styles.find((s) => sameLook(s, style));
-    if (same) {
-      look = same.id;
-    } else if (style && styles.length < MAX_STYLES) {
-      const name = uniqueName(project, style.name);
-      list.push({ op: "captionStyle.add", item: { ...style, name } });
-      notes.push(`新增字幕樣式「${name}」`);
-    } else {
-      look = null;
-      if (style) notes.push(`字幕樣式已達 ${MAX_STYLES} 個上限，改用專案預設樣式`);
-    }
-  }
+  const { list, style: look, notes } = captionLook(project, item, style);
   const ids = new Set(tracks.map((t) => t.id));
   const onRow = (c) => (ids.has(c.track) ? c.track : null) === row;
   const overlaps = (project.captions || []).some((c) => onRow(c)

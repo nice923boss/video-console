@@ -3,6 +3,7 @@
 // of them (tl-commands.js together); edit-props.js lists them, and captions dragged together move together
 // (tl-tracks.js CaptionTrack). Works like tl-audio-sel.js does for audio clips.
 import { setState, getState } from "../lib/store.js";
+import { selectItems, toggleMix } from "./tl-mix-sel.js";
 
 const LISTS = { overlay: "overlays", adjust: "adjustments", caption: "captions" };
 export const CLIP_SEL_TYPES = Object.keys(LISTS);
@@ -12,8 +13,10 @@ export const CLIP_SEL_TYPES = Object.keys(LISTS);
 export const multiClip = (s) => (s.clipSel && s.editSel && LISTS[s.editSel.type] && s.clipSel.includes(s.editSel.id)
   ? s.clipSel : null);
 
-// Ctrl+click: add the clip to the ones selected together, or take it out. A clip of the other kind starts over.
+// Ctrl+click: add the clip to the ones selected together, or take it out. A clip of the other kind starts over,
+// unless clips of several kinds are selected already (tl-mix-sel.js).
 export function toggleClipSel(type, id) {
+  if (toggleMix(type, id)) return;
   const s = getState();
   const same = s.editSel && s.editSel.type === type;
   const cur = same ? multiClip(s) || [s.editSel.id] : [];
@@ -52,23 +55,10 @@ export function clickClip(ev, project, type, item) {
   else setState({ editSel: { type, id: item.id }, clipSel: null });
 }
 
-// The store patch that selects item id of `type` (any timeline kind, shots and audio included) with ids (all of
-// that type, id among them) selected together. Used by the range tool (tl-range.js) and the marquee.
-export function selectionOf(type, id, ids) {
-  const many = ids.length > 1 ? ids : null;
-  const base = { editSel: { type, id }, audioSel: null, clipSel: null };
-  if (type === "shot") return { ...base, focus: id, selected: ids };
-  if (type === "audio") return { ...base, audioSel: many };
-  return LISTS[type] ? { ...base, clipSel: many } : base;
-}
-
-// The marquee (tl-marquee.js): the store patch for the items under the box ({ type, id, left }), keeping the kind
-// with the most of them, its leftmost item as the selected one; before(type) gives ids of that kind to keep too.
-export function marqueeSelection(hits, before = () => []) {
+// The marquee (tl-marquee.js): the store patch for the items under the box ({ type, id, left }), all of them whatever
+// their kinds, the leftmost as the selected one; before: items ({ type, id }) selected earlier to keep too.
+export function marqueeSelection(hits, before = []) {
   if (!hits.length) return null;
-  const count = (t) => hits.filter((h) => h.type === t).length;
-  const type = [...new Set(hits.map((h) => h.type))].reduce((a, b) => (count(b) > count(a) ? b : a));
-  const mine = hits.filter((h) => h.type === type).sort((a, b) => a.left - b.left);
-  const ids = [...new Set([...before(type), ...mine.map((h) => h.id)])];
-  return selectionOf(type, mine[0].id, ids);
+  const mine = [...hits].sort((a, b) => a.left - b.left);
+  return selectItems([...before, ...mine], mine[0]);
 }

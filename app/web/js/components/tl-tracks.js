@@ -20,6 +20,7 @@ import { AudioVolumeLine, SourceVolumeLine } from "./tl-volume-line.js";
 import { Wave } from "./tl-wave.js";
 import { toggleAudioSel, rangeAudioSel } from "./tl-audio-sel.js";
 import { clickClip, multiClip } from "./tl-clip-sel.js";
+import { multiMix, inMix } from "./tl-mix-sel.js";
 import { trimDown } from "./tl-roll.js";
 import { liftShot, overlayToShot } from "./tl-lift.js";
 import { inView } from "./tl-view.js";
@@ -206,7 +207,7 @@ function Tiles({ clip, geo, pid, pps, ar, scale }) {
   return html`<div class="tl-tiles" style=${`background-image:url("${fileUrl(pid, path)}");background-size:auto 100%`}></div>`;
 }
 
-export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
+export function VideoTrack({ project, clips, ctx, editSel, mix, focus, picked }) {
   const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const transitions = useStore((s) => s.presets.transitions || []);
   const [drag, setDrag] = useState(null);
@@ -340,12 +341,13 @@ export function VideoTrack({ project, clips, ctx, editSel, focus, picked }) {
   });
 
   const shotSel = !editSel || editSel.type === "shot";
+  const isSel = (id) => (mix ? inMix(mix, "shot", id) : shotSel && (focus === id || picked.includes(id)));
   const trim = ctx.tool === "trim";
   return html`${shown.filter((c) => (drag && drag.id === c.shot.id) || inView(ctx.win, c.start, c.length)).map((clip) => {
     const id = clip.shot.id;
     const geo = drag && drag.geo && drag.id === id ? drag.geo : { start: clip.start, length: clip.length, in: clip.in };
     const moving = drag && drag.dx != null && drag.id === id && !drag.copy;
-    const cls = ["tl-clip", `is-${clip.source}`, shotSel && (focus === id || picked.includes(id)) && "is-selected", moving && "is-dragging",
+    const cls = ["tl-clip", `is-${clip.source}`, isSel(id) && "is-selected", moving && "is-dragging",
       moving && drag.blocked && "is-blocked", clip.shot.color && "has-color", (clip.shot.disabled || clip.shot.pictureHidden) && "is-off", cutId === id && "is-cut"].filter(Boolean).join(" ");
     const label = shotLabel(clip.shot, clip.index);
     const state = clip.shot.disabled ? "已停用，"
@@ -405,6 +407,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
   const { pps } = ctx;
   const many = useStore((s) => (s.editSel && s.editSel.type === "caption" ? multiClip(s) : null));
   const picked = useMemo(() => new Set(many || []), [many]);
+  const mix = useStore(multiMix);
   const moving = useStore((s) => s.capShift);
 
   const beginGroup = (e, cap, group) => {
@@ -512,7 +515,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
   return html`${rowCaptions(project, track).filter(near).map((cap) => {
     const cur = at(cap);
     const one = !!editSel && editSel.type === "caption" && editSel.id === cap.id;
-    const sel = many ? picked.has(cap.id) : one;
+    const sel = mix ? inMix(mix, "caption", cap.id) : many ? picked.has(cap.id) : one;
     const text = (cap.text || "").trim() || "（空白字幕）";
     const member = castMember(project, cap.speaker);
     const voice = member ? voiceState(project, cap) : null;
@@ -534,7 +537,7 @@ export function CaptionTrack({ project, ctx, editSel, track = "main", lanes = pa
       ${member && html`<b class="tl-cap-who">${member.name || "未命名"}</b>`}
       <span class="tl-cap-text">${text}</span>
       ${kt && html`<${KtvMarks} cap=${cap} kt=${kt} pps=${pps} offset=${cur.mode === "l" ? cur.start - cap.start : 0}
-        active=${one && !many && ctx.tool === "select"} snapper=${ctx.snapper} onTip=${setKtTip} />`}
+        active=${one && !many && !mix && ctx.tool === "select"} snapper=${ctx.snapper} onTip=${setKtTip} />`}
       <${Handles} onDown=${(e, side) => begin(e, cap, side)} />
     </div>`;
   })}
@@ -770,13 +773,13 @@ export function hasSourceAudio(clips) {
   return clips.some(playsOwnSound);
 }
 
-export function SourceAudioTrack({ project, clips, ctx, editSel, picked }) {
+export function SourceAudioTrack({ project, clips, ctx, editSel, mix, picked }) {
   const { pps } = ctx;
   const sounding = clips.filter(playsOwnSound).map((c) => c.shot.id);
   return clips.filter((c) => playsOwnSound(c) && inView(ctx.win, c.start, c.length)).map((c) => {
     const width = Math.max(4, c.length * pps);
     const name = shotLabel(c.shot, c.index);
-    const sel = (!editSel || editSel.type === "shot") && picked.includes(c.shot.id);
+    const sel = mix ? inMix(mix, "shot", c.shot.id) : (!editSel || editSel.type === "shot") && picked.includes(c.shot.id);
     const pct = Math.round(Number(c.shot.volume ?? 1) * 100);
     // a disabled shot plays silent whatever its volume: grey it out like its picture clip; 0% just dims
     const off = !!c.shot.disabled;

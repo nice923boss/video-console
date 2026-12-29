@@ -1,12 +1,12 @@
 // Marquee with the select tool: a drag that starts on an empty part of a lane draws a box across rows, and the
-// clips it touches are selected together (audio clips, upper-track clips, adjustment layers, captions or shots;
-// with several kinds under the box, the kind with the most clips). Ctrl+drag adds to the clips of that kind
-// already selected. A press without a drag works as before: it deselects and moves the playhead
-// (timeline.js onLaneDown). Escape during the drag leaves the selection as it was.
-import { getState, setState } from "../lib/store.js";
+// clips it touches are selected together, whatever their kinds (shots, captions, audio clips, upper-track clips,
+// adjustment layers; tl-mix-sel.js holds a set of several kinds). Ctrl+drag adds to the clips already selected. A
+// press without a drag works as before: it deselects and moves the playhead (timeline.js onLaneDown). Escape during
+// the drag leaves the selection as it was.
+import { setState } from "../lib/store.js";
 import { dragPointer } from "./tl-tracks.js";
-import { multiAudio } from "./tl-audio-sel.js";
-import { multiClip, marqueeSelection } from "./tl-clip-sel.js";
+import { marqueeSelection } from "./tl-clip-sel.js";
+import { selectedItems } from "./tl-mix-sel.js";
 
 const boxOf = (a, b, lim) => ({
   left: Math.max(lim.left, Math.min(a.x, b.x)), right: Math.min(lim.right, Math.max(a.x, b.x)),
@@ -23,15 +23,6 @@ function hitsIn(canvas, r) {
     seen.set(el.dataset.sel, { type, id, left: b.left });
   }
   return [...seen.values()];
-}
-
-// The ids of `type` selected before the drag, for Ctrl+drag.
-function selectedOf(type) {
-  const s = getState();
-  if (!s.editSel || s.editSel.type !== type) return [];
-  if (type === "audio") return multiAudio(s) || [s.editSel.id];
-  if (type === "shot") return s.selected && s.selected.length ? s.selected : [s.editSel.id];
-  return multiClip(s) || [s.editSel.id];
 }
 
 // A press on an empty part of a lane with the select tool. lanes is the visible part of the track lanes (client
@@ -61,7 +52,7 @@ export function marqueeDown(e, { canvas, lanes, click }) {
       window.addEventListener("click", stop, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
       if (cancelled || !r) return;
-      const sel = marqueeSelection(hitsIn(canvas, r), add ? selectedOf : undefined);
+      const sel = marqueeSelection(hitsIn(canvas, r), add ? selectedItems() : undefined);
       if (sel) setState(sel);
       else if (!add) setState({ editSel: null, audioSel: null, clipSel: null });
     },

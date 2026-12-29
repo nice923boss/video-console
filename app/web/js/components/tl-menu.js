@@ -11,13 +11,14 @@ import { splitAtPlayhead, closeSlideGap } from "./tl-edit.js";
 import { slideGapLayer } from "../lib/slide-gap.js";
 import {
   current, OFF_FIELD, KEYABLE, toggleEnabled, together, rangeFromClip, freezeFrame, detachAudio, reverseClip, isReverse,
-  focusSpeed, addKeyframe, toggleFull,
+  focusSpeed, addKeyframe, toggleFull, selectedWith,
 } from "./tl-commands.js";
 import { openMenu } from "./overlay.js";
 import { replaceClip, swapOverlay } from "../lib/jobs-actions.js";
 import { resetAttrs } from "../dialogs/reset-attrs.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
+import { multiMix, inMix, selectItems, countText } from "./tl-mix-sel.js";
 import { liftSelected, dropSelected } from "./tl-lift.js";
 import { labelColors } from "./insp-content.js";
 
@@ -31,8 +32,25 @@ const EPS = 1e-3;
 // Delete and Shift+Delete take every clip Shift or Ctrl+clicked together with `sel` (tl-commands together).
 const ids = (project, sel) => together(project, sel, { id: sel.id }).map((x) => x.id);
 
+// Clips of several kinds selected together with `sel` (tl-mix-sel.js), else null.
+function mixedWith(project, sel) {
+  const mix = multiMix(getState());
+  return mix && inMix(mix, sel.type, sel.id) ? selectedWith(project, sel) : null;
+}
+
+// The whole set in one undo step. With shots in it the usual question comes first and the rest goes along.
+function deleteMixed(items, { ripple = false } = {}) {
+  const shots = items.filter((x) => x.type === "shot").map((x) => x.item.id);
+  const others = items.filter((x) => x.type !== "shot").map((x) => ({ op: `${x.type}.delete`, id: x.item.id }));
+  if (shots.length) deleteShots(shots, { ripple, others, what: countText(items) });
+  else ops(others, { label: `刪除 ${items.length} 個片段` });
+  return true;
+}
+
 export function deleteSelection(project, sel) {
   if (!sel) return false;
+  const mixed = mixedWith(project, sel);
+  if (mixed) return deleteMixed(mixed);
   if (sel.type === "shot") deleteShots(ids(project, sel));
   else if (sel.type === "caption") {
     const list = ids(project, sel);
@@ -64,21 +82,23 @@ function applied(project, list) {
 // upper-track clips, adjustment layers or captions go last first, each closing its own gap, as one undo step.
 export function rippleDelete(project, sel) {
   if (!sel) return false;
+  const mixed = mixedWith(project, sel);
+  if (mixed && mixed.some((x) => x.type === "shot")) return deleteMixed(mixed, { ripple: true });
   if (sel.type === "shot") return deleteShots(ids(project, sel), { ripple: true }), true;
-  const picked = MANY[sel.type] ? ids(project, sel) : [];
+  const picked = mixed || selectedWith(project, sel);
   const many = picked.length > 1
-    ? (project[LISTS[sel.type]] || []).filter((x) => picked.includes(x.id)).sort((a, b) => Number(b.start || 0) - Number(a.start || 0))
+    ? picked.map(({ type, item }) => ({ type, id: item.id, start: Number(item.start || 0) })).sort((a, b) => b.start - a.start)
     : [sel];
   let now = project;
   const list = [];
   for (const x of many) {
-    const step = rippleOps(now, { type: sel.type, id: x.id });
+    const step = rippleOps(now, { type: x.type, id: x.id });
     if (!step) continue;
     list.push(...step);
     now = applied(now, step);
   }
   if (!list.length) return false;
-  ops(list, { label: many.length > 1 ? `漣漪刪除 ${many.length} ${MANY[sel.type]}` : "漣漪刪除" });
+  ops(list, { label: many.length > 1 ? `漣漪刪除 ${many.length} ${mixed ? "個片段" : MANY[sel.type]}` : "漣漪刪除" });
   return true;
 }
 
@@ -167,8 +187,8 @@ function clipItems(data, sel, cur) {
   const count = group.length > 1 ? `（${group.length} 個）` : "";
   return [
     { header: NAMES[sel.type] },
-    { label: "剪下", icon: "scissors", hint: keyLabel("edit.cut"), onClick: run(cutItem) },
-    { label: "複製", icon: "copy", hint: keyLabel("edit.copy"), onClick: run(copyItem) },
+    ...(group.length > 1 ? [] : [{ label: "剪下", icon: "scissors", hint: keyLabel("edit.cut"), onClick: run(cutItem) }]),
+    { label: `複製${count}`, icon: "copy", hint: keyLabel("edit.copy"), onClick: run(copyItem) },
     { label: "在播放頭貼上", icon: "clipboard", hint: keyLabel("edit.paste"), onClick: () => pasteItem(data().project, data().clips) },
     ...(sel.type === "shot" || sel.type === "audio" || sel.type === "overlay" ? [
       { label: "複製屬性", icon: "copy", hint: keyLabel("edit.copyAttrs"), onClick: run(copyAttrs) },
@@ -202,6 +222,26 @@ function clipItems(data, sel, cur) {
   ];
 }
 
+// The menu of a set of several kinds: what can be done to all of it.
+function mixItems(data, sel, items) {
+  const run = (fn) => () => fn(data().project, data().clips, sel);
+  const allOff = !items.some(({ type, item }) => !item[OFF_FIELD[type]]);
+  const count = `（${items.length} 個）`;
+  return [
+    { header: countText(items) },
+    { label: `複製${count}`, icon: "copy", hint: keyLabel("edit.copy"), onClick: run(copyItem),
+      title: "移動播放頭後貼上，彼此的時間差與所在軌道不變，也能貼到另一個專案" },
+    { label: "在播放頭貼上", icon: "clipboard", hint: keyLabel("edit.paste"), onClick: () => pasteItem(data().project, data().clips) },
+    { divider: true },
+    { label: `${allOff ? "啟用片段" : "停用片段"}${count}`, icon: allOff ? "eye" : "eye-off", hint: keyLabel("edit.toggleEnabled"),
+      onClick: run(toggleEnabled) },
+    { divider: true },
+    { label: `刪除${count}`, icon: "trash", danger: true, hint: keyLabel("edit.delete"), onClick: () => deleteSelection(data().project, sel) },
+    { label: `漣漪刪除${count}`, icon: "trash", danger: true, hint: keyLabel("edit.rippleDelete"),
+      onClick: () => rippleDelete(data().project, sel) },
+  ];
+}
+
 // onContextMenu on the timeline canvas. data(): the project and sequence as they are now, so an item picked
 // after the project changed acts on the current one.
 export function timelineMenu(e, data) {
@@ -214,6 +254,12 @@ export function timelineMenu(e, data) {
   const { project, clips } = data();
   const cur = NAMES[type] && current(project, clips, sel);
   if (!cur) return;
+  const mix = multiMix(getState());
+  if (mix && inMix(mix, type, id)) { // the menu acts on the whole set
+    setState(selectItems(mix.items, sel));
+    openMenu(e, mixItems(data, sel, selectedWith(project, sel)));
+    return;
+  }
   const now = getState().editSel;
   if (!now || now.type !== type || now.id !== id) {
     // a set picked before something else was selected stays gone: right-clicking one of its clips takes that one

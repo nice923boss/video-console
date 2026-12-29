@@ -22,6 +22,7 @@ import { toast } from "./toast.js";
 import { confirmDialog } from "./overlay.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip, CLIP_SEL_TYPES } from "./tl-clip-sel.js";
+import { multiMix, inMix, mixOf, KINDS } from "./tl-mix-sel.js";
 
 const LISTS = { audio: "audio", overlay: "overlays", caption: "captions", adjust: "adjustments" };
 export const OFF_FIELD = { shot: "disabled", overlay: "disabled", caption: "disabled", audio: "muted", adjust: "hidden" };
@@ -54,10 +55,12 @@ export function current(project, clips, sel) {
 // Picture commands (reverse, speed) use the selected shot, else the shot under the playhead.
 const currentShot = (project, clips, sel) => current(project, clips, sel && sel.type === "shot" ? sel : null);
 
-// The items Shift or Ctrl+clicked together with `sel` (shots, audio clips, upper-track clips or adjustment
-// layers), else just `item`.
+// The items selected together with `sel` (shots, audio clips, upper-track clips, captions or adjustment layers),
+// else just `item`. In a selection of several kinds, those of its own kind.
 export function together(project, sel, item) {
   const s = getState();
+  const mix = multiMix(s);
+  if (mix && sel && inMix(mix, sel.type, sel.id)) return mixOf(project, mix, sel.type);
   if (sel && sel.type === "shot" && s.selected.length > 1 && s.selected.includes(sel.id)) {
     return project.shots.filter((x) => s.selected.includes(x.id));
   }
@@ -68,15 +71,24 @@ export function together(project, sel, item) {
   return [item];
 }
 
+// Every clip selected together with `sel`, whatever its kind, as [{type, item}].
+export function selectedWith(project, sel) {
+  const mix = multiMix(getState());
+  if (mix && inMix(mix, sel.type, sel.id)) {
+    return Object.keys(KINDS).flatMap((type) => mixOf(project, mix, type).map((item) => ({ type, item })));
+  }
+  const item = (project[KINDS[sel.type].list] || []).find((x) => x.id === sel.id);
+  return item ? together(project, sel, item).map((x) => ({ type: sel.type, item: x })) : [];
+}
+
 // With several clips selected, one press turns them all off when any is on, else all back on; one undo step.
 export function toggleEnabled(project, clips, sel) {
   const cur = current(project, clips, sel);
   if (!cur) return warn("播放頭下方沒有片段");
-  const field = OFF_FIELD[cur.type];
-  const items = together(project, sel, cur.item);
-  const off = items.some((x) => !x[field]);
+  const items = sel ? selectedWith(project, sel) : [{ type: cur.type, item: cur.item }];
+  const off = items.some(({ type, item }) => !item[OFF_FIELD[type]]);
   const what = items.length > 1 ? ` ${items.length} 個片段` : "片段";
-  ops(items.map((x) => ({ op: `${cur.type}.update`, id: x.id, patch: { [field]: off } })),
+  ops(items.map(({ type, item }) => ({ op: `${type}.update`, id: item.id, patch: { [OFF_FIELD[type]]: off } })),
     { label: `${off ? "停用" : "啟用"}${what}` });
 }
 

@@ -13,6 +13,7 @@ import { shiftKeys, keyPatch } from "../lib/keyframes.js";
 import { Icon } from "./icons.js";
 import { dragPointer, snapRange, Tip, Handles, KeyMarks, clipActions } from "./tl-tracks.js";
 import { clickClip, multiClip } from "./tl-clip-sel.js";
+import { multiMix, inMix } from "./tl-mix-sel.js";
 import { COPY, copySnapper, Ghost, copyAdjust } from "./tl-copy.js";
 
 export const ADJUST_H = 30;
@@ -72,6 +73,7 @@ export function AdjustTrack({ project, ctx, editSel }) {
   const cutId = useStore((s) => s.cutClip && s.cutClip.id);
   const [drag, setDrag] = useState(null);
   const together = useStore(multiClip);
+  const mix = useStore(multiMix);
   const { pps } = ctx;
 
   const begin = (e, item, mode) => {
@@ -121,7 +123,8 @@ export function AdjustTrack({ project, ctx, editSel }) {
     const base = { start: Number(item.start || 0), length: Number(item.length || MIN_ITEM) };
     const mine = drag && drag.id === item.id && !drag.copy ? drag : null;
     const cur = mine || base;
-    const sel = !!editSel && editSel.type === "adjust" && (together ? together.includes(item.id) : editSel.id === item.id);
+    const sel = mix ? inMix(mix, "adjust", item.id)
+      : !!editSel && editSel.type === "adjust" && (together ? together.includes(item.id) : editSel.id === item.id);
     const plain = isNeutral(item.grade);
     const cls = ["tl-adj", sel && "is-selected", item.hidden && "is-off", mine && "is-dragging", cutId === item.id && "is-cut"]
       .filter(Boolean).join(" ");

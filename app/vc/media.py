@@ -1014,6 +1014,20 @@ class Media:
                 dst.unlink(missing_ok=True)
                 encoder = "libx264"
 
+    def extract_audio(self, src: Path, dst: Path, on_progress: Callable[[float], None] | None = None,
+                      cancelled: Callable[[], bool] | None = None) -> None:
+        """Write a video's sound as an AAC .m4a whose time 0 is the video's time 0: first_pts=0 pads a sound that
+        starts after the picture, so it stays where it was heard. Of several audio tracks the loudest, as
+        to_web_video keeps. Always re-encoded: a copy would carry the video's own start offsets along."""
+        info = self.probe(src)
+        if not info["hasAudio"]:
+            raise AppError("這個影片沒有聲音軌，沒有加入音軌", 415)
+        pick = self.loudest_audio(src, info["audioStreams"]) if info["audioStreams"] > 1 else 0
+        self.run_progress(["-i", str(src), "-map", f"0:a:{pick}", "-vn", "-sn", "-dn", "-map_metadata", "-1",
+                           "-af", "aresample=48000:first_pts=0", "-c:a", "aac", "-b:a", "256k",
+                           "-movflags", "+faststart", str(dst)], info["duration"] or 1.0, on_progress, cancelled,
+                          timeout=3600)
+
     def loudest_audio(self, src: Path, count: int, window: float = 30.0) -> int:
         """Which audio track (0-based among the audio streams) has the highest mean volume over the first `window`
         seconds; the first one when they tie or none can be measured."""

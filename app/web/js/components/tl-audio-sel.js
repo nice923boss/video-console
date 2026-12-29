@@ -2,6 +2,7 @@
 // one track. edit-props.js edits the set together.
 import { setState, getState } from "../lib/store.js";
 import { audioTrack } from "../lib/sequence.js";
+import { toggleMix } from "./tl-mix-sel.js";
 
 // The audio clips selected together (two or more), or null. A Ctrl+click set that no longer holds the
 // selected item (another clip or a caption was picked since) no longer counts.
@@ -10,6 +11,7 @@ export const multiAudio = (s) => (s.audioSel && s.editSel && s.editSel.type === 
 
 // Ctrl+click on an audio clip: add it to the clips selected together, or take it out.
 export function toggleAudioSel(id) {
+  if (toggleMix("audio", id)) return;
   const s = getState();
   const cur = multiAudio(s) || (s.editSel && s.editSel.type === "audio" ? [s.editSel.id] : []);
   const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];

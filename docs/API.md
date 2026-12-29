@@ -323,7 +323,7 @@ POST /api/projects/{pid}/edit
 | `rippleDelete` | `type`（`caption`、`audio`、`overlay`、`adjust`）、`id` | 刪掉片段，同一軌後面的片段往前補；字幕與它的旁白一起刪 | |
 | `title` | `template`、`values`（`{欄位: 文字}` 或 `{欄位: {text, color, boxColor}}`）、`start`，可選 `len`（1 到 30 秒） | 依標題範本加字卡：每個欄位一條字幕與一個字幕樣式，外觀相同的樣式沿用。範本與欄位見 `GET /api/title-templates` | 第一條字幕 |
 | `glossaryFix` | 可選 `ids`（字幕 id 清單，預設全部） | 依設定的字幕用語詞庫改正字幕錯字，一次一個復原步驟 | |
-| `place` | `media`（素材 id 或清單），可選 `at`、`layer`（畫面軌 id 或 `new`）、`track` | 素材放上時間軸：圖片、影片成為新鏡頭（插在 `at` 所在位置，沒給放最後），給 `layer` 時放上方軌；音訊放在 `at` | 第一個新項目 |
+| `place` | `media`（素材 id 或清單），可選 `at`、`layer`（畫面軌 id 或 `new`）、`track`、`soundOnly` | 素材放上時間軸：圖片、影片成為新鏡頭（插在 `at` 所在位置，沒給放最後），給 `layer` 時放上方軌；音訊放在 `at`。`soundOnly: true` 時影片只取聲音，在 `at` 加音訊片段（`track` 指定音軌），不新增鏡頭、不改序列長度；沒有聲音軌的影片略過，全部都沒有時回 400「這些影片沒有聲音軌，沒有加入音軌」 | 第一個新項目 |
 | `moveShots` | `ids`、`index` | 鏡頭依原順序整組移到其餘鏡頭的第 `index` 個位置 | |
 | `roll` | `id`（剪接點前的鏡頭）、`by` | 把這個鏡頭與下一個鏡頭之間的剪接點移動 `by` 秒（正數往後）：前一個鏡頭的出點、後一個的入點一起改，總長度與其他鏡頭不變；素材或鏡頭長度不夠時移到能移的最遠處，回傳實際的 `by` | 兩個鏡頭有原聲時分離原聲 |
 | `slip` | `id`、`by` | 影片鏡頭的入點、出點一起移動 `by` 秒（正數換成較晚的畫面），位置與長度不變 | 有原聲時分離原聲 |
@@ -584,6 +584,7 @@ POST /api/projects/{pid}/upload?name=<檔名>&target=shot&shot=<shot_id>
 | `track`、`start`、`layer` | 放到時間軸的音軌或上層軌，`start` 為序列秒數 |
 | `log` | 影片的 Log 色彩還原（CL-01）：`auto`（預設）讀 Sony 檔案裡的拍攝資料（CaptureGammaEquation／CaptureColorPrimaries）或 HLG 標記，認出來就還原成 Rec.709；`off` 不還原（仍記下認出的格式）；或指定曲線，可加色域 `曲線:色域`。曲線：`slog2`、`slog3`、`vlog`、`clog`、`clog2`、`clog3`、`flog`、`flog2`、`nlog`、`dlog`、`logc3`、`hlg`；色域：`sgamut`、`sgamut3`、`sgamut3cine`、`vgamut`、`cinema`、`fgamut`、`bt2020`、`dgamut`、`awg3`、`bt709`，不給色域時用曲線常見的那個（例如 `slog3` 配 `sgamut3cine`）。格式不認得回 400「Log 格式不正確…」。還原的素材一律保留相機原檔並做預覽檔（IM-11，見下方支援格式說明），預覽檔從 10 位元原檔一次還原並轉成 H.264 4:2:0，素材與版本多一個 `log` 欄位 `{"curve", "gamut", "label": "S-Log3 / S-Gamut3.Cine", "source": "metadata"或"manual", "restored"}`；不是 Log 的影片沒有這個欄位。陀螺儀防抖的複本也會套同一個還原 |
 | `audioTrack` | 聲音檔放到時間軸時指定音軌：`voice`（配音軌）或某條音軌的代號（該軌片段的 `track`）。那段時間該軌已有聲音就改成自成一條音軌；代號格式不對回 400「音軌代號不正確」 |
+| `soundOnly` | `1` 時影片檔只取聲音：轉成 AAC 256k 的 `<原檔名>.m4a`，以聲音素材放進素材庫，影片本身不匯入，不產生鏡頭。`target` 只能是 `library`，搭配 `track=1&start=秒`（可加 `audioTrack`）放上音軌。來源有多條音軌時取前 30 秒平均音量最大的一條；聲音比畫面晚開始時補上開頭的靜音。聲音檔照一般匯入，圖片回 400「只取聲音請選影片或聲音檔」。影片沒有聲音軌時工作失敗，`error` 是「這個影片沒有聲音軌，沒有加入音軌」 |
 
 支援格式：影片 .mp4 .webm .mov .mkv .m4v .avi .mxf；圖片 .png .jpg .jpeg .webp .bmp .gif；聲音 .mp3 .wav .m4a .aac .flac .ogg .opus。聲音不能放進鏡頭。.mp4、.m4v、.webm 裡是 h264／vp8／vp9／av1 且 yuv420p 時原檔保留；其他情況轉成 MP4：畫面已是這幾種編碼與 yuv420p（例如 Sony FX6 的 .MXF）只換外殼、畫面不重新編碼（`-c:v copy`），否則（以及要還原 Log 的影片）保留相機原檔，另做一份 H.264 預覽檔（IM-11）：長邊最多 1920（4K 成 1920×1080，比原檔小的不放大），有硬體編碼器時用 NVENC／AMF／Quick Sync 的 standard 畫質，失敗自動改用 libx264。素材與版本的 `file` 是預覽檔，多一個 `original` 欄位（和 `file` 同資料夾的 `<id>.orig.<副檔名>`，相機原檔原封不動）；`width`、`height`、`fps` 是原檔的，`duration`、`hasAudio` 是預覽檔的。輸出、倒轉、防抖、擦除、取一格從 `original` 讀畫面（套同一個 Log 還原），聲音從 `file` 讀；`original` 檔不見時改從 `file` 讀。1/2 預覽檔（`preview2`）直接指向 `file`，不另做。透明影片不保留原檔。打包（.vcpack）一起帶 `original`，解開時沒有原檔就刪掉這個欄位；重新連結會清掉舊的 `original`。來源有多條音軌時，取前 30 秒平均音量最大的一條轉成 AAC，其餘捨棄。
 

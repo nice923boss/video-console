@@ -49,6 +49,7 @@ import {
 } from "./tl-tracks.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
+import { multiMix, inMix } from "./tl-mix-sel.js";
 import { AdjustTrack, AdjustAddButton, ADJUST_H, addAdjustmentAt } from "./tl-adjust.js";
 import { PersonLayerButton } from "./tl-person.js";
 import { useShy } from "./tl-shy.js";
@@ -306,14 +307,15 @@ function contentSpan(project, clips) {
 }
 
 export function Timeline({ project, clips, hotkeys = true }) {
-  const { editSel, focus, picked, editRange, editTool, watch, audioSel, clipSel, solo, flashCur } = useStore((s) => ({
+  const { editSel, focus, picked, editRange, editTool, watch, audioSel, clipSel, mix, solo, flashCur } = useStore((s) => ({
     flashCur: s.flashMarks && s.flashMarks.pid === s.pid ? s.flashMarks.list.find((f) => f.key === s.flashMarks.cur) || null : null,
     editSel: s.editSel, focus: s.focus, picked: s.selected, editRange: s.editRange, editTool: s.editTool, watch: s.watch, audioSel: multiAudio(s),
-    clipSel: multiClip(s),
+    clipSel: multiClip(s), mix: multiMix(s),
     solo: s.solo && s.solo.pid === s.pid ? s.solo.keys : null,
   }));
-  const audioOn = (id) => (audioSel ? audioSel.includes(id) : !!editSel && editSel.type === "audio" && editSel.id === id);
-  const overlayOn = (id) => !!editSel && editSel.type === "overlay" && (clipSel ? clipSel.includes(id) : editSel.id === id);
+  const audioOn = (id) => (mix ? inMix(mix, "audio", id) : audioSel ? audioSel.includes(id) : !!editSel && editSel.type === "audio" && editSel.id === id);
+  const overlayOn = (id) => (mix ? inMix(mix, "overlay", id)
+    : !!editSel && editSel.type === "overlay" && (clipSel ? clipSel.includes(id) : editSel.id === id));
   const [pps, setPps] = usePref("vc.timeline.pps", PPS_DEFAULT, validPps);
   const [scale, setScale] = usePref("vc.timeline.scale", 1, validScale);
   const [snapOn, setSnapOn] = usePref("vc.timeline.snap", true, isBool);
@@ -672,10 +674,12 @@ export function Timeline({ project, clips, hotkeys = true }) {
     if (!e.currentTarget.contains(e.relatedTarget)) setDrop(null);
   };
   // Sound always goes on the soundtrack: on the voice rows or the music track it is dropped on, anywhere
-  // else (or on the new-track row) each file on a track of its own. Pictures and clips dropped on the
-  // picture lane (or on any row that is not a picture track) become new shots in between at the drop time,
-  // on an upper track they go on that track, on the new-track row each gets a new track. Cards dragged from
-  // the media bin follow the same rules without uploading anything; SoundVault sounds go on the soundtrack too.
+  // else (or on the new-track row) each file on a track of its own. A clip dropped on one of those sound rows
+  // (or on the shots' own sound) gives only its sound, so the sequence keeps its length. Pictures and clips
+  // dropped on the picture lane (or on any other row that is not a picture track) become new shots in between
+  // at the drop time, on an upper track they go on that track, on the new-track row each gets a new track.
+  // Cards dragged from the media bin follow the same rules without uploading anything; SoundVault sounds go
+  // on the soundtrack too.
   const onDrop = (e) => {
     if (!hasFiles(e) && !hasMedia(e) && !hasVault(e)) return;
     e.preventDefault();
@@ -685,6 +689,7 @@ export function Timeline({ project, clips, hotkeys = true }) {
     const t = dropTime(e);
     const start = round(t, 2);
     const row = dropRow(e);
+    const soundOnly = row === "source" || row.startsWith("audio:");
     const sound = row.startsWith("audio:") && row !== "audio:new" ? row.slice(6) : null;
     if (hasVault(e)) {
       try {
@@ -703,15 +708,15 @@ export function Timeline({ project, clips, hotkeys = true }) {
       }
       const list = ids.map((id) => project.media[id]).filter(Boolean);
       const layer = row === "new-layer" ? "new" : row.startsWith("layer:") ? row.slice(6) : null;
-      placeMedia(project, list, { index: shotIndexAt(project, clips, t).index, start, layer, track: sound });
+      placeMedia(project, list, { index: shotIndexAt(project, clips, t).index, start, layer, track: sound, soundOnly });
       return;
     }
     const files = [...e.dataTransfer.files];
     const srt = files.filter(isSrt);
     if (srt.length) importSrt(project, srt[0]);
-    const visual = files.filter(isVisual);
-    const rest = files.filter((f) => !isVisual(f) && !isSrt(f));
-    if (rest.length) uploadFiles(rest, { track: true, start, audioTrack: sound });
+    const visual = files.filter((f) => isVisual(f) && !(soundOnly && kindOfName(f.name) === "video"));
+    const rest = files.filter((f) => !visual.includes(f) && !isSrt(f));
+    if (rest.length) uploadFiles(rest, { track: true, start, audioTrack: sound, soundOnly });
     if (!visual.length) return;
     if (row === "new-layer") addLayersWith(visual, start);
     else if (row.startsWith("layer:")) uploadFiles(visual, { layer: row.slice(6), start });
@@ -946,15 +951,15 @@ export function Timeline({ project, clips, hotkeys = true }) {
             <${PersonLayerButton} project=${project} layers=${layers} nameOf=${(l) => layerName(layers, l)} />
             ${eyeBtn(!!tracks.videoHidden, () => setTrack("videoHidden", tracks.videoHidden ? "顯示畫面軌" : "隱藏畫面軌"))}
             ${muteBtn(!!tracks.videoMuted, () => setTrack("videoMuted", tracks.videoMuted ? "取消靜音" : "畫面軌靜音"), "影片原聲")}`)}
-          ${lane("tl-lane-video", html`<${VideoTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} focus=${focus} picked=${picked} />
+          ${lane("tl-lane-video", html`<${VideoTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} mix=${mix} focus=${focus} picked=${picked} />
             ${drop && drop.row === "video" && drop.at != null && html`<i class="tl-insert" style=${`left:${drop.at * pps}px`}></i>`}`)}`,
           { drop: "video", hidden: !!tracks.videoHidden, muted: !!tracks.videoMuted })}
         ${hasSourceAudio(clips) && row("source-audio", AUDIO_H, html`
           ${label(roleBtn(SOURCE_TRACK, "volume"), rowName(project, SOURCE_TRACK), html`${soloBtn(SOURCE_TRACK, "影片原聲")}${muteBtn(!!tracks.videoMuted,
             () => setTrack("videoMuted", tracks.videoMuted ? "取消靜音" : "畫面軌靜音"), "影片原聲")}
             <${TrackMeter} track=${SOURCE_TRACK} />`, () => renameRow(SOURCE_TRACK))}
-          ${lane("tl-lane-audio", html`<${SourceAudioTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} picked=${picked} />`)}`,
-          { muted: !!tracks.videoMuted })}
+          ${lane("tl-lane-audio", html`<${SourceAudioTrack} project=${project} clips=${laneClips} ctx=${ctx} editSel=${editSel} mix=${mix} picked=${picked} />`)}`,
+          { drop: "source", muted: !!tracks.videoMuted })}
         ${voiceRows.map((items, i) => row(`voice-${i}`, AUDIO_H, html`
           ${label(roleBtn(VOICE_TRACK, "mic"), voiceRows.length > 1 ? `${voiceName} ${i + 1}` : voiceName, html`${soloBtn(VOICE_TRACK, "所有配音")}${muteBtn(!!tracks.voiceMuted,
             () => setTrack("voiceMuted", tracks.voiceMuted ? "取消配音靜音" : "配音全部靜音"), "所有配音")}
@@ -977,11 +982,11 @@ export function Timeline({ project, clips, hotkeys = true }) {
         })}
         ${!watch && audio.length > 0 && (audioDrag || drop) && row("add-audio", ADD_H, html`
           ${label("plus", "新增音軌")}
-          ${lane("tl-lane-add", html`<span class="tl-lane-hint dim">放到這裡，開一條新的音軌</span>`)}`,
+          ${lane("tl-lane-add", html`<span class="tl-lane-hint dim">放到這裡，開一條新的音軌（影片只取聲音）</span>`)}`,
           { drop: "audio:new" })}
-        ${!audio.length && html`<div class="tl-row" style=${`height:${Math.round(AUDIO_H * scale)}px`}>
+        ${!audio.length && html`<div class=${`tl-row${drop && drop.row === "audio:new" ? " is-drop-target" : ""}`} data-drop="audio:new" style=${`height:${Math.round(AUDIO_H * scale)}px`}>
           ${label("music", "音訊")}
-          ${lane("tl-lane-audio", html`<span class="tl-lane-hint dim">${watch ? "還沒有音訊" : "把音樂或旁白檔案拖到這裡，或按「加入音訊」"}</span>`)}
+          ${lane("tl-lane-audio", html`<span class="tl-lane-hint dim">${watch ? "還沒有音訊" : "把音樂、旁白或影片檔拖到這裡（影片只取聲音），或按「加入音訊」"}</span>`)}
         </div>`}
         ${flashCur && html`<div class="tl-flash-band" style=${`left:${LABEL_W + flashCur.start * pps}px;width:${Math.max(2, (flashCur.end - flashCur.start) * pps)}px`}></div>`}
         ${editRange && html`<div class="tl-range" style=${`left:${LABEL_W + editRange.in * pps}px;width:${(editRange.out - editRange.in) * pps}px`}></div>`}

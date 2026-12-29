@@ -32,7 +32,10 @@ class Notifier:
     def on_job(self, job: dict, active: int) -> None:
         """JobManager listener: called once per job that reaches a final state."""
         status = job.get("status")
-        if job.get("kind") in NOTIFY_KINDS and status in ("done", "failed"):
+        listed = job.get("kind") in NOTIFY_KINDS
+        # A finished import shows itself (the clip appears); a failed one would leave no trace outside the queue.
+        # The page says so, the phone does not: the user is at the screen when importing.
+        if status in ("done", "failed") and (listed or (job.get("kind") == "ingest" and status == "failed")):
             title = str(job.get("title") or "")
             detail = job.get("message") if status == "done" else (job.get("error") or job.get("message"))
             self._bus.publish("notify", {
@@ -44,8 +47,9 @@ class Notifier:
                 "kind": job.get("kind"),
                 "status": status,
             })
-            with self._lock:
-                self._batch.append({"status": status, "title": title, "error": str(job.get("error") or "")})
+            if listed:
+                with self._lock:
+                    self._batch.append({"status": status, "title": title, "error": str(job.get("error") or "")})
         if active:
             return
         with self._lock:

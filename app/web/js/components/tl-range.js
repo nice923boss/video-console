@@ -5,7 +5,7 @@
 import { getState, setState } from "../lib/store.js";
 import { round } from "../lib/format.js";
 import { dragPointer } from "./tl-tracks.js";
-import { selectionOf } from "./tl-clip-sel.js";
+import { selectionOf } from "./tl-mix-sel.js";
 
 let before = "select";
 

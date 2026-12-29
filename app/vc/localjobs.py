@@ -449,7 +449,17 @@ class LocalJobs:
         target = payload.get("target") or "library"
         if target not in ("library", "shot", "relink", "overlay"):
             raise AppError("匯入目標不正確")
+        sound_only = bool(payload.get("soundOnly")) and kind != "audio"
+        if sound_only:  # a video dropped on a sound track; from here on it is a sound file
+            if kind != "video":
+                raise AppError("只取聲音請選影片或聲音檔")
+            if target != "library":
+                raise AppError("只取聲音只能匯入素材庫或音軌")
+            kind = "audio"
+            name = f"{Path(name).stem[:190]}.m4a"  # what the library holds, and what a relink would ask for
         out: dict[str, Any] = {"upload": rel, "name": name, "target": target}
+        if sound_only:
+            out["soundOnly"] = True
         lane = "local:audio" if kind == "audio" else "local:ffmpeg"
         if kind == "video":  # CL-01: auto, off, or the log curve it was shot in
             out["log"] = logcolor.parse_choice(payload.get("log"))
@@ -521,6 +531,11 @@ class LocalJobs:
         src = work / f"source{upload.suffix.lower()}"
         _link_or_copy(upload, src)
         ctl.progress(0.05, "處理檔案")
+        if p.get("soundOnly"):
+            sound = work / "sound.m4a"
+            media.extract_audio(src, sound, lambda f: ctl.progress(0.05 + 0.85 * f, "取出聲音"), ctl.cancelled)
+            src.unlink(missing_ok=True)
+            src = sound
         if p["target"] == "relink":
             staged = stage_file(media, pdir, src, IMPORT_DIR, new_id("m"), cancelled=ctl.cancelled,
                                 on_progress=ctl.progress, log_choice=p.get("log"))

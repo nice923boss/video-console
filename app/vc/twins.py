@@ -234,8 +234,13 @@ def _place(project: dict, data: dict) -> dict:
     track = data.get("track") or None
     if track is not None and not isinstance(track, str):
         raise AppError("track 要是音軌名稱")
+    sound_only = data.get("soundOnly") or False
+    if not isinstance(sound_only, bool):
+        raise AppError("soundOnly 要是 true 或 false")
     index = len(project["shots"]) if at is None else shot_index_at(project, edits._clips(project), at)
-    ops = place_ops(project, [library[i] for i in ids], index, at or 0.0, layer, track)
+    ops = place_ops(project, [library[i] for i in ids], index, at or 0.0, layer, track, sound_only)
+    if not ops and sound_only:
+        raise AppError("這些影片沒有聲音軌，沒有加入音軌")
     if not ops:
         raise AppError("這些素材都不能放上時間軸，只能放圖片、影片與音訊")
     first = next(o.get("item") or o["shot"] for o in ops if o["op"] in ("overlay.add", "audio.add", "shot.add"))

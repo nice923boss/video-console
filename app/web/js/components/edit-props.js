@@ -44,6 +44,8 @@ import { clipKeysHint, isTextKey, keyHint, keyLabel, undoKeyText } from "../lib/
 import { releaseFocus } from "../lib/keys.js";
 import { multiAudio } from "./tl-audio-sel.js";
 import { multiClip } from "./tl-clip-sel.js";
+import { multiMix } from "./tl-mix-sel.js";
+import { MixPanel } from "./mix-panel.js";
 import { findLoud, playGain } from "./tl-wave.js";
 import { toast } from "./toast.js";
 import { seekShown } from "./tl-view.js";
@@ -937,6 +939,8 @@ function CaptionBatchPanel({ project, items }) {
 export function EditProps({ project, sel }) {
   const together = useStore(multiAudio);
   const clips = useStore(multiClip);
+  const mix = useStore(multiMix);
+  if (mix && sel) return html`<aside class="inspector" aria-label="多種片段"><${MixPanel} project=${project} mix=${mix} sel=${sel} /></aside>`;
   if (clips && sel && sel.type === "caption") {
     const items = (project.captions || []).filter((c) => clips.includes(c.id));
     if (items.length > 1) {

@@ -40,6 +40,7 @@ awk '/^## 7\. /{p=1;print;next} /^## /{p=0} p' docs/API.md   # 只讀第 7 節
 | 白平衡、曝光、調色 | API 3.8 | `vc.analyze`、`vc.auto_color` |
 | 匯入影片、圖片、聲音 | API 4 節 | `vc.upload`，要等 `ingest` 工作完成 |
 | 圖片、影片放到上層（疊在畫面上） | API 3.7 節 `place` 列 | 先上傳到素材庫，再 `vc.edit(pid, "place", media=素材id, layer="new", at=秒)`；上傳的 `target=overlay` 是更換既有片段的檔案，不是新增 |
+| 只用影片的聲音（不加畫面、不改序列長度） | API 3.7 節 `place` 列、4 節 `soundOnly` 列 | 先上傳到素材庫，再 `vc.edit(pid, "place", media=素材id, at=秒, track=音軌代號, soundOnly=True)`；不留影片時上傳網址加 `soundOnly=1&track=1&start=秒` |
 | 音樂、音效 | API 4 節 SoundVault 段、`app/vc/soundvault.py` | 搜尋 `GET /api/soundvault/assets?q=&kind=music`（音效用 `sfx`），放上時間軸 `POST /api/projects/{pid}/soundvault?id=&start=秒`；位址在「引擎」頁的「音效庫」設定 |
 | p5 動畫字卡連結、改字重算 | API 4.1 節 | `vc.link_p5`、工作 `p5render` |
 | 配音（VoAI、Audio8Voice） | 本檔第 4 節 | 工作 `voice` |
@@ -167,6 +168,7 @@ VC 以外的位置：
 |---|---|
 | 各頁面 | `js/views/`：`home` 首頁、`board` 分鏡、`edit` 剪輯、`library` 素材庫、`queue` 佇列、`engines-*` 引擎、`settings*` 設定、`help` 說明 |
 | 元件 | `js/components/`：`tl-*` 時間軸、`player*` 預覽、`insp-*` 檢查器、`*-panel` 各面板（`grade-panel` 調色、`stab-panel` 防抖、`transform-panel` 變換、`voice-panel` 配音） |
+| 多選與複製貼上 | `js/components/`：`tl-marquee` 框選、`tl-mix-sel` 不同種類一起選、`mix-panel` 右側清單、`tl-clipboard` 剪貼簿；`js/lib/`：`paste-set` 整組貼上、`paste-borrow` 跨專案帶素材、`caption-paste` 字幕樣式與軌道 |
 | 計算邏輯 | `js/lib/`（`data-location` 切換資料位置）；開頭寫 mirror of 的檔有同名後端，兩邊要一起改 |
 | 對話框、樣式 | `js/dialogs/`、`css/` |
 
