@@ -142,9 +142,11 @@
 
 .pl-slot.is-slate > .pl-slate,
 .pl-slot.is-error > .pl-slate { display: flex; }
-.pl-slate-title { font-size: max(13px, 4.4cqh); font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-.pl-slate-sub { color: color-mix(in srgb, var(--on-media) 60%, transparent); font-size: max(11px, 2.6cqh); }
-.pl-slot.is-error .pl-slate-sub { color: var(--danger); }
+/* The slate is burnt into the export, so it scales with the preview; only the error message keeps a readable minimum. */
+.pl-slate-title { font-size: 4.4cqh; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.pl-slate-sub { color: color-mix(in srgb, var(--on-media) 60%, transparent); font-size: 2.6cqh; }
+.pl-slot.is-error .pl-slate-title { font-size: max(13px, 4.4cqh); }
+.pl-slot.is-error .pl-slate-sub { color: var(--danger); font-size: max(11px, 2.6cqh); }
 
 .pl-flash,
 .pl-fade { opacity: 0; pointer-events: none; background: var(--stage-bg); }
@@ -173,8 +175,11 @@
 .pl-cap-zone.pos-middle { top: 50%; transform: translateY(-50%); }
 .pl-cap-zone.pos-bottom { bottom: 0; flex-direction: column-reverse; }
 
+/* No line box of its own: every size comes from the text span in cqh. An inherited pixel font size and line height
+   would hold each line at about 18px, so a small preview spread the lines further apart than the export does. */
 .pl-cap {
-  line-height: 1.32;
+  font-size: 0;
+  line-height: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
   pointer-events: auto;
